@@ -853,8 +853,8 @@ TEMPLATE_TEST_CASE(
 
   Pool pool(hostMemoryResource());
 
-  // A ball over a slab, in two regions, cut by a plane through the ball that removes the side the light comes from:
-  // shadow and occlusion rays from below leave the kept side through the cut face, inside the ball or beside it.
+  // A ball over a slab, in two regions, cut by a plane through the ball: shadow and occlusion rays leave the kept side
+  // through the cut face, inside the ball or beside it.
   const Expr<T> ball = toExpr(SphereSDF<T>(Vec3(T(0), T(0.1), T(0)), T(0.6)));
   const Expr<T> slab = toExpr(BoxSDF<T>(Vec3(T(-1.2), T(-0.8), T(-1.2)), Vec3(T(1.2), T(-0.5), T(1.2))));
 
@@ -870,44 +870,53 @@ TEMPLATE_TEST_CASE(
   // found (the view's from one trace of the object, the tape's through the cut's ray form).
   Render::Settings<T> settings = EBGeometryTestRender::plain<T>(size);
 
-  const Vec3 normal(T(0.2), T(1), T(0.3));
-
-  settings.m_colorBy       = Render::ColorBy::Uniform;
-  settings.m_section       = true;
-  settings.m_sectionPoint  = Vec3(T(0), T(0.2), T(0));
-  settings.m_sectionNormal = normal / normal.length();
-  settings.m_contourWidth  = T(0);
-  settings.m_sheetOpacity  = T(0);
-  settings.m_sectionFill   = T(0);
-
-  Render::Settings<T> unlit = settings;
-
-  unlit.m_shadows   = false;
-  unlit.m_occlusion = false;
+  settings.m_colorBy      = Render::ColorBy::Uniform;
+  settings.m_section      = true;
+  settings.m_sectionPoint = Vec3(T(0), T(0.2), T(0));
+  settings.m_contourWidth = T(0);
+  settings.m_sheetOpacity = T(0);
+  settings.m_sectionFill  = T(0);
 
   // From above the slab, on the side the light comes from: the ball's shadow lies on the slab in front of it.
   const auto camera = Render::Camera<T>::lookAt(Vec3(T(-1.8), T(2.6), T(2.4)), Vec3(T(0), T(-0.4), T(0)));
 
-  Render::Image ofView;
-  Render::Image ofTape;
-  Render::Image withoutShadows;
+  // A plane removing the side the light comes from, and an upright one keeping either side of the ball.
+  const std::vector<Vec3> normals{Vec3(T(0.2), T(1), T(0.3)), Vec3(T(1), T(0.2), T(0.1)), Vec3(T(-1), T(-0.2), T(-0.1))};
 
-  (void)Render::Renderer<T>(settings).render(view, camera, ofView);
-  (void)Render::Renderer<T>(settings).render(tape, camera, ofTape);
-  (void)Render::Renderer<T>(unlit).render(tape, camera, withoutShadows);
+  for (size_t n = 0; n < normals.size(); n++) {
+    DYNAMIC_SECTION("plane " << n)
+    {
+      settings.m_sectionNormal = normals[n] / normals[n].length();
 
-  size_t differ   = 0;
-  size_t darkened = 0;
+      Render::Settings<T> unlit = settings;
 
-  for (size_t i = 0; i < ofView.m_pixels.size(); i++) {
-    differ += (ofView.m_pixels[i] != ofTape.m_pixels[i]) ? 1 : 0;
-    darkened += (ofTape.m_pixels[i] != withoutShadows.m_pixels[i]) ? 1 : 0;
+      unlit.m_shadows   = false;
+      unlit.m_occlusion = false;
+
+      Render::Image ofView;
+      Render::Image ofTape;
+      Render::Image withoutShadows;
+
+      (void)Render::Renderer<T>(settings).render(view, camera, ofView);
+      (void)Render::Renderer<T>(settings).render(tape, camera, ofTape);
+      (void)Render::Renderer<T>(unlit).render(tape, camera, withoutShadows);
+
+      size_t differ   = 0;
+      size_t darkened = 0;
+
+      for (size_t i = 0; i < ofView.m_pixels.size(); i++) {
+        differ += (ofView.m_pixels[i] != ofTape.m_pixels[i]) ? 1 : 0;
+        darkened += (ofTape.m_pixels[i] != withoutShadows.m_pixels[i]) ? 1 : 0;
+      }
+
+      UNSCOPED_INFO("differ " << differ << " darkened " << darkened);
+
+      // Shadows and occlusion darken part of the image, and the two ways of finding them agree, but for a few pixels
+      // where a ray grazes an edge.
+      CHECK(darkened > size_t(size));
+      CHECK(differ <= size_t(size / 8));
+    }
   }
-
-  // Shadows and occlusion darken part of the image, and the two ways of finding them agree, but for a few pixels where
-  // a ray grazes an edge.
-  CHECK(darkened > size_t(size));
-  CHECK(differ <= size_t(size / 4));
 }
 
 namespace {
