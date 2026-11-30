@@ -215,4 +215,10 @@ add_test(NAME PerfBuildCost
                  -DDIR=${CMAKE_CURRENT_BINARY_DIR}/build-cost-test -P ${CMAKE_CURRENT_SOURCE_DIR}/TestBuildCost.cmake)
 set_tests_properties(PerfBuildCost PROPERTIES TIMEOUT 60 LABELS "performance")
 
+# The smoke comparison passes a new case and fails a lost one or a new pair that disagrees.
+add_test(NAME PerfSmokeCompare
+         COMMAND ${CMAKE_COMMAND} -DPERF_COMPARE=$<TARGET_FILE:PerfCompare> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/smoke-test
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/TestSmokeCompare.cmake)
+set_tests_properties(PerfSmokeCompare PROPERTIES TIMEOUT 60 LABELS "performance")
+
 add_custom_target(EBGeometry_Performance DEPENDS ${EBGEOMETRY_PERF_PROBES} PerfCompare BuildCost BuildCompare)

@@ -318,8 +318,9 @@ each side, whether the two sides' checksums match and, for a pair, whether the h
 agree, and judges no timings: one repetition of microseconds of work is mostly start-up and kernel
 launch overhead, runs with everything in cache and trees of one leaf, and has no spread to tell a change
 from noise. Its times are shown for information only, with a note when a case's time changes more than
-tenfold (a case that hangs or degenerates). It fails if a case crashed, is missing or was skipped on one side, or if a
-pair's answers differ; a checksum that changed between the commits is reported but does not fail it,
+tenfold (a case that hangs or degenerates). It fails if a case crashed, is missing in the candidate or was skipped on
+one side, or if a pair's answers differ; a case only the candidate has is new, and passes if it ran (a new pair's
+answers must agree too). A checksum that changed between the commits is reported but does not fail it,
 since a change to a kernel may change a result's last bits. Run it before a long comparison, or after
 changing the probes themselves.
 
@@ -337,8 +338,8 @@ and ``report.md`` starts with the same line:
    VERDICT (smoke): passed; all 88 cases ran on both sides with the same answers                      (green)
 
 A red verdict (a major regression, host and device answers that differ, a run that crashed, or a case
-that ran in the baseline but not in the candidate; for a smoke comparison, a case that failed or is
-missing on either side) also makes the script exit with status 2. A comparison that cannot reach a verdict at all (``PerfCompare`` reports
+that ran in the baseline but not in the candidate; for a smoke comparison, a case that failed, was skipped, or is
+missing in the candidate) also makes the script exit with status 2. A comparison that cannot reach a verdict at all (``PerfCompare`` reports
 a usage error or an unreadable results file, or crashes) fails too, with a non-zero status of its own;
 it never ends green. The per-case verdicts behind it work as follows.
 
