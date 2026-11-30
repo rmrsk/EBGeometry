@@ -68,7 +68,9 @@ assembly()
   return EBGeometry::Overlay(parts);
 }
 
-// The renderer's settings for a frame of a_side x a_side pixels, cut by a plane through the assembly's middle.
+// The renderer's settings for a frame of a_side x a_side pixels, cut by a plane through the assembly's middle. The plane
+// passes just off the point midway between blocks: through it exactly, a block's edge casts its shadow along a row of
+// pixels, and a float shadow ray grazing that edge is blocked on one side and not on the other.
 template <class T>
 EBGeometry::Render::Settings<T>
 frameSettings(std::size_t a_side)
@@ -84,7 +86,7 @@ frameSettings(std::size_t a_side)
   settings.m_rays.m_tolerance = T(Tolerance);
   settings.m_rays.m_maxSteps  = MaxSteps;
   settings.m_section          = true;
-  settings.m_sectionPoint     = Vec3<T>(T(1.5), T(1), T(1.5));
+  settings.m_sectionPoint     = Vec3<T>(T(1.52), T(1), T(1.5));
   settings.m_sectionNormal    = normal / normal.length();
 
   return settings;
