@@ -37,6 +37,7 @@ folder measures it. The full description is the *Performance testing* page of th
 | `RayShell/`   | Ray tracing a difference of a shell and a box: a shell around the armadillo with a corner cut away, through a tape (traced and marched) and fused |
 | `RayParticles/` | Particles colliding with a boundary, one short step each: the armadillo's shell through a tape (traced and marched) and fused, the solid armadillo, and a box's shell |
 | `Render/`     | One frame of the renderer (shadows, ambient occlusion) of the CSG solid through a tape (also with an orthographic camera) and of the armadillo as a `TriMeshSDF` |
+| `RenderSection/` | One frame of the renderer of an assembly of 48 regions as a view of regions, cut by the section plane (contours, fill, shadows, ambient occlusion) |
 | `MeshCSG/`    | A mesh standing on a table, joined by a plain union through a tape and by a smooth union through a tape and fused: rays and renderer frames |
 | `RayCrossing/` | `firstCrossing()`, the first crossing without its normal, against `firstHit()`: a mesh, a CSG tape, and tapes holding a mesh (drilled, traced; smoothly joined to a ball, marched) |
 | `MeshClosestPoint/` | The mesh SDFs' `closestPoint()` and `gradient()` (TriMeshSDF, MeshSDF), against `signedDistance()` |

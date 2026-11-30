@@ -843,6 +843,73 @@ TEMPLATE_TEST_CASE(
   CHECK(hits > 100U);
 }
 
+TEMPLATE_TEST_CASE(
+  "Render: cut by the section plane, a view of the whole object is shadowed and occluded as its tape is",
+  "[Overlay][RegionView][Render]",
+  EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  Pool pool(hostMemoryResource());
+
+  // A ball over a slab, in two regions, cut by a plane through the ball that removes the side the light comes from:
+  // shadow and occlusion rays from below leave the kept side through the cut face, inside the ball or beside it.
+  const Expr<T> ball = toExpr(SphereSDF<T>(Vec3(T(0), T(0.1), T(0)), T(0.6)));
+  const Expr<T> slab = toExpr(BoxSDF<T>(Vec3(T(-1.2), T(-0.8), T(-1.2)), Vec3(T(1.2), T(-0.5), T(1.2))));
+
+  const Tape<T> tape(pool, Overlay(std::vector<Expr<T>>{RegionName(slab, "slab"), RegionName(ball, "ball")}));
+
+  const RegionView<Tape<T>> view(tape);
+
+  REQUIRE(view.showsWholeObject());
+
+  constexpr uint32_t size = 48;
+
+  // One color, and nothing drawn on the plane: the two renders differ only in how their shadow and occlusion rays are
+  // found (the view's from one trace of the object, the tape's through the cut's ray form).
+  Render::Settings<T> settings = EBGeometryTestRender::plain<T>(size);
+
+  const Vec3 normal(T(0.2), T(1), T(0.3));
+
+  settings.m_colorBy       = Render::ColorBy::Uniform;
+  settings.m_section       = true;
+  settings.m_sectionPoint  = Vec3(T(0), T(0.2), T(0));
+  settings.m_sectionNormal = normal / normal.length();
+  settings.m_contourWidth  = T(0);
+  settings.m_sheetOpacity  = T(0);
+  settings.m_sectionFill   = T(0);
+
+  Render::Settings<T> unlit = settings;
+
+  unlit.m_shadows   = false;
+  unlit.m_occlusion = false;
+
+  // From above the slab, on the side the light comes from: the ball's shadow lies on the slab in front of it.
+  const auto camera = Render::Camera<T>::lookAt(Vec3(T(-1.8), T(2.6), T(2.4)), Vec3(T(0), T(-0.4), T(0)));
+
+  Render::Image ofView;
+  Render::Image ofTape;
+  Render::Image withoutShadows;
+
+  (void)Render::Renderer<T>(settings).render(view, camera, ofView);
+  (void)Render::Renderer<T>(settings).render(tape, camera, ofTape);
+  (void)Render::Renderer<T>(unlit).render(tape, camera, withoutShadows);
+
+  size_t differ   = 0;
+  size_t darkened = 0;
+
+  for (size_t i = 0; i < ofView.m_pixels.size(); i++) {
+    differ += (ofView.m_pixels[i] != ofTape.m_pixels[i]) ? 1 : 0;
+    darkened += (ofTape.m_pixels[i] != withoutShadows.m_pixels[i]) ? 1 : 0;
+  }
+
+  // Shadows and occlusion darken part of the image, and the two ways of finding them agree, but for a few pixels where
+  // a ray grazes an edge.
+  CHECK(darkened > size_t(size));
+  CHECK(differ <= size_t(size / 4));
+}
+
 namespace {
 
 // A scene of regions for the neighborhoods: a box (1) and a ball inside it (2); a box far away (3); a nested

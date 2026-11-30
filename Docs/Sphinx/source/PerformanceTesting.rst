@@ -56,6 +56,7 @@ What is in Performance/
      RayShell/main.cpp        ray tracing a shell with a corner cut away
      RayParticles/main.cpp    particles colliding with a boundary
      Render/main.cpp          one frame of the renderer
+     RenderSection/main.cpp   one frame of a view of regions cut by the section plane
      MeshCSG/main.cpp         a mesh in plain and smooth unions: rays and frames
      MeshClosestPoint/main.cpp  a mesh's closestPoint() and gradient()
      ClosestPrimitive/main.cpp  a tape's closestLeaf()
@@ -938,6 +939,21 @@ Family                                Build  Measures
                                              render launches them
 ``csg/frame-orthographic``            both   the same frames of the CSG solid with an orthographic
                                              camera (parallel rays from a plane)
+====================================  =====  =====================================================
+
+**RenderSection** (``Performance/RenderSection``): one whole frame of the renderer of an assembly of 48 regions
+(a grid of blocks and overlapping balls, an ``Overlay`` through a tape) shown as a ``RegionView``, cut by the
+section plane with its contours and fill, with shadows and ambient occlusion, as in Render. A view of regions
+answers the plane's questions (what is there, and its contour field) from its regions' functions, and the
+cut's shadow and occlusion rays cross the plane; this is what the frame measures.
+
+====================================  =====  =====================================================
+Family                                Build  Measures
+====================================  =====  =====================================================
+``assembly/frame-section``            host   a 192 x 192 frame on one thread, through
+                                             ``Renderer::render()``
+``assembly/frame-section``            GPU    the pixels of a 512 x 512 frame through
+                                             ``Render::PixelQuery``, in row order
 ====================================  =====  =====================================================
 
 **MeshCSG** (``Performance/MeshCSG``): a mesh in a composition, as in :ref:`Chap:ExampleMeshCSG`: the armadillo
