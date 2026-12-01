@@ -1534,18 +1534,95 @@ private:
     // A view of regions showing the whole object, uncut: its surface is the tape's, which one trace finds (the view's
     // search for each change of region asks which region a point is in, for keys a shadow does not need: shadows and
     // occlusion took most of such a frame). Not when every shape is marched (m_march), which the trace below honors and
-    // the tape's ray program does not.
+    // the tape's ray program does not. Cut by the section plane, the same trace decides it (blockedUnderCut()).
     if constexpr (hasRegionVisibility<S>) {
-      if (!m_object.m_on && !m_rays.m_march && m_object.m_shape.showsWholeObject()) {
-        const HitT<T> plain = m_object.m_shape.objectHit(a_ray, a_tMax, m_rays);
+      if (!m_rays.m_march && m_object.m_shape.showsWholeObject()) {
+        if (!m_object.m_on) {
+          const HitT<T> plain = m_object.m_shape.objectHit(a_ray, a_tMax, m_rays);
 
-        return plain.hit() ? plain.m_t : Math::Limits<T>::infinity();
+          return plain.hit() ? plain.m_t : Math::Limits<T>::infinity();
+        }
+
+        T t = T(0);
+
+        if (this->blockedUnderCut(a_ray, a_tMax, t)) {
+          return t;
+        }
       }
     }
 
     const CrossingT<T> hit = this->crossing(a_ray, T(0), a_tMax);
 
     return hit.hit() ? hit.m_t : Math::Limits<T>::infinity();
+  }
+
+  /**
+   * @brief Where a ray starting on the kept side of the section plane first meets the cut object, for a view of regions
+   * showing the whole object (see blocked()), from one trace of the whole object, uncut.
+   * @details On the kept side the cut object's surface is the object's. Where the ray leaves the kept side, the cut face
+   * blocks it if the point there is inside the object. The cut's ray form asks the object's value there, a pass over
+   * every region, for every shadow and occlusion ray crossing the plane within the object's box. The trace decides it
+   * instead: with no crossing before the plane, the point on the plane is inside the object if the trace's next crossing
+   * leaves the object, and outside if that crossing enters it, or if there is none and the ray ends outside the object's
+   * box. The value is asked only where none of these decides it. Out of line on both sides, so that the lighting of a
+   * frame without a section plane compiles as it does without it.
+   * @param[in]  a_ray  Ray, with a unit direction.
+   * @param[in]  a_tMax End of the interval, which starts at 0.
+   * @param[out] a_t    Where along the ray it is blocked, or infinity.
+   * @return False if the ray does not start on the kept side, or the trace did not resolve: the caller asks the cut's
+   * ray form instead.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  EBGEOMETRY_HOST_NOINLINE
+  bool
+  blockedUnderCut(const RayT<T>& a_ray, const T a_tMax, T& a_t) const noexcept
+  {
+    const T start = m_object.plane(a_ray.m_origin);
+
+    if (!(start <= T(0))) {
+      return false;
+    }
+
+    // Where the ray leaves the kept side.
+    const T rate = dot(a_ray.m_direction, m_object.m_normal);
+    const T b    = (rate > T(0)) ? Math::min(a_tMax, -start / rate) : a_tMax;
+
+    const HitT<T> hit = m_object.m_shape.objectHit(a_ray, a_tMax, m_rays);
+
+    if (hit.m_status == HitStatus::Unresolved) {
+      return false;
+    }
+
+    a_t = Math::Limits<T>::infinity();
+
+    if (hit.hit() && hit.m_t <= b) {
+      a_t = hit.m_t;
+    }
+    else if (b < a_tMax) {
+      bool inside = false;
+
+      if (hit.hit()) {
+        inside = !hit.m_entering;
+      }
+      else {
+        const Vec3T<T> end = a_ray.at(a_tMax);
+
+        bool outsideBox = false;
+
+        for (int k = 0; k < 3; k++) {
+          outsideBox = outsideBox || end[k] < m_object.m_low[k] || end[k] > m_object.m_high[k];
+        }
+
+        inside = !outsideBox && m_object.insideAt(m_object.behind(a_ray.at(b)));
+      }
+
+      if (inside) {
+        a_t = b;
+      }
+    }
+
+    return true;
   }
 
   /**
@@ -1883,14 +1960,29 @@ private:
     // flat along the plane, and a flat field draws no line (below).
     const Vec3T<T> q = p - m_object.m_behind * m_object.m_normal;
 
-    const T value = m_object.shapeDistance(q);
-
     // The contours and the lines of equal distance follow the shape's contour field (a region view's is zero on its
-    // interfaces too); which side of the surface the point is on follows its value.
-    const ContourSample<T> sample =
-      (RenderDetail::HasContourSample<S, T>::value || RenderDetail::HasContourValue<S, T>::value)
-        ? m_object.contourDistance(q)
-        : ContourSample<T>{value};
+    // interfaces too); which side of the surface the point is on follows its value. A shape with a contour field of its
+    // own has its value asked only where the fill or the sheet reads it: each is a pass over every region of a view of
+    // regions, and with the fill covering the plane (the default) nothing reads the value.
+    constexpr bool ownField = RenderDetail::HasContourSample<S, T>::value || RenderDetail::HasContourValue<S, T>::value;
+
+    T    value = T(0);
+    bool known = !ownField;
+
+    if constexpr (!ownField) {
+      value = m_object.shapeDistance(q);
+    }
+
+    const auto valueHere = [&]() noexcept {
+      if (!known) {
+        value = m_object.shapeDistance(q);
+        known = true;
+      }
+
+      return value;
+    };
+
+    const ContourSample<T> sample = ownField ? m_object.contourDistance(q) : ContourSample<T>{value};
     // The field's slope along the plane, from steps of a pixel's width along two directions in it.
     // The field is a distance in space: where a surface meets the plane at a shallow angle it changes along the plane
     // by much less than one per unit of length, and a line drawn where it is small widened into a band. Divided by
@@ -1956,7 +2048,7 @@ private:
     // filled outside the shape too, the plane was a wall across the box behind the translucent side. Without the fill
     // outside (m_sectionFillOutside), too, as a CAD section.
     const bool filled = RenderDetail::HasSectionKey<S, T>::value &&
-                        ((m_settings.m_ghostOpacity == T(0) && m_settings.m_sectionFillOutside) || value <= T(0));
+                        ((m_settings.m_ghostOpacity == T(0) && m_settings.m_sectionFillOutside) || valueHere() <= T(0));
     const T  fill  = filled ? m_settings.m_sectionFill : T(0);
     Vec3T<T> color = a_color;
 
@@ -1971,7 +2063,12 @@ private:
     const bool      onLine = lines && std::abs(rest / slope) < T(0.75) * width;
     const Vec3T<T>& line   = sample.m_secondary ? m_settings.m_isoSecondaryColor : m_settings.m_isoColor;
 
-    if (value > T(0) && m_settings.m_sheetOpacity > T(0) && fill == T(0)) {
+    // A shape without a field of its own has its value already, and tests it first, as it always has: in that order the
+    // host compiler lays out the shading of every camera ray as it did.
+    const bool onSheet = ownField ? (m_settings.m_sheetOpacity > T(0) && fill == T(0) && valueHere() > T(0))
+                                  : (value > T(0) && m_settings.m_sheetOpacity > T(0) && fill == T(0));
+
+    if (onSheet) {
       // The sheet's edge, a pixel and a half wide, where the plane leaves the box.
       T edge = Math::Limits<T>::infinity();
 
