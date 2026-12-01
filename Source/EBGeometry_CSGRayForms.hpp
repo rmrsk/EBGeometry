@@ -666,8 +666,13 @@ struct RayForm<Fused::Node<Op, Cs...>, std::enable_if_t<Fused::Detail::TracedExa
     else if constexpr (std::is_same_v<Op, Fused::ComplementOp>) {
       RaySpansT<T> operand;
 
-      // The complement of a list is complete up to the list's horizon, so a first-only list will do.
-      RayDetail::fusedOperandSpans<0>(a_shape, a_ray, a_tMin, a_tMax, a_options, a_firstOnly, operand);
+      // The complement of a list is complete up to the list's horizon, so a first-only list will do, where the
+      // operand's spans cost a walk (an analytic operand gives them all at no more cost).
+      using C = typename Fused::Detail::TypeAt<0, Cs...>::type;
+
+      const bool firstOnly = RayDetail::SpansCostAWalk<C, T>::value && a_firstOnly;
+
+      RayDetail::fusedOperandSpans<0>(a_shape, a_ray, a_tMin, a_tMax, a_options, firstOnly, operand);
       RayDetail::complement(operand, a_tMin, a_spans);
     }
     else {
