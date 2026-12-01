@@ -378,10 +378,10 @@ fusedUnite(const Fused::Node<Op, Cs...>& a_node,
 /**
  * @brief Intersect a fused node's operands I, I + 1, ... other than operand Skip into a list: those it traces,
  * or (Marched) those it marches (see MarchedOperand).
- * @details Internal helper; not part of the public API. A traced operand is traced up to what the list so far
- * is known up to, or, when only the first crossing is needed and its spans cost a walk (SpansCostAWalk), within
- * the list's spans up to the first it finds (RayDetail::traceWithin()); a marched one only within the list's spans (RayDetail::spansWithin()), and the
- * complement of one is taken of its spans there, so the traced operands go first.
+ * @details Internal helper; not part of the public API. A traced operand is traced up to what the list so far is known
+ * up to, or, when only the first crossing is needed and its spans cost a walk (SpansCostAWalk), within the list's spans
+ * up to the first it finds (RayDetail::traceWithin()); a marched one only within the list's spans
+ * (RayDetail::spansWithin()), and the complement of one is taken of its spans there, so the traced operands go first.
  * @tparam I       First operand to intersect.
  * @tparam Marched Whether to intersect the marched operands (or the traced ones).
  * @tparam Skip    The operand the list started from.
@@ -648,9 +648,9 @@ struct RayForm<Fused::Node<Op, Cs...>, std::enable_if_t<Fused::Detail::TracedExa
       RayDetail::fusedUnite<1>(a_shape, a_ray, a_tMin, a_options, a_firstOnly, a_spans, operand);
     }
     else if constexpr (std::is_same_v<Op, Fused::IntersectionOp>) {
-      // The operand it starts from gives all its spans: where its first one ends, the ray may still be inside
-      // the others. Asked for the first crossing only, the other traced operands whose spans cost a walk are
-      // traced within the list's spans, up to the first they find. The marched ones go last, marched only where the others leave the
+      // The operand it starts from gives all its spans: where its first one ends, the ray may still be inside the
+      // others. Asked for the first crossing only, the other traced operands whose spans cost a walk are traced within
+      // the list's spans, up to the first they find. The marched ones go last, marched only where the others leave the
       // intersection open.
       constexpr size_t first = RayDetail::FirstTraced<T, Cs...>::value;
 
