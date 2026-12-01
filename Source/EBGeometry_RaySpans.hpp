@@ -1087,7 +1087,9 @@ traceWithin(const Trace&        a_trace,
 /**
  * @brief Narrow a ray's interval to the first span of a list, where a tape's ray program traces an operand within
  * the list's spans (TapeDetail::RayOp::WithinBegin), as traceWithin() does.
- * @details Internal helper; not part of the public API. Out of line on a device.
+ * @details Internal helper; not part of the public API. Out of line on a device. windowEnd() finds the next span
+ * from the interval's start, so the operand's clauses must leave the interval as they found it (a nested window
+ * restores it).
  * @tparam T Floating-point precision.
  * @tparam R A MappedRay.
  * @param[in]     a_below   The list.

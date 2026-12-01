@@ -2996,8 +2996,7 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
       break;
     }
     case RayOp::WithinBegin: {
-      // Out of line: inlined, the loop's bookkeeping moved ptxas to another register budget for the kernels that
-      // reach it.
+      // The bookkeeping is out of line on a device, so that the evaluator's register budget does not depend on it.
       if (firstOnly && !RayDetail::windowBegin(lists[nl - 1], rays[nr - 1], outside + 2 * nl)) {
         // In none of the list's spans: the operand is not traced.
         const T horizon = lists[nl - 1].m_horizon;
