@@ -34,7 +34,8 @@
 //
 // With --smoke (results of a smoke run) it judges no timings: per case, whether it ran on each side,
 // whether the checksums match, and whether a pair's host and device answers agree, with the times
-// shown for information only.
+// shown for information only. A case only the candidate has is new, as in the full comparison: it passes
+// if it ran, and a new pair's host and device answers must still agree.
 //
 // Every report ends with one VERDICT line (green: no regression; yellow: look closer; red: do not
 // merge), colored on a terminal, and --markdown writes the report as Markdown starting with that line.
@@ -773,7 +774,8 @@ smokeReport(
   Perf::Table markdown = table;
 
   std::size_t cases     = 0;
-  std::size_t failed    = 0; // Missing, skipped or without a result on a side.
+  std::size_t failed    = 0; // Missing, skipped or without a result on a side (a new case excepted).
+  std::size_t added     = 0; // Cases only the candidate has, which ran there.
   std::size_t differ    = 0; // Pairs whose host and device answers disagree.
   std::size_t checksums = 0; // Checksums changed between the commits.
 
@@ -812,6 +814,21 @@ smokeReport(
           result = "check";
         }
       }
+
+      if (h->paired) {
+        answers = h->mismatches > 0 ? formatNumber("%.0f differ", h->mismatches) : "agree";
+
+        if (h->mismatches > 0) {
+          differ++;
+          result = "FAIL";
+        }
+      }
+    }
+    else if (b == nullptr && state(h) == "ran") {
+      // New: nothing to compare its answers with, but a pair's host and device must still agree.
+      added++;
+      result   = "new";
+      headTime = formatTime(Perf::median(h->times));
 
       if (h->paired) {
         answers = h->mismatches > 0 ? formatNumber("%.0f differ", h->mismatches) : "agree";
@@ -862,7 +879,10 @@ smokeReport(
   }
   else {
     verdict = {0,
-               "VERDICT (smoke): passed; all " + counted(cases, "case") + " ran on both sides with the same answers"};
+               added == 0
+                 ? "VERDICT (smoke): passed; all " + counted(cases, "case") + " ran on both sides with the same answers"
+                 : "VERDICT (smoke): passed; " + counted(cases - added, "case") +
+                     " ran on both sides with the same answers, and " + std::to_string(added) + " new"};
   }
 
   if (a_line == VerdictLine::Only) {
@@ -871,8 +891,9 @@ smokeReport(
     return verdict.level;
   }
 
-  const std::string summary = counted(cases, "case") + ", " + std::to_string(failed) +
-                              " failed or missing on a side, " + counted(checksums, "checksum difference") + ", " +
+  const std::string summary = counted(cases, "case") + ", " + std::to_string(added) + " new, " +
+                              std::to_string(failed) + " failed or missing on a side, " +
+                              counted(checksums, "checksum difference") + ", " +
                               counted(differ, "host/device disagreement");
   const char* const footnote = "* Information only: one repetition at the smoke sizes, dominated by start-up and "
                                "launch overhead\n  and far from the cache and traversal behavior of the full sizes; "
