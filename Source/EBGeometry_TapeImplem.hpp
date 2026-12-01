@@ -2897,10 +2897,6 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
 
   RayDetail::MappedRay<T> rays[PointStackSize];
 
-  // An operand traced within the spans of the list below it (WithinBegin): the interval the top ray had before, by
-  // the level of the operand's list.
-  T outside[2 * RayStackSize];
-
   uint32_t nl = 0;
   uint32_t nr = 0;
 
@@ -2997,7 +2993,7 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
     }
     case RayOp::WithinBegin: {
       // The bookkeeping is out of line on a device, so that the evaluator's register budget does not depend on it.
-      if (firstOnly && !RayDetail::windowBegin(lists[nl - 1], rays[nr - 1], outside + 2 * nl)) {
+      if (firstOnly && !RayDetail::windowBegin(lists[nl - 1], rays[nr - 1])) {
         // In none of the list's spans: the operand is not traced.
         const T horizon = lists[nl - 1].m_horizon;
 
@@ -3009,7 +3005,7 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
       break;
     }
     case RayOp::WithinEnd: {
-      if (firstOnly && RayDetail::windowEnd(lists[nl - 2], lists[nl - 1], rays[nr - 1], outside + 2 * (nl - 1))) {
+      if (firstOnly && RayDetail::windowEnd(lists[nl - 2], lists[nl - 1], rays[nr - 1])) {
         // Nothing found in that span: drop the operand's list, and trace it again in the next.
         nl--;
         pc -= c.m_a;

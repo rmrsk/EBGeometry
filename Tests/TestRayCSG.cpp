@@ -348,8 +348,15 @@ TEMPLATE_TEST_CASE("Ray: crossed combs, intersected and cut from each other, are
 
   const T tMax = T(7);
 
+  // Rays along x through every slab across x fill the list a crossing traces first, one between two slabs across y
+  // and one inside the first.
+  std::vector<RayT<T>> rays = scene.rays;
+
+  rays.push_back(RayT<T>{Vec3(-T(2), -T(0.97), T(0.1)), Vec3(1, 0, 0)});
+  rays.push_back(RayT<T>{Vec3(-T(2), -T(0.92), T(0.1)), Vec3(1, 0, 0)});
+
   const auto check = [&](const auto& a_shape) {
-    for (const RayT<T>& ray : scene.rays) {
+    for (const RayT<T>& ray : rays) {
       const HitT<T> hit = firstHit(a_shape, ray, T(0), tMax);
 
       REQUIRE(hit.m_exact == hit.hit());
@@ -478,8 +485,15 @@ TEMPLATE_TEST_CASE("Ray: fused compositions and tapes agree with their values sa
 
   const T tMax = T(7);
 
+  // Rays along x through every slab across x fill the list a crossing traces first, one between two slabs across y
+  // and one inside the first.
+  std::vector<RayT<T>> rays = scene.rays;
+
+  rays.push_back(RayT<T>{Vec3(-T(2), -T(0.97), T(0.1)), Vec3(1, 0, 0)});
+  rays.push_back(RayT<T>{Vec3(-T(2), -T(0.92), T(0.1)), Vec3(1, 0, 0)});
+
   const auto check = [&](const auto& a_shape) {
-    for (const RayT<T>& ray : scene.rays) {
+    for (const RayT<T>& ray : rays) {
       const HitT<T> hit = firstHit(a_shape, ray, T(0), tMax);
 
       REQUIRE(hit.m_exact == hit.hit());
