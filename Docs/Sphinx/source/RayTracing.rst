@@ -143,13 +143,17 @@ The first crossing of the composition is where the first of its spans begins or 
    difference is inside where the ray is inside the box and outside the ball, over :math:`[2, 4]` and
    :math:`[6, 8]`, and its first crossing is at 2.
 
-In the figure, the ball's own first crossing, at 4, is not where the difference is first crossed: there
-the ray leaves the solid. Under an intersection or a difference every span of a part is needed, not only
-its first crossing. Under a union only the first crossings are: the nearest of the parts' first crossings
-is the union's, unless the ray starts inside a part, which the spans also show. A union of many shapes in
-a BVH (see :ref:`Sec:BVHUnions`) walks its BVH along the ray, nearest box first, as a mesh does, and stops
-at the first box beyond the nearest crossing; so does a cloud of spheres, whose spheres overlap as a union's
-members may.
+In the figure, the ball's own first crossing, at 4, is not where the difference is first crossed: there the
+ray leaves the solid. Under an intersection or a difference, the first of its exact parts in the order written
+is traced in full, every span of it (a marched part comes after them, see below). Each other part is traced
+only within the spans found so far, since outside them the result is empty whatever the part does, and, where
+only the first crossing is wanted, only up to the first span it shows there. In the figure, the ball is traced
+only from 2, where the ray enters the box. So write first the part that is cheapest to trace in full, such as
+the box a mesh or a cloud of spheres is cut from. Under a union only the first crossings are needed: the
+nearest of the parts' first crossings is the union's, unless the ray starts inside a part, which the spans
+also show. A union of many shapes in a BVH (see :ref:`Sec:BVHUnions`) walks its BVH along the ray, nearest box
+first, as a mesh does, and stops at the first box beyond the nearest crossing; so does a cloud of spheres,
+whose spheres overlap as a union's members may.
 
 A list of spans has a fixed size, so that it fits a device thread. A ray through more pieces than it holds
 keeps the first ones, and the list then says how far along the ray it is complete. If the first crossing

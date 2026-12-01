@@ -267,6 +267,104 @@ TEMPLATE_TEST_CASE("Ray: an intersection marches an operand only where its other
         1U);
 }
 
+TEMPLATE_TEST_CASE("Ray: an intersection asked for its first crossing traces its other operands only within the "
+                   "spans of the ones before, up to the first they find",
+                   "[Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  Pool pool(hostMemoryResource());
+
+  std::vector<T> starts;
+
+  // Two boxes along the x axis, x in (-2, -1.5) and (1, 2), less a ball that holds the first: x in (-2.75,
+  // -0.75) on the axis. Along the axis from x = -5, the ray crosses the ball first, at t = 2.25, but its first
+  // crossing of the difference is where it enters the second box, at t = 6.
+  const BoxSDF<T>        first(Vec3(-T(2), -T(0.5), -T(0.5)), Vec3(-T(1.5), T(0.5), T(0.5)));
+  const BoxSDF<T>        second(Vec3(T(1), -T(0.5), -T(0.5)), Vec3(T(2), T(0.5), T(0.5)));
+  const ProbedHitBall<T> hole{{SphereSDF<T>(Vec3(-T(1.75), T(0), T(0)), T(1))}, &starts};
+  const RayT<T>          axis{Vec3(-T(5), T(0), T(0)), Vec3(1, 0, 0)};
+
+  const Tape<T, ProbedHitBall<T>> tape(pool, Difference(Union(first, second), hole));
+
+  // The ball is traced only inside the boxes, t in [3, 3.5] and [6, 7]: never from where the ray starts, nor
+  // between the boxes.
+  const auto check = [&](const HitT<T>& a_hit) {
+    REQUIRE(a_hit.hit());
+    REQUIRE(a_hit.m_entering);
+    REQUIRE_THAT(a_hit.m_t, withinAbsT(T(6), 1e-5));
+    REQUIRE(!starts.empty());
+
+    for (const T t : starts) {
+      const bool inFirst  = t > T(3) - T(1e-4) && t < T(3.5) + T(1e-4);
+      const bool inSecond = t > T(6) - T(1e-4) && t < T(7) + T(1e-4);
+
+      REQUIRE((inFirst || inSecond));
+    }
+
+    starts.clear();
+  };
+
+  check(firstHit(Fused::Difference(Fused::Union(first, second), hole), axis, T(0), T(10)));
+  check(tape.firstHit(axis, T(0), T(10)));
+}
+
+TEMPLATE_TEST_CASE("Ray: crossed combs, intersected and cut from each other, are traced to the crossings "
+                   "their values sampled along the ray show",
+                   "[Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const Scene<T> scene(5);
+
+  Pool pool(hostMemoryResource());
+
+  // Thin slabs across x and across y, with gaps between them: a ray's first spans in the two combs often do not
+  // meet, so the intersection must look past them.
+  std::vector<BoxSDF<T>> across;
+  std::vector<BoxSDF<T>> along;
+
+  for (int i = 0; i < 8; i++) {
+    const T a = -T(1) + T(i) / T(4);
+
+    across.emplace_back(Vec3(a, -T(1), -T(1)), Vec3(a + T(0.06), T(1), T(1)));
+    along.emplace_back(Vec3(-T(1), a + T(0.05), -T(1)), Vec3(T(1), a + T(0.11), T(1)));
+  }
+
+  const Expr<T> combX = Union(std::vector<Expr<T>>(across.begin(), across.end()), Accelerate::BVH);
+  const Expr<T> combY = Union(std::vector<Expr<T>>(along.begin(), along.end()), Accelerate::BVH);
+  const Expr<T> ball  = SphereSDF<T>(Vec3::zeros(), T(0.8));
+
+  const Tape<T> crossed(pool, Intersection(combX, combY));
+  const Tape<T> cut(pool, Difference(combX, combY));
+  const Tape<T> nested(pool, Difference(Intersection(combX, ball), Intersection(combY, Complement(ball))));
+
+  const auto fusedX = Fused::Union(across[0], across[2], across[4], across[6]);
+  const auto fusedY = Fused::Union(along[1], along[3], along[5], along[7]);
+
+  const T tMax = T(7);
+
+  const auto check = [&](const auto& a_shape) {
+    for (const RayT<T>& ray : scene.rays) {
+      const HitT<T> hit = firstHit(a_shape, ray, T(0), tMax);
+
+      REQUIRE(hit.m_exact == hit.hit());
+
+      requireSampledAgreement(a_shape, ray, tMax, hit, 1000, T(1e-3));
+    }
+  };
+
+  check(crossed);
+  check(cut);
+  check(nested);
+  check(Fused::Intersection(fusedX, fusedY));
+  check(Fused::Difference(fusedX, fusedY));
+}
+
 TEMPLATE_TEST_CASE("Ray: span lists unite, intersect and complement as the sets of points they cover",
                    "[Ray]",
                    EBGEOMETRY_TEST_PRECISIONS)

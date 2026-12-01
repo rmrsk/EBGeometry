@@ -12,8 +12,11 @@
  * the whole is read from the final list; where the list's horizon comes before any crossing, the trace
  * starts again from the horizon (traceSpans()). An operand under unions only needs its first crossing (the
  * union's first crossing is the nearest of its operands', unless the ray starts inside one), so it is
- * asked for that alone, and its horizon is there; an operand of an intersection or a complement is asked
- * for all its spans.
+ * asked for that alone, and its horizon is there. So is a complement's operand, since the complement is
+ * complete up to the same horizon. An intersection asks the operand it starts from for all its spans, and,
+ * when only its first crossing is needed, each other operand for its first span within the list so far,
+ * one span of that list at a time (traceWithin()): a crossing of an operand outside the list's spans
+ * cannot be the intersection's.
  * @author Robert Marskar
  */
 
@@ -1032,14 +1035,58 @@ shapeSpans(const S&             a_shape,
 }
 
 /**
- * @brief A marched operand's list within another list's spans: what an intersection asks a marched operand
- * for once its other operands are known, since outside their spans the intersection is empty whatever the
- * operand does.
- * @details Internal helper; not part of the public API. The operand is traced (shapeSpans()) over each span
- * of the other list in turn, and the list is its spans there: the intersection with the other list is the
- * same as with the operand's whole list. With a_firstOnly, it stops at the first span it finds, its horizon
- * where that trace stopped: the intersection's first crossing comes no later. It also stops where a trace is
- * known no further, or the list is full.
+ * @brief An operand's list within another list's spans: what an intersection asks an operand for once its other
+ * operands are known, since outside their spans the intersection is empty whatever the operand does.
+ * @details Internal helper; not part of the public API. The operand is traced (a_trace) over each span of the
+ * other list in turn, and the list is its spans there: the intersection with the other list is the same as with
+ * the operand's whole list. With a_firstOnly, it stops at the first span it finds, its horizon where that trace
+ * stopped: the intersection's first crossing comes no later. It also stops where a trace is known no further, or
+ * the list is full. Where the ray is in none of the other list's spans, the operand is not traced at all.
+ * @tparam T     Floating-point precision.
+ * @tparam Trace Callable writing the operand's list over an interval: (t0, t1, list).
+ * @param[in]  a_trace     The operand's trace.
+ * @param[in]  a_within    The other list.
+ * @param[in]  a_firstOnly Whether only the intersection's first crossing is needed.
+ * @param[out] a_piece     Scratch for one span's trace.
+ * @param[out] a_spans     The list; not the other list.
+ */
+template <class T, class Trace>
+EBGEOMETRY_HOST_DEVICE
+inline void
+traceWithin(const Trace&        a_trace,
+            const RaySpansT<T>& a_within,
+            const bool          a_firstOnly,
+            RaySpansT<T>&       a_piece,
+            RaySpansT<T>&       a_spans) noexcept
+{
+  a_spans.reset(a_within.m_horizon);
+
+  for (uint32_t i = 0; i < a_within.m_count && a_within.m_spans[i].m_in.m_t <= a_within.m_horizon; i++) {
+    const T t0 = a_within.m_spans[i].m_in.m_t;
+    const T t1 = Math::min(a_within.m_spans[i].m_out.m_t, a_within.m_horizon);
+
+    a_trace(t0, t1, a_piece);
+
+    for (uint32_t k = 0; k < a_piece.m_count && a_piece.m_spans[k].m_in.m_t <= a_piece.m_horizon; k++) {
+      const typename RaySpansT<T>::Span span = RayDetail::cut(a_piece.m_spans[k], a_piece.m_horizon);
+
+      a_spans.add(span.m_in, span.m_out);
+    }
+
+    if (a_piece.m_horizon < t1 || (a_firstOnly && a_piece.m_count > 0U)) {
+      a_spans.m_horizon = Math::min(a_spans.m_horizon, a_piece.m_horizon);
+    }
+
+    // Cut back to this span or before it: the list is known no further, so no later span can add to it.
+    if (a_spans.m_horizon <= t1) {
+      return;
+    }
+  }
+}
+
+/**
+ * @brief A marched operand's list within another list's spans (see traceWithin()), marched over each of them.
+ * @details Internal helper; not part of the public API.
  * @tparam T Floating-point precision.
  * @tparam S Shape type.
  * @param[in]  a_shape     The operand.
@@ -1061,29 +1108,14 @@ spansWithin(const S&             a_shape,
             RaySpansT<T>&        a_piece,
             RaySpansT<T>&        a_spans) noexcept
 {
-  a_spans.reset(a_within.m_horizon);
-
-  for (uint32_t i = 0; i < a_within.m_count && a_within.m_spans[i].m_in.m_t <= a_within.m_horizon; i++) {
-    const T t0 = a_within.m_spans[i].m_in.m_t;
-    const T t1 = Math::min(a_within.m_spans[i].m_out.m_t, a_within.m_horizon);
-
-    RayDetail::shapeSpans(a_shape, a_ray, t0, t1, a_options, a_firstOnly, a_piece);
-
-    for (uint32_t k = 0; k < a_piece.m_count && a_piece.m_spans[k].m_in.m_t <= a_piece.m_horizon; k++) {
-      const typename RaySpansT<T>::Span span = RayDetail::cut(a_piece.m_spans[k], a_piece.m_horizon);
-
-      a_spans.add(span.m_in, span.m_out);
-    }
-
-    if (a_piece.m_horizon < t1 || (a_firstOnly && a_piece.m_count > 0U)) {
-      a_spans.m_horizon = Math::min(a_spans.m_horizon, a_piece.m_horizon);
-    }
-
-    // Cut back to this span or before it: the list is known no further, so no later span can add to it.
-    if (a_spans.m_horizon <= t1) {
-      return;
-    }
-  }
+  RayDetail::traceWithin(
+    [&a_shape, &a_ray, &a_options, a_firstOnly](const T a_t0, const T a_t1, RaySpansT<T>& a_list) {
+      RayDetail::shapeSpans(a_shape, a_ray, a_t0, a_t1, a_options, a_firstOnly, a_list);
+    },
+    a_within,
+    a_firstOnly,
+    a_piece,
+    a_spans);
 }
 
 /**

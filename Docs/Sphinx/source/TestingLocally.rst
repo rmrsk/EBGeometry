@@ -570,7 +570,9 @@ Test coverage
        traced exactly, in a tape and fused; a fused and a taped composition traced (and marched on
        request) to crossings worked by hand, with the tape's deciding leaf; a marched ball in
        differences, fused and in a tape, evaluated only where the box leaves the difference open and
-       only up to its first crossing; span lists united, intersected and complemented against the sets
+       only up to its first crossing; a traced ball in a difference, fused and in a tape, traced only within
+       the spans before it; crossed combs, intersected and cut from each other, against their values
+       sampled along rays; span lists united, intersected and complemented against the sets
        of points they cover; fused compositions and tapes (a BVH union, a difference, a complement,
        affine maps) against their values sampled along rays from outside and inside, through a deep copy
        and a view; smooth unions and intersections; a row of balls with more spans than a list holds,

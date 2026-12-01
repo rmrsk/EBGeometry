@@ -276,6 +276,13 @@ struct ProbedBall
   }
 };
 
+// A ball whose ray form has only firstHit(), as FirstHitBall's, that records where each of its traces starts.
+template <class T>
+struct ProbedHitBall : FirstHitBall<T>
+{
+  std::vector<T>* m_starts;
+};
+
 // A ball whose ray form never decides: each firstHit() is unresolved a step past where it starts.
 template <class T>
 struct CreepingBall : FirstHitBall<T>
@@ -525,6 +532,26 @@ struct RayForm<EBGeometryTestRay::FirstHitBall<T>>
            T                                         a_tMax,
            const RayOptions<T>&                      a_options) noexcept
   {
+    return RayForm<SphereSDF<T>>::firstHit(a_shape.m_sphere, a_ray, a_tMin, a_tMax, a_options);
+  }
+};
+
+// ProbedHitBall's ray form: the sphere's first crossing, recording where the trace starts (on the host only).
+template <class T>
+struct RayForm<EBGeometryTestRay::ProbedHitBall<T>>
+{
+  EBGEOMETRY_HOST_DEVICE
+  static HitT<T>
+  firstHit(const EBGeometryTestRay::ProbedHitBall<T>& a_shape,
+           const RayT<T>&                             a_ray,
+           T                                          a_tMin,
+           T                                          a_tMax,
+           const RayOptions<T>&                       a_options) noexcept
+  {
+#if !defined(EBGEOMETRY_DEVICE_COMPILE)
+    a_shape.m_starts->push_back(a_tMin);
+#endif
+
     return RayForm<SphereSDF<T>>::firstHit(a_shape.m_sphere, a_ray, a_tMin, a_tMax, a_options);
   }
 };

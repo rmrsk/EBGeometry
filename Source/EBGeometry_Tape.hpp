@@ -228,8 +228,16 @@ enum class RayOp : uint8_t
   Complement,   ///< Replace the top list by its complement.
   PushAffine,   ///< Push the top ray mapped by the affine map at params[m_a..m_a+12).
   PopAffine,    ///< Pop a ray, and map the top list back through the map at params[m_a..m_a+12).
-  UnionBVH      ///< Push the union of the spans of the sub-programs in BVH union m_a; its operands, with the
+  UnionBVH,     ///< Push the union of the spans of the sub-programs in BVH union m_a; its operands, with the
                 ///< sub-programs they call, are sub-programs m_b up to m_c.
+  WithinBegin,  ///< Open an operand of an intersection asked for its first crossing only (bit 0 of m_flags clear):
+                ///< the operand's clauses, up to the WithinEnd m_a clauses on, run with the top ray's interval
+                ///< narrowed to the top list's first span. Where the list has none, push its empty list and skip
+                ///< to after the WithinEnd. Asked for all spans, nothing.
+  WithinEnd     ///< Close it: where the operand found nothing in that span, pop its list and run its clauses
+                ///< again in the next span (m_a clauses back, at the WithinBegin); otherwise, or after the last
+                ///< span, keep its list (see RayDetail::traceWithin()) and restore the interval. Asked for all
+                ///< spans, nothing.
 };
 
 /**

@@ -995,10 +995,20 @@ private:
       return !marched(a_clauses);
     });
 
-    std::vector<RayClause>& program = m_staging.m_rayPrograms[a_state.m_program];
-
     for (size_t i = 0; i < a_operands.size(); i++) {
       std::vector<RayClause>& clauses = a_operands[i];
+
+      // Traced from its spans, after the first: asked for the first crossing only, it is traced within the
+      // spans of the operands before it (TapeDetail::RayOp::WithinBegin).
+      const bool within = i > 0 && !a_ray.m_all && !marched(clauses);
+
+      if (i == 0 && !a_ray.m_all) {
+        // The operand the intersection starts from needs all its spans: where its first one ends, the ray may
+        // still be inside the others. Bit 2 is a marched operand's first-only request.
+        for (RayClause& c : clauses) {
+          c.m_flags = static_cast<uint8_t>((c.m_flags | 1U) & ~4U);
+        }
+      }
 
       if (i > 0 && marchedClause(clauses)) {
         clauses[0].m_flags |= 2U;
@@ -1049,7 +1059,19 @@ private:
         }
       }
 
+      const uint32_t span = static_cast<uint32_t>(clauses.size()) + 1U;
+
+      if (within) {
+        this->pushRay(a_state, RayOp::WithinBegin, a_ray, span);
+      }
+
+      std::vector<RayClause>& program = m_staging.m_rayPrograms[a_state.m_program];
+
       program.insert(program.end(), clauses.begin(), clauses.end());
+
+      if (within) {
+        this->pushRay(a_state, RayOp::WithinEnd, a_ray, span);
+      }
 
       if (i > 0) {
         this->pushRay(a_state, RayOp::Intersection, a_ray);
@@ -1245,11 +1267,10 @@ private:
       break;
     }
     case Kind::Complement: {
-      // A complement needs all its operand's spans: past its first crossing, the ray may be outside again.
+      // The complement of a list is complete up to the list's horizon, so the operand is asked for what the
+      // complement is: a first-only list will do.
       if (a_ray != nullptr) {
-        const RayEmit all{true, a_ray->m_level};
-
-        this->emit(a_state, a_node.m_children.front().node(), &all);
+        this->emit(a_state, a_node.m_children.front().node(), a_ray);
         this->pushRay(a_state, RayOp::Complement, *a_ray);
       }
       else {
@@ -1342,12 +1363,12 @@ private:
 
         const Op      op    = (a_node.m_kind == Kind::Union) ? Op::Min : Op::Max;
         const RayOp   rayOp = (a_node.m_kind == Kind::Union) ? RayOp::Union : RayOp::Intersection;
-        const bool    all   = (a_ray != nullptr) && (a_ray->m_all || a_node.m_kind == Kind::Intersection);
+        const bool    all   = (a_ray != nullptr) && a_ray->m_all;
         const RayEmit first = {all, (a_ray != nullptr) ? a_ray->m_level : 0U};
         const RayEmit next  = {all, first.m_level + 1U};
 
-        // An intersection needs all its operands' spans: where one ends, the ray may still be inside the
-        // others. Its ray clauses are gathered per operand, to be put in order once all are emitted.
+        // An intersection's ray clauses are gathered per operand, to be put in order once all are emitted: which
+        // one it starts from, which needs all its spans, is known only then (see orderIntersection()).
         const bool                          gather = (a_ray != nullptr) && a_node.m_kind == Kind::Intersection;
         std::vector<std::vector<RayClause>> operands;
 
@@ -2842,6 +2863,11 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
 
   RayDetail::MappedRay<T> rays[PointStackSize];
 
+  // An operand traced within the spans of the list below it (WithinBegin): the span it is in, by the level of
+  // its list, and the interval the top ray had before.
+  uint32_t windows[RayStackSize];
+  T        outside[2 * RayStackSize];
+
   uint32_t nl = 0;
   uint32_t nr = 0;
 
@@ -2932,6 +2958,60 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
         EBGEOMETRY_EXPECT(false);
 
         lists[nl++].reset(top.m_t1);
+      }
+
+      break;
+    }
+    case RayOp::WithinBegin: {
+      if (firstOnly) {
+        const RaySpansT<T>& below = lists[nl - 1];
+
+        if (below.m_count == 0U || below.m_spans[0].m_in.m_t > below.m_horizon) {
+          // In none of the list's spans: the operand is not traced.
+          lists[nl++].reset(below.m_horizon);
+
+          pc += c.m_a;
+        }
+        else {
+          windows[nl]         = 0U;
+          outside[2 * nl]     = top.m_t0;
+          outside[2 * nl + 1] = top.m_t1;
+
+          rays[nr - 1].m_t0 = below.m_spans[0].m_in.m_t;
+          rays[nr - 1].m_t1 = Math::min(below.m_spans[0].m_out.m_t, below.m_horizon);
+        }
+      }
+
+      break;
+    }
+    case RayOp::WithinEnd: {
+      if (firstOnly) {
+        const uint32_t      level = nl - 1;
+        RaySpansT<T>&       piece = lists[level];
+        const RaySpansT<T>& below = lists[level - 1];
+        const uint32_t      next  = windows[level] + 1U;
+
+        // Found where the trace stopped short of the span's end, or a span of the operand in it.
+        const bool found = piece.m_horizon < top.m_t1 || piece.m_count > 0U;
+
+        if (!found && next < below.m_count && below.m_spans[next].m_in.m_t <= below.m_horizon) {
+          windows[level] = next;
+
+          rays[nr - 1].m_t0 = below.m_spans[next].m_in.m_t;
+          rays[nr - 1].m_t1 = Math::min(below.m_spans[next].m_out.m_t, below.m_horizon);
+
+          nl--;
+          pc -= c.m_a;
+        }
+        else {
+          // Outside the operand in every span of the list: its list is empty as far as the list is known.
+          if (!found) {
+            piece.reset(below.m_horizon);
+          }
+
+          rays[nr - 1].m_t0 = outside[2 * level];
+          rays[nr - 1].m_t1 = outside[2 * level + 1];
+        }
       }
 
       break;
@@ -3110,14 +3190,17 @@ Tape<T, UserPrimitives...>::rayUnion(const TapeDetail::RayClause& a_clause,
 
   // Each operand is traced only up to what the union so far is known up to, beyond which it can change
   // nothing known.
-  const auto add = [this, &a_ray, a_t0, &a_options, a_all, firstOnly, a_base, &a_location, &operand](
+  // An operand's ray program is asked for what the union is: all its spans where the union needs them, though
+  // the program was compiled for its first crossing (the first operand of an intersection, see
+  // orderIntersection()).
+  const auto add = [this, &a_ray, a_t0, &a_options, firstOnly, a_base, &a_location, &operand](
                      RaySpansT<T>& a_union, const uint32_t a_program) noexcept {
     this->template rayEvaluate<D - 1>(a_program & ~TapeDetail::LeafProgram,
                                       a_ray,
                                       a_t0,
                                       a_union.m_horizon,
                                       a_options,
-                                      a_all,
+                                      !firstOnly,
                                       a_base,
                                       a_location,
                                       operand);
