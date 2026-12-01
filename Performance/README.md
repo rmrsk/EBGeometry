@@ -34,6 +34,7 @@ folder measures it. The full description is the *Performance testing* page of th
 | `Fused/`      | Fused CSG compositions (the Tape probe's solids, a drilled mesh fused and through a tape) |
 | `Ray/`        | Ray queries: a `TriMeshSDF` (`firstHit()`, a hand-written walk, `intersects()`), a `MeshSDF`, and the CSG solid traced, fused and through a tape |
 | `RayCSG/`     | Ray tracing a composition from its parts' spans: a scene of 50 solids less 10, fused and through a tape, traced and marched; a crowd of 4,096 balls through a tape |
+| `RayCombs/`   | Ray tracing intersections and differences whose parts' spans interleave: two combs of thin slabs crossed and cut from each other, through a tape and fused, on the host and on a device |
 | `RayShell/`   | Ray tracing a difference of a shell and a box: a shell around the armadillo with a corner cut away, through a tape (traced and marched) and fused |
 | `RayParticles/` | Particles colliding with a boundary, one short step each: the armadillo's shell through a tape (traced and marched) and fused, the solid armadillo, and a box's shell |
 | `Render/`     | One frame of the renderer (shadows, ambient occlusion) of the CSG solid through a tape (also with an orthographic camera) and of the armadillo as a `TriMeshSDF` |

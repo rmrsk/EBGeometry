@@ -52,6 +52,7 @@ What is in Performance/
      Fused/main.cpp           fused compositions (Fused::)
      Ray/main.cpp             ray queries on meshes and compositions
      RayCSG/main.cpp          ray tracing a composition from its parts' spans
+     RayCombs/main.cpp        intersections and differences whose parts' spans interleave
      RayCrossing/main.cpp     the first crossing without its normal (firstCrossing())
      RayShell/main.cpp        ray tracing a shell with a corner cut away
      RayParticles/main.cpp    particles colliding with a boundary
@@ -878,6 +879,24 @@ Case                                  Build  Measures
 ``crowd-tape/firstHit``               host   the first crossing of each of 50,000 rays with the crowd
 ``<input>/<operation>-morton``,       GPU    each of the above at 262,144 rays, in Morton and in
 ``<operation>-random``                       random order
+====================================  =====  =====================================================
+
+**RayCombs** (``Performance/RayCombs``): intersections and differences whose parts' spans interleave (see
+:ref:`Sec:RaySpans`): two combs of 16 thin slabs in :math:`[-1, 1]^3`, one across :math:`x` and one across
+:math:`y`, with gaps between the slabs, crossed (``crossed``, where both are) and one cut from the other
+(``cut``). Along most rays the first slab of one comb misses the other, so the first crossing lies past
+several spans of each part. Each is through a tape, its combs unions through a BVH, and fused
+(``crossed-fused``, ``cut-fused``, whose cases name the tape's for the ratio of their times). The rays start
+at random points in the cube and point in random directions. A host and a device crossing agree when both
+miss or both cross within the agreement tolerance.
+
+====================================  =====  =====================================================
+Case                                  Build  Measures
+====================================  =====  =====================================================
+``<input>/firstHit``                  host   the first crossing of each of 100,000 rays
+``<input>/firstHit-morton``,          GPU    the same at 262,144 rays, in Morton and in random
+``firstHit-random``                          order, against the host on every hardware thread but
+                                             one
 ====================================  =====  =====================================================
 
 **RayShell** (``Performance/RayShell``): ray tracing a difference of a shell and a box, the shell traced from
