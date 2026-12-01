@@ -2897,10 +2897,9 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
 
   RayDetail::MappedRay<T> rays[PointStackSize];
 
-  // An operand traced within the spans of the list below it (WithinBegin): the span it is in, by the level of
-  // its list, and the interval the top ray had before.
-  uint32_t windows[RayStackSize];
-  T        outside[2 * RayStackSize];
+  // An operand traced within the spans of the list below it (WithinBegin): the interval the top ray had before, by
+  // the level of the operand's list.
+  T outside[2 * RayStackSize];
 
   uint32_t nl = 0;
   uint32_t nr = 0;
@@ -2997,55 +2996,24 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
       break;
     }
     case RayOp::WithinBegin: {
-      if (firstOnly) {
-        const RaySpansT<T>& below = lists[nl - 1];
+      // Out of line: inlined, the loop's bookkeeping moved ptxas to another register budget for the kernels that
+      // reach it.
+      if (firstOnly && !RayDetail::windowBegin(lists[nl - 1], rays[nr - 1], outside + 2 * nl)) {
+        // In none of the list's spans: the operand is not traced.
+        const T horizon = lists[nl - 1].m_horizon;
 
-        if (below.m_count == 0U || below.m_spans[0].m_in.m_t > below.m_horizon) {
-          // In none of the list's spans: the operand is not traced.
-          lists[nl++].reset(below.m_horizon);
+        lists[nl++].reset(horizon);
 
-          pc += c.m_a;
-        }
-        else {
-          windows[nl]         = 0U;
-          outside[2 * nl]     = top.m_t0;
-          outside[2 * nl + 1] = top.m_t1;
-
-          rays[nr - 1].m_t0 = below.m_spans[0].m_in.m_t;
-          rays[nr - 1].m_t1 = Math::min(below.m_spans[0].m_out.m_t, below.m_horizon);
-        }
+        pc += c.m_a;
       }
 
       break;
     }
     case RayOp::WithinEnd: {
-      if (firstOnly) {
-        const uint32_t      level = nl - 1;
-        RaySpansT<T>&       piece = lists[level];
-        const RaySpansT<T>& below = lists[level - 1];
-        const uint32_t      next  = windows[level] + 1U;
-
-        // Found where the trace stopped short of the span's end, or a span of the operand in it.
-        const bool found = piece.m_horizon < top.m_t1 || piece.m_count > 0U;
-
-        if (!found && next < below.m_count && below.m_spans[next].m_in.m_t <= below.m_horizon) {
-          windows[level] = next;
-
-          rays[nr - 1].m_t0 = below.m_spans[next].m_in.m_t;
-          rays[nr - 1].m_t1 = Math::min(below.m_spans[next].m_out.m_t, below.m_horizon);
-
-          nl--;
-          pc -= c.m_a;
-        }
-        else {
-          // Outside the operand in every span of the list: its list is empty as far as the list is known.
-          if (!found) {
-            piece.reset(below.m_horizon);
-          }
-
-          rays[nr - 1].m_t0 = outside[2 * level];
-          rays[nr - 1].m_t1 = outside[2 * level + 1];
-        }
+      if (firstOnly && RayDetail::windowEnd(lists[nl - 2], lists[nl - 1], rays[nr - 1], outside + 2 * (nl - 1))) {
+        // Nothing found in that span: drop the operand's list, and trace it again in the next.
+        nl--;
+        pc -= c.m_a;
       }
 
       break;

@@ -1085,6 +1085,84 @@ traceWithin(const Trace&        a_trace,
 }
 
 /**
+ * @brief Narrow a ray's interval to the first span of a list, where a tape's ray program traces an operand within
+ * the list's spans (TapeDetail::RayOp::WithinBegin), as traceWithin() does.
+ * @details Internal helper; not part of the public API. Out of line on a device.
+ * @tparam T Floating-point precision.
+ * @tparam R A MappedRay.
+ * @param[in]     a_below   The list.
+ * @param[in,out] a_ray     The ray, with its interval.
+ * @param[out]    a_outside The interval it had: start and end.
+ * @return False if the list has no span, and nothing was changed.
+ */
+template <class T, class R>
+EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_DEVICE_NOINLINE
+inline bool
+windowBegin(const RaySpansT<T>& a_below, R& a_ray, T* a_outside) noexcept
+{
+  if (a_below.m_count == 0U || a_below.m_spans[0].m_in.m_t > a_below.m_horizon) {
+    return false;
+  }
+
+  a_outside[0] = a_ray.m_t0;
+  a_outside[1] = a_ray.m_t1;
+  a_ray.m_t0   = a_below.m_spans[0].m_in.m_t;
+  a_ray.m_t1   = Math::min(a_below.m_spans[0].m_out.m_t, a_below.m_horizon);
+
+  return true;
+}
+
+/**
+ * @brief After an operand traced within one span of a list (see windowBegin()): narrow the ray's interval to the
+ * next span if the operand found nothing in this one, or else keep its list and restore the interval, as traceWithin()
+ * does (TapeDetail::RayOp::WithinEnd).
+ * @details Internal helper; not part of the public API. Out of line on a device. The next span is the first that
+ * begins after the interval's start.
+ * @tparam T Floating-point precision.
+ * @tparam R A MappedRay.
+ * @param[in]     a_below   The list.
+ * @param[in,out] a_piece   The operand's list in this span; emptied up to the list's horizon if the operand is outside
+ *                          it in every span.
+ * @param[in,out] a_ray     The ray, with its interval.
+ * @param[in]     a_outside The interval it had before windowBegin(): start and end.
+ * @return True if the operand is to be traced again, in the next span.
+ */
+template <class T, class R>
+EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_DEVICE_NOINLINE
+inline bool
+windowEnd(const RaySpansT<T>& a_below, RaySpansT<T>& a_piece, R& a_ray, const T* a_outside) noexcept
+{
+  // Found where the trace stopped short of the span's end, or a span of the operand in it (as traceWithin() tells
+  // it).
+  const bool found = a_piece.m_horizon < a_ray.m_t1 || a_piece.m_count > 0U;
+
+  uint32_t next = 0U;
+
+  while (next < a_below.m_count && a_below.m_spans[next].m_in.m_t <= a_ray.m_t0) {
+    next++;
+  }
+
+  if (!found && next < a_below.m_count && a_below.m_spans[next].m_in.m_t <= a_below.m_horizon) {
+    a_ray.m_t0 = a_below.m_spans[next].m_in.m_t;
+    a_ray.m_t1 = Math::min(a_below.m_spans[next].m_out.m_t, a_below.m_horizon);
+
+    return true;
+  }
+
+  // Outside the operand in every span of the list: its list is empty as far as the list is known.
+  if (!found) {
+    a_piece.reset(a_below.m_horizon);
+  }
+
+  a_ray.m_t0 = a_outside[0];
+  a_ray.m_t1 = a_outside[1];
+
+  return false;
+}
+
+/**
  * @brief A marched operand's list within another list's spans (see traceWithin()), marched over each of them.
  * @details Internal helper; not part of the public API.
  * @tparam T Floating-point precision.
