@@ -231,6 +231,21 @@ RayForm<SphereCloudBVH<T, K, W>>::leafHit(const SphereCloudBVH<T, K, W>& a_shape
   return hit;
 }
 
+namespace RayDetail {
+
+/**
+ * @brief A SphereCloudBVH's spans cost a walk of its BVH (see SpansCostAWalk).
+ * @tparam T Floating-point precision.
+ * @tparam K BVH branching factor.
+ * @tparam W Spheres per leaf group.
+ */
+template <class T, size_t K, size_t W>
+struct SpansCostAWalk<SphereCloudBVH<T, K, W>, T> : std::true_type
+{
+};
+
+} // namespace RayDetail
+
 } // namespace EBGeometry
 
 #endif

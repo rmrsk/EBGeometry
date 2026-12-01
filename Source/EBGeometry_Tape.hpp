@@ -2678,6 +2678,20 @@ struct RayForm<Tape<T, UserPrimitives...>>
   }
 };
 
+namespace RayDetail {
+
+/**
+ * @brief A tape's spans cost a walk of its ray program (see SpansCostAWalk).
+ * @tparam T              Floating-point precision.
+ * @tparam UserPrimitives The tape's user primitive types.
+ */
+template <class T, class... UserPrimitives>
+struct SpansCostAWalk<Tape<T, UserPrimitives...>, T> : std::true_type
+{
+};
+
+} // namespace RayDetail
+
 } // namespace EBGeometry
 
 #include "EBGeometry_TapeImplem.hpp"

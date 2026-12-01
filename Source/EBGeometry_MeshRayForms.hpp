@@ -222,6 +222,15 @@ struct TracedOnCheaply<TriMeshSDF<T, K, W>> : std::true_type
 };
 
 /**
+ * @brief A TriMeshSDF's spans cost a walk of its BVH (see SpansCostAWalk).
+ * @tparam T Floating-point precision.
+ */
+template <class T, size_t K, size_t W>
+struct SpansCostAWalk<TriMeshSDF<T, K, W>, T> : std::true_type
+{
+};
+
+/**
  * @brief A TriMeshSDF's crossing names its face, its part (see HitNamesPart).
  * @tparam T Floating-point precision.
  * @tparam K BVH branching factor.
@@ -243,6 +252,15 @@ struct TracedOnCheaply<MeshSDF<T, K>> : std::true_type
 };
 
 /**
+ * @brief A MeshSDF's spans cost a walk of its BVH (see SpansCostAWalk).
+ * @tparam T Floating-point precision.
+ */
+template <class T, size_t K>
+struct SpansCostAWalk<MeshSDF<T, K>, T> : std::true_type
+{
+};
+
+/**
  * @brief A MeshSDF's crossing names its face, its part (see HitNamesPart).
  * @tparam T Floating-point precision.
  * @tparam K BVH branching factor.
@@ -259,6 +277,15 @@ struct HitNamesPart<MeshSDF<T, K>> : std::true_type
  */
 template <class T>
 struct TracedOnCheaply<FlatMeshSDF<T>> : std::true_type
+{
+};
+
+/**
+ * @brief A FlatMeshSDF's spans cost a walk of its BVH (see SpansCostAWalk).
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct SpansCostAWalk<FlatMeshSDF<T>, T> : std::true_type
 {
 };
 

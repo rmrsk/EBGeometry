@@ -848,6 +848,29 @@ private:
   }
 
   /**
+   * @brief Whether the spans of the primitive type of index a_type, from I onwards, cost a walk (see
+   * RayDetail::SpansCostAWalk).
+   * @tparam I First index to test.
+   * @param[in] a_type Type index.
+   * @return True if they do.
+   */
+  template <size_t I>
+  [[nodiscard]] static bool
+  spansCostAWalk(const uint32_t a_type) noexcept
+  {
+    if constexpr (I < NumTypes) {
+      if (a_type == I) {
+        return RayDetail::SpansCostAWalk<typename TypeAt<I, List>::type, T>::value;
+      }
+
+      return spansCostAWalk<I + 1>(a_type);
+    }
+    else {
+      return false;
+    }
+  }
+
+  /**
    * @brief Whether a ray program traces an expression's level sets exactly: a primitive with closed-form level
    * sets, or an affine map of one.
    * @param[in] a_node Expression.
@@ -991,6 +1014,14 @@ private:
       return marchedClause(a_clauses) || deferredLeaf(a_clauses) < a_clauses.size();
     };
 
+    // An operand whose spans cost a walk: a BVH union, a marched subtree, or a primitive whose spans do.
+    const auto costsAWalk = [](const std::vector<RayClause>& a_clauses) {
+      return std::any_of(a_clauses.begin(), a_clauses.end(), [](const RayClause& a_c) {
+        return a_c.m_op == RayOp::UnionBVH || a_c.m_op == RayOp::Marched ||
+               (a_c.m_op == RayOp::Leaf && spansCostAWalk<0>(a_c.m_type));
+      });
+    };
+
     std::stable_partition(a_operands.begin(), a_operands.end(), [&](const std::vector<RayClause>& a_clauses) {
       return !marched(a_clauses);
     });
@@ -998,13 +1029,16 @@ private:
     for (size_t i = 0; i < a_operands.size(); i++) {
       std::vector<RayClause>& clauses = a_operands[i];
 
-      // Traced from its spans, after the first: asked for the first crossing only, it is traced within the
-      // spans of the operands before it (TapeDetail::RayOp::WithinBegin).
-      const bool within = i > 0 && !a_ray.m_all && !marched(clauses);
+      // Traced from its spans, after the first, and its spans cost a walk: asked for the first crossing only, it
+      // is traced within the spans of the operands before it (TapeDetail::RayOp::WithinBegin). An operand of
+      // analytic shapes alone costs no more for all its spans.
+      const bool within = i > 0 && !a_ray.m_all && !marched(clauses) && costsAWalk(clauses);
 
-      if (i == 0 && !a_ray.m_all) {
+      if (!a_ray.m_all && (i == 0 || (!within && !marched(clauses)))) {
         // The operand the intersection starts from needs all its spans: where its first one ends, the ray may
-        // still be inside the others. Bit 2 is a marched operand's first-only request.
+        // still be inside the others. So does any other traced from its spans but not within them: a first-only
+        // list of it (under a complement, say) would end where the ray crosses it outside the others, and the
+        // trace would start again there. Bit 2 is a marched operand's first-only request.
         for (RayClause& c : clauses) {
           c.m_flags = static_cast<uint8_t>((c.m_flags | 1U) & ~4U);
         }

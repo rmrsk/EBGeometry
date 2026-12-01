@@ -1600,6 +1600,16 @@ struct LevelView
 };
 
 /**
+ * @brief A level set's spans cost a walk if its shape's do (see SpansCostAWalk).
+ * @tparam S Shape type.
+ * @tparam T Floating-point precision.
+ */
+template <class S, class T>
+struct SpansCostAWalk<LevelView<S>, T> : SpansCostAWalk<S, T>
+{
+};
+
+/**
  * @brief A level view is called out of line on a device where its shape is.
  * @tparam S Shape type.
  */

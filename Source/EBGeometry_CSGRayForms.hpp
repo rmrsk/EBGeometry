@@ -101,6 +101,30 @@ struct IsTracedFused<Fused::Node<Op, Cs...>> : Fused::Detail::TracedExactly<Op>
 };
 
 /**
+ * @brief A fused node's spans cost a walk if an operand's do, or if its operation is not traced exactly (see
+ * SpansCostAWalk).
+ * @tparam T  Floating-point precision.
+ * @tparam Op Operation.
+ * @tparam Cs Operand types.
+ */
+template <class T, class Op, class... Cs>
+struct SpansCostAWalk<Fused::Node<Op, Cs...>, T>
+  : std::bool_constant<!Fused::Detail::TracedExactly<Op>::value || (SpansCostAWalk<Cs, T>::value || ...)>
+{
+};
+
+/**
+ * @brief A BVHUnion's spans cost a walk of its BVH (see SpansCostAWalk).
+ * @tparam T  Floating-point precision.
+ * @tparam K  BVH branching factor.
+ * @tparam Ps Primitive types.
+ */
+template <class T, size_t K, class... Ps>
+struct SpansCostAWalk<BVHUnion<T, K, Ps...>, T> : std::true_type
+{
+};
+
+/**
  * @brief How many leaves a shape has, as a fused composition numbers the crossings of its operands: its
  * operands' leaves for a traced fused node, and one for any other shape.
  * @details Internal helper; not part of the public API.
@@ -355,8 +379,8 @@ fusedUnite(const Fused::Node<Op, Cs...>& a_node,
  * @brief Intersect a fused node's operands I, I + 1, ... other than operand Skip into a list: those it traces,
  * or (Marched) those it marches (see MarchedOperand).
  * @details Internal helper; not part of the public API. A traced operand is traced up to what the list so far
- * is known up to, or, when only the first crossing is needed, within the list's spans up to the first it finds
- * (RayDetail::traceWithin()); a marched one only within the list's spans (RayDetail::spansWithin()), and the
+ * is known up to, or, when only the first crossing is needed and its spans cost a walk (SpansCostAWalk), within
+ * the list's spans up to the first it finds (RayDetail::traceWithin()); a marched one only within the list's spans (RayDetail::spansWithin()), and the
  * complement of one is taken of its spans there, so the traced operands go first.
  * @tparam I       First operand to intersect.
  * @tparam Marched Whether to intersect the marched operands (or the traced ones).
@@ -411,17 +435,23 @@ fusedIntersect(const Fused::Node<Op, Cs...>& a_node,
         RayDetail::complement(a_operand, a_t0, a_scratch);
         RayDetail::intersectInto(a_spans, a_scratch, a_operand);
       }
-      else if (a_firstOnly) {
-        // Within the list's spans only, one at a time, up to the first it finds: a crossing of the operand
-        // outside them cannot be the intersection's, and restarting there would land on it again.
-        RayDetail::traceWithin(
-          [&a_node, &a_ray, &a_options](const T a_from, const T a_to, RaySpansT<T>& a_list) {
-            RayDetail::fusedOperandSpans<I>(a_node, a_ray, a_from, a_to, a_options, true, a_list);
-          },
-          a_spans,
-          true,
-          a_scratch,
-          a_operand);
+      else if constexpr (RayDetail::SpansCostAWalk<C, T>::value) {
+        if (a_firstOnly) {
+          // Within the list's spans only, one at a time, up to the first it finds: a crossing of the operand
+          // outside them cannot be the intersection's, and restarting there would land on it again.
+          RayDetail::traceWithin(
+            [&a_node, &a_ray, &a_options](const T a_from, const T a_to, RaySpansT<T>& a_list) {
+              RayDetail::fusedOperandSpans<I>(a_node, a_ray, a_from, a_to, a_options, true, a_list);
+            },
+            a_spans,
+            true,
+            a_scratch,
+            a_operand);
+        }
+        else {
+          RayDetail::fusedOperandSpans<I>(a_node, a_ray, a_t0, a_spans.m_horizon, a_options, false, a_operand);
+        }
+
         RayDetail::intersectInto(a_spans, a_operand, a_scratch);
       }
       else {
@@ -619,8 +649,8 @@ struct RayForm<Fused::Node<Op, Cs...>, std::enable_if_t<Fused::Detail::TracedExa
     }
     else if constexpr (std::is_same_v<Op, Fused::IntersectionOp>) {
       // The operand it starts from gives all its spans: where its first one ends, the ray may still be inside
-      // the others. Asked for the first crossing only, the other traced operands are traced within the list's
-      // spans, up to the first they find. The marched ones go last, marched only where the others leave the
+      // the others. Asked for the first crossing only, the other traced operands whose spans cost a walk are
+      // traced within the list's spans, up to the first they find. The marched ones go last, marched only where the others leave the
       // intersection open.
       constexpr size_t first = RayDetail::FirstTraced<T, Cs...>::value;
 

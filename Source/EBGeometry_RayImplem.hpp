@@ -269,6 +269,22 @@ struct HasRaySpans<S,
 };
 
 /**
+ * @brief Whether a shape's spans along a ray cost more than its first crossing: a walk (a BVH, a mesh, a cloud of
+ * spheres) or a search crossing by crossing (a shape whose ray form gives no spans of its own).
+ * @details Internal helper; not part of the public API. An intersection asked for its first crossing traces such an
+ * operand only within the spans of its operands before it, one span at a time, up to the first it finds there (see
+ * traceWithin()). A shape whose ray form gives all its spans in closed form (the analytic shapes) costs no more for
+ * all of them than for the first, and is traced as a whole, as tracing it span by span would only add work. Shapes
+ * with spans that cost a walk say so with a specialization.
+ * @tparam S Shape type.
+ * @tparam T Floating-point precision.
+ */
+template <class S, class T>
+struct SpansCostAWalk : std::bool_constant<!HasRaySpans<S, T>::value>
+{
+};
+
+/**
  * @brief A shape's distance quality: its run-time one if it has one, its static one otherwise.
  * @details Internal helper; not part of the public API.
  * @tparam S Shape type.
