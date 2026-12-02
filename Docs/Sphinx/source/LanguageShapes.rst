@@ -191,8 +191,9 @@ These reach to infinity. Used as a model's object they would fill the scene, so 
        ``"neovius"``), cell_size, thickness (of the walls)
      - one surface
    * - ``perlin``
-     - ``perlin(0.3, (2, 2, 2), 0.5, 3)``: noise_amplitude, noise_frequency, noise_persistence, noise_octaves; noise, not
-       a distance
+     - ``perlin(0.3, (2, 2, 2), 0.5, 3)``: noise_amplitude, noise_frequency, noise_persistence, noise_octaves;
+       noise, not a distance, and never negative: shift it down with ``offset`` before cutting a shape with it,
+       ``intersection(sphere(...), offset(perlin(...), 0.27))``
      - one surface
 
 Meshes

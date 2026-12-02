@@ -64,7 +64,8 @@ plane_             = intersection(cell, plane((0, 0, 0), (1, 1, 1)))
 infinite_cylinder_ = intersection(cell, infinite_cylinder((0, 0, 0), 0.5, "y"))
 infinite_cone_     = intersection(cell, infinite_cone((0, 0.9, 0), 60))
 wedge_             = intersection(cell, wedge((0, 0.8, 0), 60))
-perlin_            = intersection(sphere((0, 0, 0), 1), perlin(0.3, (2, 2, 2), 0.5, 3))
+# Noise is never negative, so it is shifted down by an offset before it cuts the ball: solid where it is low.
+perlin_            = intersection(sphere((0, 0, 0), 1), offset(perlin(0.3, (2, 2, 2), 0.5, 3), 0.27))
 
 hyperboloid_            = intersection(cell, hyperboloid((0, 0, 0), 0.4, 60))
 hyperboloid_two_sheets_ = intersection(cell, hyperboloid_two_sheets((0, 0, 0), 0.3, 80))

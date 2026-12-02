@@ -304,7 +304,9 @@ Test coverage
        and a solid from planes against the convex hulls of hand-written vertices; ``BoxFrameSDF`` against the union
        of its twelve bars; ``QuadricSDF``, ``SolidAngleSDF`` and ``VesicaSDF`` against finely sampled outlines,
        ``HelixSDF`` against its sampled center line; ``SuperellipsoidSDF`` as a sphere, and a bound against its
-       sampled surface; ``LatticeSDF`` on each surface and 1-Lipschitz; every exact one a true signed distance
+       sampled surface; ``LatticeSDF`` on each surface and 1-Lipschitz; ``ProfileSDF`` turned and extruded as a
+       cylinder, a sphere, a torus and a box, and a mixed outline against its densely sampled outline, with its
+       rays against a bisection of the distance; every exact one a true signed distance
        function; the ray forms' spans against the values along random rays; the constructors' checks; and the
        device distances and crossings against the host.
    * - ``TestDCEL``, ``TestDCELDevice``

@@ -35,7 +35,7 @@ The table lists what is traced exactly; everything else is marched (see :ref:`Ch
    * - Analytic shapes
      - plane, sphere, box, cylinder, infinite cylinder, capsule, ellipsoid, capped cone, polygon prism, tube,
        cut sphere, wedge, convex polyhedra (the regular solids and pyramids too), box frame, hyperboloids and
-       paraboloid. Marched: torus and capped torus, cone and infinite cone, round cone, rounded box, rounded
+       paraboloid, profiles turned or extruded. Marched: torus and capped torus, cone and infinite cone, round cone, rounded box, rounded
        cylinder, cut hollow sphere, superellipsoid, solid angle, vesica, helix, lattices, Perlin
        noise.
    * - Meshes
