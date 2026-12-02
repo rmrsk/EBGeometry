@@ -760,14 +760,14 @@ keys(const bool a_device, const bool a_regions = false)
       {"N", "Keep the other side; each side with the other ghosted; both sides solid (five in turn)"},
       {"Ctrl + N",
        "Clean cutaway: an opaque cut face filled by what it cuts, no sheet or lines; Ctrl + N again goes back"},
-      {"Page Up, Page Down", "Move the plane in coarse steps"},
+      {"Page Up, Page Down", "Move the plane away or back, in coarse steps"},
       {"Z", "Slice view: only the plane, flat on screen (wheel or Up, Down move it, drag pans); Z again leaves"},
-      {"Ctrl + wheel", "Move the plane in fine steps"},
+      {"Ctrl + wheel", "Move the plane away (rolled up) or back, in fine steps"},
       {"I", "Lines of equal distance: off, as set, coarse, fine, finer (these follow the zoom)"}}},
     {"Picking and measuring",
      "Picking",
      {{"Click", "Pick what is under the cursor (the background clears it)"},
-      {"Shift + wheel", "Step through the surfaces under the cursor, front to back"},
+      {"Shift + wheel", "Step through the surfaces under the cursor: deeper (rolled up) or back"},
       {"Y, Shift + Y", "Peel the whole frame: show the next surface along every ray, or the one before"},
       {"T", "See through the picked surface, or make it opaque again"},
       {"Shift + T", "Make every surface opaque again"},
@@ -2675,6 +2675,19 @@ run(const S&                           a_shape,
   Vec3T<T> planePoint  = Vec3T<T>::zeros();
   Vec3T<T> planeNormal = Vec3T<T>(T(0), T(0), T(1));
 
+  // How the section plane's offset grows to move it away from the eye: 1 or -1, by which way its normal faces the
+  // camera, so that the wheel rolled up, Up and Page Up push the plane into the scene as the wheel zooms in, whichever
+  // side the plane keeps. A plane seen edge-on moves along its normal.
+  const auto awayFromEye = [&]() {
+    Vec3T<T> forward;
+    Vec3T<T> right;
+    Vec3T<T> up;
+
+    camera.frame(forward, right, up);
+
+    return (dot(forward, planeNormal) < T(0)) ? T(-1) : T(1);
+  };
+
   // The spacing of the lines now. Following the view, zooming in or narrowing the field of view draws them closer, so
   // that about as many show whatever is looked at. The view's height at a depth d is 2 d tan(fov / 2); in perspective,
   // d is where the ray through the middle of the view meets the plane inside the box, as the lines are seen there (at
@@ -3139,7 +3152,6 @@ run(const S&                           a_shape,
       normal = -normal;
     }
 
-    // Page Up moves the plane towards the removed side, so that more of the shape shows.
     frame.m_section       = sectionMode != 0;
     frame.m_ghostOpacity  = sectionGhost ? ((sectionSolid != sectionSwap) ? T(1) : T(0.3)) : T(0);
     frame.m_sectionNormal = normal;
@@ -5413,9 +5425,9 @@ run(const S&                           a_shape,
 
           if ((SDL_GetModState() & KMOD_SHIFT) != 0) {
             // Shift and the wheel step through the surfaces under the cursor: the first step picks the nearest,
-            // rolling down steps deeper, rolling up back towards the eye. Each is picked in turn, and the primitives
-            // in front of it are seen through; for a mesh SDF, whose primitives are its faces, only the faces under
-            // the cursor.
+            // rolling up steps deeper (into the scene, as the wheel zooms in), rolling down back towards the eye.
+            // Each is picked in turn, and the primitives in front of it are seen through; for a mesh SDF, whose
+            // primitives are its faces, only the faces under the cursor.
             int windowWidth  = 0;
             int windowHeight = 0;
             int mouseX       = 0;
@@ -5472,10 +5484,10 @@ run(const S&                           a_shape,
                 depthHits = Renderer<T>(frame).pickAll(shape, camera, column, row);
               }
             }
-            else if (event.wheel.y < 0 && depthIndex + 1 < depthHits.size()) {
+            else if (event.wheel.y > 0 && depthIndex + 1 < depthHits.size()) {
               depthIndex++;
             }
-            else if (event.wheel.y > 0 && depthIndex > 0) {
+            else if (event.wheel.y < 0 && depthIndex > 0) {
               depthIndex--;
             }
 
@@ -5499,11 +5511,11 @@ run(const S&                           a_shape,
             }
           }
           else if ((SDL_GetModState() & KMOD_CTRL) != 0 && sectionMode != 0) {
-            sectionOffset += T(0.005) * scale * T(event.wheel.y);
+            sectionOffset += awayFromEye() * T(0.005) * scale * T(event.wheel.y);
           }
           else if (slicing) {
             // In the slice view the wheel moves the plane through the object, in coarse steps.
-            sectionOffset += T(0.02) * scale * T(event.wheel.y);
+            sectionOffset += awayFromEye() * T(0.02) * scale * T(event.wheel.y);
           }
           else {
             // The wheel zooms towards what is under the cursor: the camera is scaled about the point there, so that
@@ -6165,7 +6177,8 @@ run(const S&                           a_shape,
           // In the slice view, the arrows move the plane through the object, as the wheel does; with Shift, in fine
           // steps.
           if (slicing && (event.key.keysym.mod & KMOD_CTRL) == 0) {
-            sectionOffset += step * (((event.key.keysym.mod & KMOD_SHIFT) != 0) ? T(0.005) : T(0.02)) * scale;
+            sectionOffset +=
+              awayFromEye() * step * (((event.key.keysym.mod & KMOD_SHIFT) != 0) ? T(0.005) : T(0.02)) * scale;
 
             break;
           }
@@ -6234,8 +6247,8 @@ run(const S&                           a_shape,
         }
         case SDLK_PAGEUP:
         case SDLK_PAGEDOWN: {
-          // The section plane, in coarse steps.
-          sectionOffset += ((event.key.keysym.sym == SDLK_PAGEUP) ? T(0.02) : T(-0.02)) * scale;
+          // The section plane, in coarse steps: Page Up away from the eye.
+          sectionOffset += awayFromEye() * ((event.key.keysym.sym == SDLK_PAGEUP) ? T(0.02) : T(-0.02)) * scale;
 
           break;
         }
