@@ -8,8 +8,10 @@
 // pairs. The cases are in a probe of their own, not in ShapeFamilies: cases added to a probe's file can move its old
 // cases by changing how GCC inlines them. See ../README.md and PerformanceTesting.rst.
 
+#include <cmath>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <EBGeometry.hpp>
@@ -64,6 +66,42 @@ struct FirstHit
     const EBGeometry::HitT<T> hit = EBGeometry::firstHit(m_shape, a_ray, T(0), T(RayLength));
 
     return hit.hit() ? hit.m_t : -T(1);
+  }
+};
+
+// Whether a host and a device crossing agree: both miss, or both cross within Perf::agreementTolerance() of each other.
+// A ray that crosses the surface at a grazing angle agrees too when both crossings lie on the surface (within that
+// tolerance at the shape's scale) and the ray does not enter the solid between them: there the surface's own rounding,
+// divided by the small angle, separates two crossings that are both right (a fused multiply-add on the device, say).
+// A crossing on one side and a miss on the other never agree.
+template <class T, class Shape>
+struct AgreeCrossing
+{
+  Shape m_shape;
+
+  std::pair<double, bool>
+  operator()(T a_host, T a_device, const EBGeometry::RayT<T>& a_ray) const
+  {
+    const double diff = std::abs(static_cast<double>(a_host) - static_cast<double>(a_device));
+
+    if ((a_host < T(0)) != (a_device < T(0))) {
+      return {diff, true};
+    }
+
+    if (a_host < T(0) || diff <= Perf::agreementTolerance<T>(std::abs(static_cast<double>(a_host)))) {
+      return {diff, false};
+    }
+
+    const auto   box   = m_shape.computeBoundingVolume();
+    const double scale = static_cast<double>((box.getHighCorner() - box.getLowCorner()).length());
+    const double tol   = Perf::agreementTolerance<T>(scale);
+
+    const auto value = [&](T a_t) { return static_cast<double>(m_shape.signedDistance(a_ray.at(a_t))); };
+
+    const bool onSurface = std::abs(value(a_host)) <= tol && std::abs(value(a_device)) <= tol;
+    const bool outside   = value(T(0.5) * (a_host + a_device)) >= -tol;
+
+    return {diff, !(onSurface && outside)};
   }
 };
 
@@ -150,7 +188,7 @@ addSolid(Perf::Suite& a_suite, const std::string& a_input, const EBGeometry::Pro
       pool,
       rays<T>(box, c.size(PairRays, SmokeQueries)),
       [&](const EBGeometry::Pool&) { return FirstHit<T, Solid>{a_solid}; },
-      Perf::agreeDistance<T>);
+      AgreeCrossing<T, Solid>{a_solid});
 
     c.checksum(Perf::checksumOf(results));
   });
