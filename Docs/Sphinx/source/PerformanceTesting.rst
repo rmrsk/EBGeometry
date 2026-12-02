@@ -47,6 +47,7 @@ What is in Performance/
      BVHUnionMixed/main.cpp   BVHUnion of several types
      Shapes/main.cpp          the analytic shapes EllipsoidSDF to WedgeSDF
      ShapeFamilies/main.cpp   the shape families: polyhedra, frames, quadrics, lattices
+     Profiles/main.cpp        profiles turned and extruded
      Tape/main.cpp            Tape's signed distance
      TapeBVHUnion/main.cpp    a Tape's union through a BVH on request
      Fused/main.cpp           fused compositions (Fused::)
@@ -676,6 +677,22 @@ Family                                Build  Measures
 ``signedDistance``                    GPU    the same, one point per thread, against the host on
                                              every hardware thread but one
 ``firstHit``                          host   the first crossing of every ray (``ray-forms``)
+``firstHit``                          GPU    the same, one ray per thread
+====================================  =====  =====================================================
+
+**Profiles** (``Performance/Profiles``): a nozzle drawn of straight edges, an arc and a quadratic and a cubic Bezier
+curve (the cubic drawn within 1e-4, the ``edges`` parameter), turned about y (``nozzle-turned``) and extruded
+(``nozzle-extruded``), queried at random points in the solid's box grown by a quarter on every side, and traced by
+rays from random points there in random directions. They are a probe of their own so that adding them moved none of
+the ``ShapeFamilies`` cases.
+
+====================================  =====  =====================================================
+Family                                Build  Measures
+====================================  =====  =====================================================
+``signedDistance``                    host   the solid's signed distance at every point
+``signedDistance``                    GPU    the same, one point per thread, against the host on
+                                             every hardware thread but one
+``firstHit``                          host   the first crossing of every ray
 ``firstHit``                          GPU    the same, one ray per thread
 ====================================  =====  =====================================================
 
