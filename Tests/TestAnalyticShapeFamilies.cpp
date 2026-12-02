@@ -952,6 +952,351 @@ TEMPLATE_TEST_CASE("Shape families: the ray forms' spans are where the values al
   requireSpansMatchValues<T>(QuadricSDF<T>::paraboloid(Vec3(T(0), T(0.5), T(0)), T(0.5)), T(1.5));
 }
 
+namespace {
+
+// A mixed outline: straight edges, arcs turning both ways, a quadratic curve and a cubic one, closed down the axis.
+template <class T>
+Profile<T>
+mixedProfile()
+{
+  using V2 = Vec2T<T>;
+
+  Profile<T> profile(V2(T(0), T(-1)));
+
+  profile.lineTo(V2(T(0.9), T(-1)))
+    .arcTo(V2(T(1.2), T(-0.7)), T(0.3))
+    .quadTo(V2(T(1.6), T(0)), V2(T(0.8), T(0.3)))
+    .arcTo(V2(T(0.6), T(0.6)), T(-0.25))
+    .cubicTo(V2(T(1.3), T(0.9)), V2(T(0.2), T(1.4)), V2(T(0.5), T(1.6)), T(1E-4))
+    .lineTo(V2(T(0), T(1.6)));
+
+  return profile;
+}
+
+// A profile's outline sampled finely in double precision, each sample with whether the edge after it is a surface
+// (not a straight edge on the axis of a turned profile).
+template <class T>
+std::vector<std::pair<Vec2T<double>, bool>>
+sampledOutline(const ProfileSDF<T>& a_shape)
+{
+  using V2 = Vec2T<double>;
+
+  constexpr int perEdge = 4000;
+
+  std::vector<std::pair<V2, bool>> samples;
+
+  for (uint32_t e = 0; e < a_shape.getNumEdges(); e++) {
+    const V2 a(double(a_shape.getEdgeStart(e)[0]), double(a_shape.getEdgeStart(e)[1]));
+    const V2 b(double(a_shape.getEdgeEnd(e)[0]), double(a_shape.getEdgeEnd(e)[1]));
+    const V2 c(double(a_shape.getEdgeControl(e)[0]), double(a_shape.getEdgeControl(e)[1]));
+
+    for (int i = 0; i < perEdge; i++) {
+      const double u = double(i) / perEdge;
+
+      V2 p;
+
+      if (a_shape.getEdgeKind(e) == ProfileEdge::Line) {
+        p = a + u * (b - a);
+      }
+      else if (a_shape.getEdgeKind(e) == ProfileEdge::Quad) {
+        p = (1 - u) * (1 - u) * a + 2 * u * (1 - u) * c + u * u * b;
+      }
+      else {
+        // Along the arc, by angle about its center.
+        const V2     from  = a - c;
+        const V2     to    = b - c;
+        const double sweep = std::atan2(std::abs(from[0] * to[1] - from[1] * to[0]), from[0] * to[0] + from[1] * to[1]);
+        const double angle = ((a_shape.getEdgeKind(e) == ProfileEdge::ArcLeft) ? sweep : -sweep) * u;
+
+        p = c + V2(std::cos(angle) * from[0] - std::sin(angle) * from[1],
+                   std::sin(angle) * from[0] + std::cos(angle) * from[1]);
+      }
+
+      samples.emplace_back(p, !a_shape.isOnAxis(e));
+    }
+  }
+
+  return samples;
+}
+
+// The signed distance to a sampled outline: to the nearest of its pieces that are surfaces, negative where a ray
+// towards +x crosses it an odd number of times.
+double
+sampledDistance(const std::vector<std::pair<Vec2T<double>, bool>>& a_outline, const Vec2T<double>& a_point)
+{
+  double best   = 1e300;
+  bool   inside = false;
+
+  for (size_t i = 0; i < a_outline.size(); i++) {
+    const Vec2T<double>& a = a_outline[i].first;
+    const Vec2T<double>& b = a_outline[(i + 1) % a_outline.size()].first;
+
+    const Vec2T<double> ab = b - a;
+    const Vec2T<double> ap = a_point - a;
+    const double        t  = std::clamp(dot(ap, ab) / std::max(dot(ab, ab), 1e-300), 0.0, 1.0);
+
+    if (a_outline[i].second) {
+      best = std::min(best, (ap - t * ab).length());
+    }
+
+    if ((a[1] > a_point[1]) != (b[1] > a_point[1]) &&
+        a_point[0] < a[0] + (a_point[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])) {
+      inside = !inside;
+    }
+  }
+
+  return inside ? -best : best;
+}
+
+} // namespace
+
+TEMPLATE_TEST_CASE("ProfileSDF: a rectangle turned is a cylinder, a half disc a sphere, a disc a torus, a rectangle "
+                   "extruded a box",
+                   "[ProfileSDF]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using V2   = Vec2T<T>;
+
+  const auto cylinder = ProfileSDF<T>::revolve(
+    Profile<T>(V2(T(0), T(-1))).lineTo(V2(T(0.7), T(-1))).lineTo(V2(T(0.7), T(1))).lineTo(V2(T(0), T(1))));
+  const auto sphere = ProfileSDF<T>::revolve(Profile<T>(V2(T(0), T(-1))).arcTo(V2(T(0), T(1)), T(1)));
+  const auto torus  = ProfileSDF<T>::revolve(
+    Profile<T>(V2(T(0.6), T(0))).arcTo(V2(T(1.4), T(0)), T(-0.4)).arcTo(V2(T(0.6), T(0)), T(-0.4)));
+  const auto box = ProfileSDF<T>::extrude(
+    Profile<T>(V2(T(-0.5), T(-0.3))).lineTo(V2(T(0.8), T(-0.3))).lineTo(V2(T(0.8), T(0.6))).lineTo(V2(T(-0.5), T(0.6))),
+    T(1.2));
+
+  const CylinderSDF<T> cylinderRef(Vec3(T(0), T(-1), T(0)), Vec3(T(0), T(1), T(0)), T(0.7));
+  const SphereSDF<T>   sphereRef(Vec3::zeros(), T(1));
+  const TorusSDF<T>    torusRef(Vec3::zeros(), T(1), T(0.4));
+  const BoxSDF<T>      boxRef(Vec3(T(-0.5), T(0), T(-0.3)), Vec3(T(0.8), T(1.2), T(0.6)));
+
+  for (const Vec3& p : randomPoints<T>(T(2.5), 500)) {
+    INFO("p = " << p);
+    REQUIRE_THAT(cylinder.signedDistance(p), withinAbsT<T>(cylinderRef.signedDistance(p), looseMargin<T>()));
+    REQUIRE_THAT(sphere.signedDistance(p), withinAbsT<T>(sphereRef.signedDistance(p), looseMargin<T>()));
+    REQUIRE_THAT(torus.signedDistance(p), withinAbsT<T>(torusRef.signedDistance(p), looseMargin<T>()));
+    REQUIRE_THAT(box.signedDistance(p), withinAbsT<T>(boxRef.signedDistance(p), looseMargin<T>()));
+  }
+
+  REQUIRE(cylinder.computeBoundingVolume().getLowCorner()[0] == T(-0.7));
+  REQUIRE(cylinder.computeBoundingVolume().getHighCorner()[1] == T(1));
+  REQUIRE(box.computeBoundingVolume().getHighCorner()[1] == T(1.2));
+}
+
+TEMPLATE_TEST_CASE("ProfileSDF: a mixed outline, turned and extruded, against its densely sampled outline, and exact",
+                   "[ProfileSDF]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const auto turned   = ProfileSDF<T>::revolve(mixedProfile<T>());
+  const auto extruded = ProfileSDF<T>::extrude(mixedProfile<T>(), T(0.7));
+
+  const auto outlineTurned   = sampledOutline(turned);
+  const auto outlineExtruded = sampledOutline(extruded);
+
+  for (const Vec3& p : randomPoints<T>(T(2), 300)) {
+    const double r = std::hypot(double(p[0]), double(p[2]));
+    const double y = double(p[1]);
+
+    INFO("p = " << p);
+    REQUIRE_THAT(turned.signedDistance(p),
+                 withinAbsT<T>(T(sampledDistance(outlineTurned, Vec2T<double>(r, y))), sampledMargin<T>()));
+
+    // The extrusion: the outline's distance combined with that to the slab between the ends.
+    const double d  = sampledDistance(outlineExtruded, Vec2T<double>(double(p[0]), double(p[2])));
+    const double w  = std::abs(y - 0.35) - 0.35;
+    const double ex = std::min(std::max(d, w), 0.0) + std::hypot(std::max(d, 0.0), std::max(w, 0.0));
+
+    REQUIRE_THAT(extruded.signedDistance(p), withinAbsT<T>(T(ex), sampledMargin<T>()));
+  }
+
+  // On the heights of the outline's corners, where a ray in the plane passes through a corner.
+  for (uint32_t e = 0; e < turned.getNumEdges(); e++) {
+    for (const double du : {-0.37, 0.21, 0.9}) {
+      const double u = double(turned.getEdgeStart(e)[0]) + du;
+      const double v = double(turned.getEdgeStart(e)[1]);
+
+      if (u >= 0.0) {
+        REQUIRE_THAT(turned.profileDistance(Vec2T<T>(T(u), T(v))),
+                     withinAbsT<T>(T(sampledDistance(outlineTurned, Vec2T<double>(u, v))), sampledMargin<T>()));
+      }
+    }
+  }
+
+  if constexpr (std::is_same_v<T, double>) {
+    requireExactSDF<T>(turned, T(2));
+    requireExactSDF<T>(extruded, T(2));
+  }
+}
+
+TEMPLATE_TEST_CASE("ProfileSDF: the outline drawn either way is the same solid, and an edge on the axis is no surface",
+                   "[ProfileSDF]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using V2   = Vec2T<T>;
+
+  // A frustum with a rounded rim, drawn counterclockwise and clockwise (the arc then turns the other way).
+  const auto forward = ProfileSDF<T>::revolve(
+    Profile<T>(V2(T(0), T(0))).lineTo(V2(T(1), T(0))).arcTo(V2(T(0.8), T(0.5)), T(0.6)).lineTo(V2(T(0), T(0.5))));
+  const auto backward = ProfileSDF<T>::revolve(
+    Profile<T>(V2(T(0), T(0.5))).lineTo(V2(T(0.8), T(0.5))).arcTo(V2(T(1), T(0)), T(-0.6)).lineTo(V2(T(0), T(0))));
+
+  for (const Vec3& p : randomPoints<T>(T(1.5), 300)) {
+    INFO("p = " << p);
+    REQUIRE_THAT(forward.signedDistance(p), withinAbsT<T>(backward.signedDistance(p), looseMargin<T>()));
+  }
+
+  // On the axis inside, the nearest surface is the top or the bottom, not the edge along the axis.
+  REQUIRE(forward.isOnAxis(3U));
+  REQUIRE_THAT(forward.signedDistance(Vec3(T(0), T(0.2), T(0))), withinAbsT<T>(T(-0.2), looseMargin<T>()));
+}
+
+TEMPLATE_TEST_CASE("ProfileSDF: a cubic curve is drawn within its tolerance, as one part",
+                   "[ProfileSDF]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T  = TestType;
+  using V2 = Vec2T<T>;
+
+  const V2 p0(T(0.2), T(0));
+  const V2 c1(T(1.5), T(0.3));
+  const V2 c2(T(-0.4), T(0.9));
+  const V2 p3(T(0.6), T(1.2));
+
+  for (const T tolerance : {T(1E-2), T(1E-4)}) {
+    const auto solid = ProfileSDF<T>::revolve(
+      Profile<T>(V2(T(0), T(0))).lineTo(p0).cubicTo(c1, c2, p3, tolerance).lineTo(V2(T(0), T(1.2))));
+
+    INFO("tolerance " << tolerance);
+
+    // Parts: the straight edge, the cubic, the edge to the axis, and the closing edge on the axis.
+    REQUIRE(solid.getNumParts() == 4U);
+    REQUIRE(solid.getNumEdges() > 4U);
+
+    // Points on the cubic itself are within the tolerance of the surface.
+    for (int i = 0; i <= 200; i++) {
+      const double u = double(i) / 200.0;
+      const double v = 1.0 - u;
+      const double x = v * v * v * double(p0[0]) + 3 * u * v * v * double(c1[0]) + 3 * u * u * v * double(c2[0]) +
+                       u * u * u * double(p3[0]);
+      const double y = v * v * v * double(p0[1]) + 3 * u * v * v * double(c1[1]) + 3 * u * u * v * double(c2[1]) +
+                       u * u * u * double(p3[1]);
+
+      REQUIRE(std::abs(double(solid.profileDistance(V2(T(x), T(y))))) <= double(tolerance) + double(looseMargin<T>()));
+    }
+  }
+}
+
+TEMPLATE_TEST_CASE("ProfileSDF: parts are the edges drawn, and an extrusion's two ends",
+                   "[ProfileSDF]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using V2   = Vec2T<T>;
+
+  // A square with a rounded corner: edges 0 (bottom), 1 (right), 2 (the arc), 3 (top), and the closing edge 4.
+  const Profile<T> square = Profile<T>(V2(T(0), T(0)))
+                              .lineTo(V2(T(1), T(0)))
+                              .lineTo(V2(T(1), T(0.8)))
+                              .arcTo(V2(T(0.8), T(1)), T(0.2))
+                              .lineTo(V2(T(0), T(1)));
+
+  const auto turned   = ProfileSDF<T>::revolve(square);
+  const auto extruded = ProfileSDF<T>::extrude(square, T(2));
+
+  REQUIRE(turned.getNumParts() == 5U);
+  REQUIRE(extruded.getNumParts() == 7U);
+
+  // Turned: a point just outside each edge.
+  REQUIRE(turned.closestPart(Vec3(T(0.5), T(-0.05), T(0))) == 0U);
+  REQUIRE(turned.closestPart(Vec3(T(0), T(0.4), T(-1.05))) == 1U);
+  REQUIRE(turned.closestPart(Vec3(T(0.97), T(0.97), T(0))) == 2U);
+  REQUIRE(turned.closestPart(Vec3(T(0.3), T(1.05), T(0))) == 3U);
+
+  // Extruded: the closing edge is the side u = 0, and the ends are parts 5 (y = 0) and 6.
+  REQUIRE(extruded.closestPart(Vec3(T(-0.05), T(1), T(0.5))) == 4U);
+  REQUIRE(extruded.closestPart(Vec3(T(0.5), T(-0.05), T(0.5))) == 5U);
+  REQUIRE(extruded.closestPart(Vec3(T(0.5), T(2.05), T(0.5))) == 6U);
+  REQUIRE(extruded.closestPart(Vec3(T(0.5), T(1), T(0.5))) != 5U);
+}
+
+TEMPLATE_TEST_CASE("ProfileSDF: rays cross where the distance changes sign, and its spans are where it is negative",
+                   "[ProfileSDF][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using V2   = Vec2T<T>;
+
+  const std::vector<ProfileSDF<T>> solids{
+    ProfileSDF<T>::revolve(mixedProfile<T>()),
+    ProfileSDF<T>::extrude(mixedProfile<T>(), T(0.7)),
+    ProfileSDF<T>::revolve(Profile<T>(V2(T(0), T(-1))).arcTo(V2(T(0), T(1)), T(1))),
+    ProfileSDF<T>::revolve(
+      Profile<T>(V2(T(0.6), T(0))).arcTo(V2(T(1.4), T(0)), T(-0.4)).arcTo(V2(T(0.6), T(0)), T(-0.4)))};
+
+  std::mt19937                      rng(5);
+  std::uniform_real_distribution<T> uniform(-T(1), T(1));
+
+  for (const ProfileSDF<T>& solid : solids) {
+    for (int i = 0; i < 300; i++) {
+      Vec3 dir(uniform(rng), uniform(rng), uniform(rng));
+
+      dir = dir / dir.length();
+
+      const Vec3    aim    = Vec3(uniform(rng), uniform(rng), uniform(rng));
+      const Vec3    origin = (i % 3 == 0) ? aim : aim - T(4) * dir;
+      const RayT<T> ray{origin, dir};
+
+      // The reference: steps of the exact distance (which cannot step over a crossing), then bisection.
+      double reference = -1.0;
+      double t         = 0.0;
+      double value     = double(solid.signedDistance(ray.at(T(t))));
+
+      while (t < 8.0 && reference < 0.0) {
+        const double next = std::min(t + std::max(0.9 * std::abs(value), 1E-3), 8.0);
+        const double v    = double(solid.signedDistance(ray.at(T(next))));
+
+        if ((v < 0.0) != (value < 0.0)) {
+          double lo = t;
+          double hi = next;
+
+          for (int k = 0; k < 60; k++) {
+            const double mid = 0.5 * (lo + hi);
+
+            ((double(solid.signedDistance(ray.at(T(mid)))) < 0.0) == (value < 0.0) ? lo : hi) = mid;
+          }
+
+          reference = 0.5 * (lo + hi);
+        }
+
+        t     = next;
+        value = v;
+      }
+
+      const HitT<T> hit = firstHit(solid, ray, T(0), T(8));
+
+      INFO("ray " << i << " from " << origin << " along " << dir);
+      REQUIRE(hit.hit() == (reference >= 0.0));
+
+      if (hit.hit()) {
+        REQUIRE_THAT(hit.m_t, withinAbsT<T>(T(reference), T(std::is_same_v<T, float> ? 1E-4 : 1E-8)));
+        REQUIRE(hit.m_entering == (solid.signedDistance(ray.at(hit.m_t - T(1E-3))) > T(0)));
+      }
+    }
+
+    requireSpansMatchValues<T>(solid, T(2));
+  }
+}
+
 TEST_CASE("Shape families: invalid constructor arguments abort with a message", "[AnalyticSDF][death]")
 {
   using T    = double;
@@ -1012,5 +1357,39 @@ TEST_CASE("Shape families: invalid constructor arguments abort with a message", 
      "turns"},
     {[] { (void)LatticeSDF<T>(LatticeSDF<T>::Kind::Gyroid, Vec3::ones(), T(1)); },
      "LatticeSDF: the thickness must be positive and less than the smallest cell size 1 (1)"},
+    {[] { (void)Profile<T>(Vec2T<T>(T(0), T(0))).lineTo(Vec2T<T>(T(0), T(0))); },
+     "Profile::lineTo: the edge must end elsewhere than where it starts (0, 0)"},
+    {[] { (void)Profile<T>(Vec2T<T>(T(0), T(0))).arcTo(Vec2T<T>(T(2), T(0)), T(0.5)); },
+     "Profile::arcTo: the radius (0.5) must be finite, and at least half the distance between the ends (1)"},
+    {[] {
+       (void)Profile<T>(Vec2T<T>(T(0), T(0)))
+         .cubicTo(Vec2T<T>(T(1), T(5)), Vec2T<T>(T(2), T(-5)), Vec2T<T>(T(3), T(0)), T(1E-12));
+     },
+     "Profile::cubicTo: the curve needs"},
+    {[] {
+       Profile<T> long_(Vec2T<T>(T(0), T(0)));
+
+       for (uint32_t i = 1; i <= Profile<T>::MaxEdges; i++) {
+         long_.lineTo(Vec2T<T>(T(i), T(i % 2)));
+       }
+     },
+     "Profile::lineTo: a profile has at most 96 edges, the closing one included"},
+    {[] {
+       (void)ProfileSDF<T>::revolve(
+         Profile<T>(Vec2T<T>(T(0), T(0))).lineTo(Vec2T<T>(T(-1), T(0))).lineTo(Vec2T<T>(T(0), T(1))));
+     },
+     "ProfileSDF::revolve: every point of a turned profile must have r >= 0, but it reaches r = -1"},
+    {[] {
+       (void)ProfileSDF<T>::revolve(
+         Profile<T>(Vec2T<T>(T(0), T(0))).lineTo(Vec2T<T>(T(1), T(1))).lineTo(Vec2T<T>(T(2), T(2))));
+     },
+     "ProfileSDF::revolve: the profile must enclose an area"},
+    {[] { (void)ProfileSDF<T>::revolve(Profile<T>(Vec2T<T>(T(0), T(0))).lineTo(Vec2T<T>(T(1), T(0)))); },
+     "ProfileSDF::revolve: the profile must enclose an area"},
+    {[] {
+       (void)ProfileSDF<T>::extrude(
+         Profile<T>(Vec2T<T>(T(0), T(0))).lineTo(Vec2T<T>(T(1), T(0))).lineTo(Vec2T<T>(T(0), T(1))), T(0));
+     },
+     "ProfileSDF::extrude: the height must be finite and positive (0)"},
   });
 }

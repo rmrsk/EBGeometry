@@ -2152,6 +2152,12 @@ private:
         return this->profile(a_node);
       }
 
+      if (a_node.m_kind == NK::Call &&
+          (a_node.m_text == "arc" || a_node.m_text == "quad" || a_node.m_text == "cubic") &&
+          m_values.count(a_node.m_text) == 0) {
+        throw Error(a_node.m_nameSpan, a_node.m_text + "(...) is an edge of a profile, written inside profile(...)");
+      }
+
       std::vector<Arg> args;
 
       for (size_t i = 0; i < a_node.m_children.size(); i++) {
@@ -3356,9 +3362,6 @@ private:
       const ProfileSDF<T> solid = ProfileSDF<T>::extrude(*b.m_values[0]->m_profile, number(b.m_values[1]));
 
       return this->plain(name, solid, partNames(name, solid.getNumParts() - 2U), span);
-    }
-    if (name == "arc" || name == "quad" || name == "cubic") {
-      throw Error(a_call.m_nameSpan, name + "(...) is an edge of a profile, written inside profile(...)");
     }
     if (name == "convex_polyhedron") {
       const Bound b = this->bind(a_call, name, {{"planes", Kind::Shapes}}, a_args);

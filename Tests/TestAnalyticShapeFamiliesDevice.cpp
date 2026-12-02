@@ -92,6 +92,21 @@ TEMPLATE_TEST_CASE("Shape families: device signedDistance and ray crossings matc
         "HelixSDF");
   check(LatticeSDF<T>(LatticeSDF<T>::Kind::Neovius, Vec3::ones(), T(0.1)), "LatticeSDF");
 
+  // A turned and an extruded profile of straight edges, arcs and a Bezier curve.
+  using V2 = Vec2T<T>;
+
+  const Profile<T> outline = Profile<T>(V2(T(0), T(-1)))
+                               .lineTo(V2(T(0.9), T(-1)))
+                               .arcTo(V2(T(1.2), T(-0.7)), T(0.3))
+                               .quadTo(V2(T(1.6), T(0)), V2(T(0.8), T(0.3)))
+                               .arcTo(V2(T(0.6), T(0.6)), T(-0.25))
+                               .lineTo(V2(T(0), T(1.2)));
+  const auto turned   = ProfileSDF<T>::revolve(outline);
+  const auto extruded = ProfileSDF<T>::extrude(outline, T(0.7));
+
+  check(turned, "ProfileSDF::revolve");
+  check(extruded, "ProfileSDF::extrude");
+
   // The rays from a sphere of radius 3 toward points near the origin.
   std::vector<RayT<T>> rays;
 
@@ -114,4 +129,6 @@ TEMPLATE_TEST_CASE("Shape families: device signedDistance and ray crossings matc
   checkRays(hyperboloid);
   checkRays(two);
   checkRays(paraboloid);
+  checkRays(turned);
+  checkRays(extruded);
 }
