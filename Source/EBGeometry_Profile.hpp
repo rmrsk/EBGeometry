@@ -405,10 +405,14 @@ public:
 
   /**
    * @brief Signed distance function for the solid.
+   * @details Out of line on a device, whole (not only profileDistance()): what a tape's evaluator inlines of a shape
+   * is copied into every level of every tape kernel, and the few lines around the outline's distance were enough to
+   * raise the plain tape kernels' register count.
    * @param[in] a_point Position.
    * @return Signed distance from a_point to the surface; negative inside.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
   T
   signedDistance(const Vec3T<T>& a_point) const noexcept;
 
