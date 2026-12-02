@@ -28,7 +28,7 @@ date: 2026-12-02
 
 ## Host comparison: yellow
 
-**Accepted:** -
+**Accepted:** Accept as side effect from change of algorithm
 
 `d13e26ba` against `c625ba5e` (c625ba5ee6c5f7ebaa591031c177397206ae45cd), 2026-12-02.
 
@@ -153,7 +153,7 @@ date: 2026-12-02
 
 ## Device comparison (CUDA): yellow
 
-**Accepted:** -
+**Accepted:** Accept as side effect from change of algorithm
 
 `d13e26ba` against `c625ba5e` (c625ba5ee6c5f7ebaa591031c177397206ae45cd), 2026-12-02.
 
