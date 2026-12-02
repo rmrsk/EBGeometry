@@ -6,10 +6,10 @@
  * @file   EBGeometry_AnalyticRayForms.hpp
  * @brief  Ray forms (see RayForm) for the analytic shapes that have a closed-form crossing: PlaneSDF,
  * SphereSDF, BoxSDF, CylinderSDF, InfiniteCylinderSDF, CapsuleSDF, EllipsoidSDF, CappedConeSDF, PolygonPrismSDF,
- * TubeSDF, CutSphereSDF, WedgeSDF, ConvexPolyhedronSDF, BoxFrameSDF and QuadricSDF. With this header included, firstHit() and intersects() on these shapes are
+ * TubeSDF, CutSphereSDF, WedgeSDF, ConvexPolyhedronSDF, BoxFrameSDF, QuadricSDF and ProfileSDF. With this header included, firstHit() and intersects() on these shapes are
  * exact instead of marched, and so are compositions of them (see EBGeometry_CSGRayForms.hpp). Each is convex, so
  * the ray is inside it over one span, which spans() gives, except the tube, whose hollow can split it in two, the
- * hyperboloids, which can leave two spans, and the box frame, whose bars can leave several.
+ * hyperboloids, which can leave two spans, and the box frame and the profiles, which can leave several.
  * @author Robert Marskar
  */
 
@@ -652,6 +652,51 @@ struct RayForm<QuadricSDF<T>>
   EBGEOMETRY_HOST_DEVICE
   static inline void
   spans(const QuadricSDF<T>& a_shape,
+        const RayT<T>&       a_ray,
+        T                    a_tMin,
+        T                    a_tMax,
+        const RayOptions<T>& a_options,
+        bool                 a_firstOnly,
+        RaySpansT<T>&        a_spans) noexcept;
+};
+
+/**
+ * @brief ProfileSDF's ray form: each edge's surface crossed where a polynomial of degree four at most has its roots
+ * (a straight edge's cone, cylinder or disc, an arc's torus or sphere, a Bezier curve's surface of revolution; for an
+ * extrusion, quadratics, and the two ends). Exact to rounding, and callable on a device.
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct RayForm<ProfileSDF<T>>
+{
+  /**
+   * @brief The first crossing of the solid along a ray.
+   * @param[in] a_shape   The solid.
+   * @param[in] a_ray     Ray, with a unit direction.
+   * @param[in] a_tMin    Start of the interval.
+   * @param[in] a_tMax    End of the interval.
+   * @param[in] a_options Unused: the crossing is found from polynomial roots.
+   * @return The crossing, with its outward normal, or a miss.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline HitT<T>
+  firstHit(
+    const ProfileSDF<T>& a_shape, const RayT<T>& a_ray, T a_tMin, T a_tMax, const RayOptions<T>& a_options) noexcept;
+
+  /**
+   * @brief Where a ray is inside the solid over an interval: its spans, from one crossing to the next, the solid
+   * being inside between two of them where it is inside halfway.
+   * @param[in]  a_shape     The solid.
+   * @param[in]  a_ray       Ray, with a unit direction.
+   * @param[in]  a_tMin      Start of the interval.
+   * @param[in]  a_tMax      End of the interval.
+   * @param[in]  a_options   Unused: the spans are found from polynomial roots.
+   * @param[in]  a_firstOnly Whether only the first crossing is needed: the list then stops after the first span.
+   * @param[out] a_spans     The list.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  static inline void
+  spans(const ProfileSDF<T>& a_shape,
         const RayT<T>&       a_ray,
         T                    a_tMin,
         T                    a_tMax,

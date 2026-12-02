@@ -1921,6 +1921,864 @@ RayForm<BoxFrameSDF<T>>::spans(const BoxFrameSDF<T>& a_shape,
   }
 }
 
+namespace RayDetail {
+
+/**
+ * @brief A polynomial's value, c[0] + c[1] x + ... + c[n] x^n.
+ * @tparam T Floating-point precision.
+ * @param[in] a_c      The coefficients.
+ * @param[in] a_degree n.
+ * @param[in] a_x      Where.
+ * @return The value.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline T
+polynomialAt(const T* a_c, const int a_degree, const T a_x) noexcept
+{
+  T value = a_c[a_degree];
+
+  for (int k = a_degree - 1; k >= 0; k--) {
+    value = value * a_x + a_c[k];
+  }
+
+  return value;
+}
+
+/**
+ * @brief The real roots of a polynomial of degree four at most within an interval, in increasing order, where it
+ * changes sign.
+ * @details Its derivatives' roots split the interval into stretches on which it is monotone, from the linear
+ * derivative up, and each stretch whose ends differ in sign holds one root, found by Newton steps kept within a
+ * bisection bracket. A root of even multiplicity (a ray grazing a surface) is not reported. Leading coefficients that
+ * are negligible beside the others are dropped.
+ * @tparam T Floating-point precision.
+ * @param[in]  a_c      The coefficients, c[0] to c[a_degree].
+ * @param[in]  a_degree The degree, at most 4.
+ * @param[in]  a_lo     Start of the interval.
+ * @param[in]  a_hi     End of the interval.
+ * @param[out] a_roots  The roots.
+ * @return How many.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline int
+polynomialRoots(const T* a_c, int a_degree, const T a_lo, const T a_hi, T* a_roots) noexcept
+{
+  T largest = T(0);
+
+  for (int k = 0; k <= a_degree; k++) {
+    largest = Math::max(largest, std::abs(a_c[k]));
+  }
+
+  while (a_degree > 0 && std::abs(a_c[a_degree]) <= T(16) * Math::Limits<T>::epsilon() * largest) {
+    a_degree--;
+  }
+
+  if (a_degree < 1 || !(a_lo <= a_hi)) {
+    return 0;
+  }
+
+  // The polynomial and its derivatives, the k-th derivative (scaled) of degree a_degree - k in levels[k].
+  T levels[5][5];
+
+  for (int k = 0; k <= a_degree; k++) {
+    levels[0][k] = a_c[k];
+  }
+
+  for (int d = 1; d < a_degree; d++) {
+    for (int k = 0; k <= a_degree - d; k++) {
+      levels[d][k] = T(k + 1) * levels[d - 1][k + 1];
+    }
+  }
+
+  // The roots of the linear level, then of each level above from the stretches between them.
+  T   roots[4];
+  int count = 0;
+
+  {
+    const T* line = levels[a_degree - 1];
+
+    if (line[1] != T(0)) {
+      const T x = -line[0] / line[1];
+
+      if (x >= a_lo && x <= a_hi) {
+        roots[count++] = x;
+      }
+    }
+  }
+
+  for (int d = a_degree - 2; d >= 0; d--) {
+    const T*  p      = levels[d];
+    const int degree = a_degree - d;
+
+    T   ends[6];
+    int numEnds = 0;
+
+    ends[numEnds++] = a_lo;
+
+    for (int i = 0; i < count; i++) {
+      ends[numEnds++] = roots[i];
+    }
+
+    ends[numEnds++] = a_hi;
+
+    int found = 0;
+    T   next[4];
+
+    for (int i = 0; i + 1 < numEnds; i++) {
+      T a  = ends[i];
+      T b  = ends[i + 1];
+      T fa = polynomialAt(p, degree, a);
+      T fb = polynomialAt(p, degree, b);
+
+      if (fa == T(0)) {
+        if (found == 0 || next[found - 1] != a) {
+          next[found++] = a;
+        }
+
+        continue;
+      }
+
+      if (fb == T(0)) {
+        if (i + 2 == numEnds) {
+          next[found++] = b;
+        }
+
+        continue;
+      }
+
+      if ((fa > T(0)) == (fb > T(0))) {
+        continue;
+      }
+
+      // Newton from the middle, falling back on bisection when a step leaves the bracket.
+      T x = T(0.5) * (a + b);
+
+      for (int iteration = 0; iteration < 64; iteration++) {
+        const T f = polynomialAt(p, degree, x);
+
+        if (f == T(0)) {
+          break;
+        }
+
+        if ((f > T(0)) == (fa > T(0))) {
+          a  = x;
+          fa = f;
+        }
+        else {
+          b = x;
+        }
+
+        T df = T(0);
+
+        for (int k = degree; k >= 1; k--) {
+          df = df * x + T(k) * p[k];
+        }
+
+        T step = (df != T(0)) ? x - f / df : a;
+
+        if (!(step > a && step < b)) {
+          step = T(0.5) * (a + b);
+        }
+
+        if (std::abs(step - x) <= T(4) * Math::Limits<T>::epsilon() * Math::max(std::abs(x), b - a)) {
+          x = step;
+
+          break;
+        }
+
+        x = step;
+      }
+
+      next[found++] = x;
+    }
+
+    count = found;
+
+    for (int i = 0; i < count; i++) {
+      roots[i] = next[i];
+    }
+  }
+
+  for (int i = 0; i < count; i++) {
+    a_roots[i] = roots[i];
+  }
+
+  return count;
+}
+
+/**
+ * @brief An edge's curve as the conic F(x) = 0 it lies on, in the profile's plane, F(x) = a x0^2 + b x0 x1 + c x1^2 +
+ * d x0 + e x1 + f: a line, the arc's circle, the Bezier curve's parabola (from its barycentric coordinates in the
+ * triangle of its ends and control point, l1^2 = 4 l0 l2 on it).
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct ProfileConic
+{
+  /**
+   * @brief The coefficients a to f.
+   */
+  T m_c[6];
+
+  /**
+   * @brief The value at a point.
+   * @param[in] a_x0 The first coordinate.
+   * @param[in] a_x1 The second.
+   * @return F.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  inline T
+  at(const T a_x0, const T a_x1) const noexcept
+  {
+    return (m_c[0] * a_x0 + m_c[1] * a_x1 + m_c[3]) * a_x0 + (m_c[2] * a_x1 + m_c[4]) * a_x1 + m_c[5];
+  }
+};
+
+/**
+ * @brief An edge of a profile in a working precision: its kind, ends, and center or control point.
+ * @tparam R Working precision.
+ */
+template <class R>
+struct ProfileEdgeIn
+{
+  /**
+   * @brief Its kind.
+   */
+  ProfileEdge m_kind;
+
+  /**
+   * @brief Start.
+   */
+  Vec2T<R> m_a;
+
+  /**
+   * @brief End.
+   */
+  Vec2T<R> m_b;
+
+  /**
+   * @brief Center or control point.
+   */
+  Vec2T<R> m_c;
+};
+
+/**
+ * @brief A profile's edge in a working precision.
+ * @tparam R Working precision.
+ * @tparam T The profile's precision.
+ * @param[in] a_shape The solid.
+ * @param[in] a_edge  The edge.
+ * @return The edge.
+ */
+template <class R, class T>
+EBGEOMETRY_HOST_DEVICE
+inline ProfileEdgeIn<R>
+profileEdgeIn(const ProfileSDF<T>& a_shape, const uint32_t a_edge) noexcept
+{
+  const Vec2T<T>& a = a_shape.getEdgeStart(a_edge);
+  const Vec2T<T>& b = a_shape.getEdgeEnd(a_edge);
+  const Vec2T<T>& c = a_shape.getEdgeControl(a_edge);
+
+  return ProfileEdgeIn<R>{
+    a_shape.getEdgeKind(a_edge), Vec2T<R>(R(a[0]), R(a[1])), Vec2T<R>(R(b[0]), R(b[1])), Vec2T<R>(R(c[0]), R(c[1]))};
+}
+
+/**
+ * @brief An edge's conic (see ProfileConic). A Bezier curve's comes from its barycentric coordinates in the triangle
+ * of its ends and control point, (l0, l1, l2), with l1^2 = 4 l0 l2 on its parabola; it degenerates as the curve
+ * straightens, which is why curves are solved in double precision.
+ * @tparam R Working precision.
+ * @param[in] a_edge The edge.
+ * @return The conic.
+ */
+template <class R>
+EBGEOMETRY_HOST_DEVICE
+inline ProfileConic<R>
+profileConic(const ProfileEdgeIn<R>& a_edge) noexcept
+{
+  const Vec2T<R>& a = a_edge.m_a;
+  const Vec2T<R>& b = a_edge.m_b;
+  const Vec2T<R>& c = a_edge.m_c;
+
+  ProfileConic<R> conic = {{R(0), R(0), R(0), R(0), R(0), R(0)}};
+
+  if (a_edge.m_kind == ProfileEdge::Line) {
+    // The unit normal's line through the start.
+    const Vec2T<R> ab = b - a;
+    const R        n0 = -ab[1] / ab.length();
+    const R        n1 = ab[0] / ab.length();
+
+    conic.m_c[3] = n0;
+    conic.m_c[4] = n1;
+    conic.m_c[5] = -(n0 * a[0] + n1 * a[1]);
+  }
+  else if (a_edge.m_kind == ProfileEdge::Quad) {
+    // Each barycentric coordinate is (cross(v, p) + h) / area: its gradient is (-v.y, v.x) / area.
+    const R        area = ProfileDetail::cross(c - a, b - a);
+    const Vec2T<R> v[3] = {b - c, a - b, c - a};
+    const R        h[3] = {ProfileDetail::cross(c, b), ProfileDetail::cross(b, a), ProfileDetail::cross(a, c)};
+
+    R l[3][3];
+
+    for (int i = 0; i < 3; i++) {
+      l[i][0] = -v[i][1] / area;
+      l[i][1] = v[i][0] / area;
+      l[i][2] = h[i] / area;
+    }
+
+    // l1^2 - 4 l0 l2, each a product of two affine functions.
+    const auto product = [&conic](const R* a_f, const R* a_g, const R a_scale) {
+      conic.m_c[0] += a_scale * a_f[0] * a_g[0];
+      conic.m_c[1] += a_scale * (a_f[0] * a_g[1] + a_f[1] * a_g[0]);
+      conic.m_c[2] += a_scale * a_f[1] * a_g[1];
+      conic.m_c[3] += a_scale * (a_f[0] * a_g[2] + a_f[2] * a_g[0]);
+      conic.m_c[4] += a_scale * (a_f[1] * a_g[2] + a_f[2] * a_g[1]);
+      conic.m_c[5] += a_scale * a_f[2] * a_g[2];
+    };
+
+    product(l[1], l[1], R(1));
+    product(l[0], l[2], R(-4));
+  }
+  else {
+    // The circle, divided by its radius so that the gradient is of unit length on it.
+    const R r = (a - c).length();
+
+    conic.m_c[0] = R(1) / r;
+    conic.m_c[2] = R(1) / r;
+    conic.m_c[3] = -R(2) * c[0] / r;
+    conic.m_c[4] = -R(2) * c[1] / r;
+    conic.m_c[5] = (c[0] * c[0] + c[1] * c[1] - r * r) / r;
+  }
+
+  return conic;
+}
+
+/**
+ * @brief Whether a point of an edge's conic lies on the edge, within a slack that keeps a ray through a corner from
+ * slipping between the two edges there. A Bezier curve's point is placed by its parameter, found by Newton steps from
+ * its projection onto the chord.
+ * @tparam R Working precision.
+ * @param[in] a_edge  The edge.
+ * @param[in] a_point The point, in the profile's plane.
+ * @return Whether it does.
+ */
+template <class R>
+EBGEOMETRY_HOST_DEVICE
+inline bool
+onProfileEdge(const ProfileEdgeIn<R>& a_edge, const Vec2T<R>& a_point) noexcept
+{
+  const Vec2T<R>& a     = a_edge.m_a;
+  const Vec2T<R>& b     = a_edge.m_b;
+  const Vec2T<R>& c     = a_edge.m_c;
+  const R         slack = R(256) * Math::Limits<R>::epsilon();
+
+  if (a_edge.m_kind == ProfileEdge::Line) {
+    const Vec2T<R> ab = b - a;
+    const R        s  = dot(a_point - a, ab) / dot(ab, ab);
+
+    return s >= -slack && s <= R(1) + slack;
+  }
+
+  if (a_edge.m_kind == ProfileEdge::Quad) {
+    // B(u) = a + 2 u g + u^2 k, with g = c - a and k = a - 2 c + b. On the parabola, cross(k, p - a) = 2 u cross(k,
+    // g), which gives u; a nearly straight curve, where both sides vanish, is placed by Newton steps from its
+    // projection onto the chord.
+    const Vec2T<R> ab   = b - a;
+    const Vec2T<R> g    = c - a;
+    const Vec2T<R> k    = a - R(2) * c + b;
+    const R        bend = ProfileDetail::cross(k, g);
+
+    R u;
+
+    if (std::abs(bend) > R(1E-3) * k.length() * g.length()) {
+      u = ProfileDetail::cross(k, a_point - a) / (R(2) * bend);
+    }
+    else {
+      u = dot(a_point - a, ab) / dot(ab, ab);
+
+      for (int i = 0; i < 4; i++) {
+        const Vec2T<R> r  = a + (R(2) * g + k * u) * u - a_point;
+        const Vec2T<R> dr = R(2) * (g + k * u);
+        const R        f  = dot(r, dr);
+        const R        df = dot(dr, dr) + R(2) * dot(r, k);
+
+        if (df != R(0)) {
+          u -= f / df;
+        }
+      }
+    }
+
+    return u >= -slack && u <= R(1) + slack;
+  }
+
+  // Within the arc's sweep, widened by the slack at both ends.
+  const Vec2T<R> from = a - c;
+  const Vec2T<R> to   = b - c;
+  const Vec2T<R> q    = a_point - c;
+  const R        turn = (a_edge.m_kind == ProfileEdge::ArcLeft) ? R(1) : R(-1);
+  const R        size = from.length() * q.length();
+
+  return turn * ProfileDetail::cross(from, q) >= -slack * size && turn * ProfileDetail::cross(q, to) >= -slack * size;
+}
+
+/**
+ * @brief Where a ray crosses the surface an edge of a turned profile sweeps, within [0, a_span] of a parameter from a
+ * point of the ray.
+ * @details A point of the ray is at r = sqrt(q(t)) from the axis, q quadratic, and height y(t), linear: the edge's
+ * conic F(r, y) = 0 is P(t) + r L(t) = 0 (P quadratic, L linear), squared to P^2 - q L^2 = 0, of degree four, whose
+ * roots are those of F(r, y) and of F(-r, y): a root is kept where F(r, y) is the smaller of the two, and on the
+ * edge. Without an r term (an arc centered on the axis, a straight edge across it) F is P, and solved as it is. Each
+ * root is polished by Newton steps on F itself, which keeps the accuracy squaring loses.
+ * @tparam R Working precision.
+ * @param[in]  a_edge  The edge.
+ * @param[in]  a_q     q's coefficients, constant term first.
+ * @param[in]  a_y     y's coefficients.
+ * @param[in]  a_span  The parameter's range.
+ * @param[out] a_roots The crossings.
+ * @return How many.
+ */
+template <class R>
+EBGEOMETRY_HOST_DEVICE
+inline int
+turnedEdgeCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y, const R a_span, R* a_roots) noexcept
+{
+  const ProfileConic<R> conic = profileConic(a_edge);
+  const R*              k     = conic.m_c;
+
+  const R qc = a_q[0];
+  const R qb = a_q[1];
+  const R qa = a_q[2];
+  const R y0 = a_y[0];
+  const R y1 = a_y[1];
+
+  // F(r, y) = P(t) + r L(t): P = a q + c y^2 + e y + f and L = b y + d.
+  const R p0 = k[0] * qc + k[2] * y0 * y0 + k[4] * y0 + k[5];
+  const R p1 = k[0] * qb + R(2) * k[2] * y0 * y1 + k[4] * y1;
+  const R p2 = k[0] * qa + k[2] * y1 * y1;
+  const R l0 = k[1] * y0 + k[3];
+  const R l1 = k[1] * y1;
+
+  R   candidates[4];
+  int count = 0;
+
+  if (std::abs(l0) + std::abs(l1) * a_span <=
+      R(16) * Math::Limits<R>::epsilon() * (std::abs(p0) + std::abs(p1) * a_span + std::abs(p2) * a_span * a_span)) {
+    const R plain[3] = {p0, p1, p2};
+
+    count = polynomialRoots(plain, 2, R(0), a_span, candidates);
+  }
+  else {
+    // P^2 - q L^2.
+    const R coefficients[5] = {p0 * p0 - qc * l0 * l0,
+                               R(2) * p0 * p1 - (qb * l0 * l0 + R(2) * qc * l0 * l1),
+                               p1 * p1 + R(2) * p0 * p2 - (qa * l0 * l0 + R(2) * qb * l0 * l1 + qc * l1 * l1),
+                               R(2) * p1 * p2 - (R(2) * qa * l0 * l1 + qb * l1 * l1),
+                               p2 * p2 - qa * l1 * l1};
+
+    count = polynomialRoots(coefficients, 4, R(0), a_span, candidates);
+  }
+
+  int found = 0;
+
+  for (int i = 0; i < count; i++) {
+    R t = candidates[i];
+
+    // Polish on F(sqrt(q), y), whose derivative is F_r q' / (2 r) + F_y y'.
+    for (int iteration = 0; iteration < 2; iteration++) {
+      const R r = std::sqrt(Math::max((qa * t + qb) * t + qc, R(0)));
+      const R y = y0 + y1 * t;
+
+      if (!(r > R(0))) {
+        break;
+      }
+
+      const R f  = conic.at(r, y);
+      const R fr = R(2) * k[0] * r + k[1] * y + k[3];
+      const R fy = k[1] * r + R(2) * k[2] * y + k[4];
+      const R df = fr * (R(2) * qa * t + qb) / (R(2) * r) + fy * y1;
+
+      if (df != R(0)) {
+        const R step = t - f / df;
+
+        if (std::abs(step - t) <= R(0.01) * a_span) {
+          t = step;
+        }
+      }
+    }
+
+    const R r = std::sqrt(Math::max((qa * t + qb) * t + qc, R(0)));
+    const R y = y0 + y1 * t;
+
+    if (std::abs(conic.at(r, y)) <= std::abs(conic.at(-r, y)) && onProfileEdge(a_edge, Vec2T<R>(r, y))) {
+      a_roots[found++] = t;
+    }
+  }
+
+  return found;
+}
+
+/**
+ * @brief The first crossing of a profile's solid along a ray within an interval, from the roots of each edge's
+ * surface (and an extrusion's ends): its parameter, and the edge it is on (ProfileSDF::MaxEdges and the next for an
+ * extrusion's ends at y = 0 and at its height).
+ * @details The ray is taken from its point at the interval's start, so that the polynomials are in a parameter of the
+ * shape's size, and edges whose box misses the ray's trace in the profile's plane are skipped. Turned, each edge's
+ * crossings are those of turnedEdgeCrossings(), a Bezier curve's found in double precision. Out of line on a device.
+ * @tparam T Floating-point precision.
+ * @param[in]  a_shape     The solid.
+ * @param[in]  a_ray       Ray, with a unit direction.
+ * @param[in]  a_t0        Start of the interval.
+ * @param[in]  a_t1        End of the interval.
+ * @param[in]  a_inclusive Whether a crossing at the start counts.
+ * @param[out] a_edge      The edge.
+ * @return The crossing's parameter, or infinity if there is none.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_DEVICE_NOINLINE
+T
+profileNextCrossing(const ProfileSDF<T>& a_shape,
+                    const RayT<T>&       a_ray,
+                    const T              a_t0,
+                    const T              a_t1,
+                    const bool           a_inclusive,
+                    uint32_t&            a_edge) noexcept;
+
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline T
+profileNextCrossing(const ProfileSDF<T>& a_shape,
+                    const RayT<T>&       a_ray,
+                    const T              a_t0,
+                    const T              a_t1,
+                    const bool           a_inclusive,
+                    uint32_t&            a_edge) noexcept
+{
+  const Vec3T<T>& d    = a_ray.m_direction;
+  const Vec3T<T>  o    = a_ray.at(a_t0);
+  const T         span = a_t1 - a_t0;
+
+  // Past a crossing, the same crossing found again from it lies within rounding of it: a gap keeps it out.
+  const BoundingVolumes::AABBT<T> box = a_shape.computeBoundingVolume();
+  const T                         gap =
+    a_inclusive ? T(0) : T(256) * Math::Limits<T>::epsilon() * (box.getHighCorner() - box.getLowCorner()).length();
+
+  T best = Math::Limits<T>::infinity();
+
+  a_edge = ProfileSDF<T>::MaxEdges;
+
+  const auto consider = [&](const T a_tau, const uint32_t a_which) {
+    if (a_tau < best && (a_inclusive ? a_tau >= T(0) : a_tau > gap) && a_tau <= span) {
+      best   = a_tau;
+      a_edge = a_which;
+    }
+  };
+
+  if (a_shape.isRevolved()) {
+    // r(t)^2 = q(t) = qa t^2 + qb t + qc, and y(t) = o.y + d.y t.
+    const T q[3] = {o[0] * o[0] + o[2] * o[2], T(2) * (o[0] * d[0] + o[2] * d[2]), d[0] * d[0] + d[2] * d[2]};
+    const T y[2] = {o[1], d[1]};
+
+    // The ray's trace in the plane over the interval, for skipping edges far from it.
+    const T yLo   = Math::min(o[1], o[1] + d[1] * span);
+    const T yHi   = Math::max(o[1], o[1] + d[1] * span);
+    const T tNear = (q[2] > T(0)) ? Math::clamp(-q[1] / (T(2) * q[2]), T(0), span) : T(0);
+    const T rLo   = std::sqrt(Math::max((q[2] * tNear + q[1]) * tNear + q[0], T(0)));
+    const T rHi   = std::sqrt(Math::max(Math::max(q[0], (q[2] * span + q[1]) * span + q[0]), T(0)));
+
+    for (uint32_t e = 0; e < a_shape.getNumEdges(); e++) {
+      if (a_shape.isOnAxis(e)) {
+        continue;
+      }
+
+      // The edge's box: its ends and control point, or the arc's circle.
+      const Vec2T<T>& a = a_shape.getEdgeStart(e);
+      const Vec2T<T>& b = a_shape.getEdgeEnd(e);
+      const Vec2T<T>& c = a_shape.getEdgeControl(e);
+
+      const ProfileEdge kind = a_shape.getEdgeKind(e);
+
+      Vec2T<T> lo = min(a, b);
+      Vec2T<T> hi = max(a, b);
+
+      if (kind == ProfileEdge::Quad) {
+        lo = min(lo, c);
+        hi = max(hi, c);
+      }
+      else if (kind != ProfileEdge::Line) {
+        const T r = (a - c).length();
+
+        lo = min(lo, c - Vec2T<T>(r, r));
+        hi = max(hi, c + Vec2T<T>(r, r));
+      }
+
+      if (hi[0] < rLo || lo[0] > rHi || hi[1] < yLo || lo[1] > yHi) {
+        continue;
+      }
+
+      if (kind == ProfileEdge::Quad) {
+        const double qd[3] = {double(q[0]), double(q[1]), double(q[2])};
+        const double yd[2] = {double(y[0]), double(y[1])};
+
+        double    roots[4];
+        const int count = turnedEdgeCrossings(profileEdgeIn<double>(a_shape, e), qd, yd, double(span), roots);
+
+        for (int i = 0; i < count; i++) {
+          consider(T(roots[i]), e);
+        }
+      }
+      else {
+        T         roots[4];
+        const int count = turnedEdgeCrossings(profileEdgeIn<T>(a_shape, e), q, y, span, roots);
+
+        for (int i = 0; i < count; i++) {
+          consider(roots[i], e);
+        }
+      }
+    }
+  }
+  else {
+    // The extrusion: in the plane the ray is (u, v) = (o.x + d.x t, o.z + d.z t), and F of it is a quadratic.
+    const T height = a_shape.getHeight();
+    const T slack  = T(256) * Math::Limits<T>::epsilon() * height;
+
+    for (uint32_t e = 0; e < a_shape.getNumEdges(); e++) {
+      const bool quad = a_shape.getEdgeKind(e) == ProfileEdge::Quad;
+
+      // The roots of F(u(t), v(t)), in double precision for a curve.
+      const auto crossings = [&](const auto a_zero) {
+        using R = std::remove_cv_t<decltype(a_zero)>;
+
+        const ProfileEdgeIn<R> edge  = profileEdgeIn<R>(a_shape, e);
+        const ProfileConic<R>  conic = profileConic(edge);
+        const R*               k     = conic.m_c;
+
+        const R u0 = R(o[0]);
+        const R u1 = R(d[0]);
+        const R v0 = R(o[2]);
+        const R v1 = R(d[2]);
+
+        const R coefficients[3] = {conic.at(u0, v0),
+                                   R(2) * k[0] * u0 * u1 + k[1] * (u0 * v1 + v0 * u1) + R(2) * k[2] * v0 * v1 +
+                                     k[3] * u1 + k[4] * v1,
+                                   k[0] * u1 * u1 + k[1] * u1 * v1 + k[2] * v1 * v1};
+
+        R         roots[4];
+        const int count = polynomialRoots(coefficients, 2, R(0), R(span), roots);
+
+        for (int i = 0; i < count; i++) {
+          const T y = o[1] + d[1] * T(roots[i]);
+
+          if (y >= -slack && y <= height + slack &&
+              onProfileEdge(edge, Vec2T<R>(u0 + u1 * roots[i], v0 + v1 * roots[i]))) {
+            consider(T(roots[i]), e);
+          }
+        }
+      };
+
+      if (quad) {
+        crossings(0.0);
+      }
+      else {
+        crossings(T(0));
+      }
+    }
+
+    // The ends, where the ray's point in the plane is inside the outline.
+    if (d[1] != T(0)) {
+      for (uint32_t end = 0; end < 2U; end++) {
+        const T t = (((end == 0U) ? T(0) : height) - o[1]) / d[1];
+
+        if (t >= T(0) && t <= span && a_shape.profileDistance(Vec2T<T>(o[0] + d[0] * t, o[2] + d[2] * t)) <= slack) {
+          consider(t, ProfileSDF<T>::MaxEdges + end);
+        }
+      }
+    }
+  }
+
+  return a_t0 + best;
+}
+
+/**
+ * @brief The outward normal of a profile's solid at a point on one of its edges' surfaces, or on an extrusion's end.
+ * @tparam T Floating-point precision.
+ * @param[in] a_shape The solid.
+ * @param[in] a_edge  The edge (ProfileSDF::MaxEdges and the next for an extrusion's ends).
+ * @param[in] a_point The point.
+ * @return The unit normal.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline Vec3T<T>
+profileNormal(const ProfileSDF<T>& a_shape, const uint32_t a_edge, const Vec3T<T>& a_point) noexcept
+{
+  if (a_edge >= ProfileSDF<T>::MaxEdges) {
+    return Vec3T<T>(T(0), (a_edge == ProfileSDF<T>::MaxEdges) ? T(-1) : T(1), T(0));
+  }
+
+  // The conic's gradient, turned outward: the outline's inside is where the distance is negative.
+  const Vec2T<T>        p     = a_shape.inPlane(a_point);
+  const ProfileConic<T> conic = profileConic(profileEdgeIn<T>(a_shape, a_edge));
+  const T*              k     = conic.m_c;
+
+  Vec2T<T> n(T(2) * k[0] * p[0] + k[1] * p[1] + k[3], k[1] * p[0] + T(2) * k[2] * p[1] + k[4]);
+
+  const T length = n.length();
+
+  n = (length > T(0)) ? n / length : Vec2T<T>(T(1), T(0));
+
+  const BoundingVolumes::AABBT<T> box = a_shape.computeBoundingVolume();
+  const T step = T(1E-3) * Math::max((box.getHighCorner() - box.getLowCorner()).length(), T(1E-30));
+
+  if (a_shape.profileDistance(p + step * n) < a_shape.profileDistance(p - step * n)) {
+    n = -n;
+  }
+
+  if (!a_shape.isRevolved()) {
+    return Vec3T<T>(n[0], T(0), n[1]);
+  }
+
+  // Turned: the plane's r direction is away from the axis.
+  const T r = std::sqrt(a_point[0] * a_point[0] + a_point[2] * a_point[2]);
+
+  if (!(r > T(0))) {
+    return Vec3T<T>(T(0), (n[1] >= T(0)) ? T(1) : T(-1), T(0));
+  }
+
+  return Vec3T<T>(n[0] * a_point[0] / r, n[1], n[0] * a_point[2] / r);
+}
+
+/**
+ * @brief Where a ray is within a profile's solid's box, cut to an interval.
+ * @tparam T Floating-point precision.
+ * @param[in]  a_shape The solid.
+ * @param[in]  a_ray   Ray.
+ * @param[in]  a_tMin  Start of the interval.
+ * @param[in]  a_tMax  End of the interval.
+ * @param[out] a_t0    Where it enters the box (or a_tMin).
+ * @param[out] a_t1    Where it leaves it (or a_tMax).
+ * @return Whether the ray meets the box within the interval.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline bool
+profileBox(
+  const ProfileSDF<T>& a_shape, const RayT<T>& a_ray, const T a_tMin, const T a_tMax, T& a_t0, T& a_t1) noexcept
+{
+  const BoundingVolumes::AABBT<T> box    = a_shape.computeBoundingVolume();
+  const T                         margin = T(1E-3) * (box.getHighCorner() - box.getLowCorner()).length();
+
+  T        in  = a_tMin;
+  T        out = a_tMax;
+  Vec3T<T> inNormal;
+  Vec3T<T> outNormal;
+
+  for (size_t axis = 0; axis < 3; axis++) {
+    slab(
+      a_ray, axis, box.getLowCorner()[axis] - margin, box.getHighCorner()[axis] + margin, in, inNormal, out, outNormal);
+  }
+
+  a_t0 = in;
+  a_t1 = out;
+
+  return in <= out;
+}
+
+} // namespace RayDetail
+
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline HitT<T>
+RayForm<ProfileSDF<T>>::firstHit(const ProfileSDF<T>& a_shape,
+                                 const RayT<T>&       a_ray,
+                                 const T              a_tMin,
+                                 const T              a_tMax,
+                                 const RayOptions<T>& /*a_options*/) noexcept
+{
+  HitT<T> hit;
+  T       t0;
+  T       t1;
+
+  if (!RayDetail::profileBox(a_shape, a_ray, a_tMin, a_tMax, t0, t1)) {
+    return hit;
+  }
+
+  uint32_t edge;
+
+  const T t = RayDetail::profileNextCrossing(a_shape, a_ray, t0, t1, true, edge);
+
+  if (t <= a_tMax) {
+    hit.m_status   = HitStatus::Hit;
+    hit.m_t        = t;
+    hit.m_point    = a_ray.at(t);
+    hit.m_normal   = RayDetail::profileNormal(a_shape, edge, hit.m_point);
+    hit.m_entering = dot(hit.m_normal, a_ray.m_direction) < T(0);
+    hit.m_exact    = true;
+  }
+
+  return hit;
+}
+
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline void
+RayForm<ProfileSDF<T>>::spans(const ProfileSDF<T>& a_shape,
+                              const RayT<T>&       a_ray,
+                              const T              a_tMin,
+                              const T              a_tMax,
+                              const RayOptions<T>& /*a_options*/,
+                              const bool    a_firstOnly,
+                              RaySpansT<T>& a_spans) noexcept
+{
+  a_spans.reset(a_tMax);
+
+  T t0;
+  T t1;
+
+  if (!RayDetail::profileBox(a_shape, a_ray, a_tMin, a_tMax, t0, t1)) {
+    return;
+  }
+
+  // From one crossing to the next, the ray is inside where it is inside halfway: a ray through a corner, or one that
+  // grazes a surface, crosses twice at one place, and changes nothing there.
+  const auto inside = [&](const T a_t) { return a_shape.signedDistance(a_ray.at(a_t)) < T(0); };
+
+  bool     in    = inside(t0);
+  T        start = (in && t0 <= a_tMin) ? -Math::Limits<T>::infinity() : t0;
+  uint32_t edge;
+
+  T next = RayDetail::profileNextCrossing(a_shape, a_ray, t0, t1, true, edge);
+
+  for (uint32_t step = 0; step < 4U * RaySpansT<T>::Capacity + 4U && next <= t1; step++) {
+    const T    after = RayDetail::profileNextCrossing(a_shape, a_ray, next, t1, false, edge);
+    const T    until = (after <= t1) ? after : t1;
+    const bool state = inside(T(0.5) * (next + until));
+
+    if (state != in) {
+      if (in) {
+        a_spans.addClipped(start, next, a_tMin, a_tMax);
+
+        if (a_firstOnly) {
+          return;
+        }
+      }
+      else {
+        start = next;
+      }
+
+      in = !in;
+    }
+
+    next = after;
+  }
+
+  if (in) {
+    a_spans.addClipped(start, Math::Limits<T>::infinity(), a_tMin, a_tMax);
+  }
+}
+
 } // namespace EBGeometry
 
 #endif
