@@ -1346,9 +1346,11 @@ public:
    * one surface can face different regions in different places. For the background, the whole object's surface.
    * Where a later region reaches into the region, the surface is the later one's face. In a tape that welds
    * (TapeFeature::Weld), so is it where the two are flush or come within the interface tolerance, seen from either
-   * side; the region across is then the last other one whose solid holds the point, or, if none does, the last one
-   * whose solid reaches the surface's nearest point within the tolerance (a region flush with it or welded to it, from
-   * any depth). Callable on a device.
+   * side. Across the region's own surface, the region across is the last other one whose solid holds the surface's
+   * nearest point stepped just out of the region (within the tolerance, in a tape that welds: a region flush with it
+   * or welded to it, from any depth), or the background if none does; a region whose face lies flush with the
+   * surface on the region's own side (a region laid over another, its face in the plane of the other's) is not across
+   * it. Callable on a device.
    * @param[in] a_point  Point, on or near the region's surface.
    * @param[in] a_region Region (below getNumRegions()).
    * @return The surface.
@@ -2256,10 +2258,20 @@ private:
   weldedSolid(uint32_t a_region, T a_own, T a_later, uint32_t a_laterRegion, const Vec3T<T>& a_point) const noexcept;
 
   /**
-   * @brief The region across a region's own surface found from the surface's nearest point (closestSurface(), when
-   * no other region holds the point): the last other region whose solid reaches that point within the tolerance, not
-   * cut by the mask that cuts the region there, or the background. Out of line, since it is reached only near another
-   * region.
+   * @brief The region across a region's own surface (closestSurface()): the last other region, not cut by the mask
+   * that cuts the region there, that holds the point just out of the region across the surface, or, in a tape that
+   * welds, reaches the surface within the interface tolerance on that side; the background if none does. Out of line,
+   * since closestSurface() is called from many places.
+   * @details The surface's nearest point is the point moved along the solid's normal (by central differences) by its
+   * value, and the point just across is a small step further out. A region is across when its solid holds the point
+   * just across (a region flush with the surface across it, or overlapping it), or is within the tolerance at the
+   * nearest point and smaller at the point just across (a region welded to it across a gap, which lies ahead). A
+   * region whose face lies flush with the surface on the region's own side, under it (a region laid over another, its
+   * face in the plane of the other's), is zero at the nearest point too, but grows out of the region, so it is not
+   * across; testing at the point asked about, or on the surface alone, cannot tell the two apart. A solid that holds
+   * the point by more than the distance to the point just across, or misses it by more than that and the tolerance,
+   * decides without them (the solids are 1-Lipschitz), so the normal is computed only for a solid whose surface
+   * passes near.
    * @param[in] a_region The region asked about.
    * @param[in] a_own    The region's solid at the point.
    * @param[in] a_cutBy  The mask that cuts the region there, or Subdomains::None.

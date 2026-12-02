@@ -2416,6 +2416,30 @@ TEMPLATE_TEST_CASE("Tape: faces side by side in one plane are not welded, and fu
   CHECK(entry.m_surface.m_ownerRegion == 0U);
   CHECK(entry.m_surface.m_neighborRegion == 2U);
 
+  // The channel's caps, from the channel, at this tolerance and at the default, 0: the background is across them, not
+  // the block, whose end face lies flush beneath them on the channel's side. On the cap, and just inside it.
+  for (const T tolerance : {T(1e-3), T(0)}) {
+    TapeOptions capOptions;
+
+    capOptions.m_interfaceTolerance = tolerance;
+
+    const Tape capTape(pool, Overlay(block, channel), capOptions);
+
+    for (const Vec3& p : {Vec3(T(0), T(0.5), T(1)),
+                          Vec3(T(0), T(0.6), T(1.1)),
+                          Vec3(T(1e-6), T(0.4), T(0.95)),
+                          Vec3(T(4), T(0.55), T(0.9)),
+                          Vec3(T(4) - T(1e-6), T(0.5), T(1))}) {
+      INFO("tolerance " << tolerance << ", point " << p);
+
+      const SurfaceRef<T> cap = capTape.closestSurface(p, 2U);
+
+      CHECK(cap.m_leaf == 1U);
+      CHECK(cap.m_ownerRegion == 2U);
+      CHECK(cap.m_neighborRegion == 0U);
+    }
+  }
+
   // Away from the band within the tolerance of both solids, each region's function is the plain one, exactly.
   for (const Vec3& p : {Vec3(T(1), T(0.1), T(0.3)),
                         Vec3(T(2), T(0.5), T(1)),
