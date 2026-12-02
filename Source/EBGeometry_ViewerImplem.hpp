@@ -2675,17 +2675,38 @@ run(const S&                           a_shape,
   Vec3T<T> planePoint  = Vec3T<T>::zeros();
   Vec3T<T> planeNormal = Vec3T<T>(T(0), T(0), T(1));
 
+  // The section plane's normal as the settings, the cut's axis and N's flip set it now (pointing into the removed
+  // side), and the point its offset is measured from.
+  const auto sectionPlane = [&](Vec3T<T>& a_normal, Vec3T<T>& a_point) {
+    a_normal = RenderDetail::unit(a_settings.m_sectionNormal);
+    a_point  = a_settings.m_sectionPoint;
+
+    if (sectionMode >= 2) {
+      a_normal                  = Vec3T<T>::zeros();
+      a_normal[sectionMode - 2] = T(1);
+      a_point                   = center;
+    }
+
+    if (sectionFlip) {
+      a_normal = -a_normal;
+    }
+  };
+
   // How the section plane's offset grows to move it away from the eye: 1 or -1, by which way its normal faces the
   // camera, so that the wheel rolled up, Up and Page Up push the plane into the scene as the wheel zooms in, whichever
-  // side the plane keeps. A plane seen edge-on moves along its normal.
+  // side the plane keeps. A plane seen edge-on moves along its normal. The normal is taken as it is now, not as the
+  // last frame drew it, so that the first step after a cut is made or turned goes the right way.
   const auto awayFromEye = [&]() {
     Vec3T<T> forward;
     Vec3T<T> right;
     Vec3T<T> up;
+    Vec3T<T> normal;
+    Vec3T<T> point;
 
     camera.frame(forward, right, up);
+    sectionPlane(normal, point);
 
-    return (dot(forward, planeNormal) < T(0)) ? T(-1) : T(1);
+    return (dot(forward, normal) < T(0)) ? T(-1) : T(1);
   };
 
   // The spacing of the lines now. Following the view, zooming in or narrowing the field of view draws them closer, so
@@ -3139,18 +3160,10 @@ run(const S&                           a_shape,
 
     Settings<T> frame = settings;
 
-    Vec3T<T> normal = RenderDetail::unit(a_settings.m_sectionNormal);
-    Vec3T<T> point  = a_settings.m_sectionPoint;
+    Vec3T<T> normal;
+    Vec3T<T> point;
 
-    if (sectionMode >= 2) {
-      normal                  = Vec3T<T>::zeros();
-      normal[sectionMode - 2] = T(1);
-      point                   = center;
-    }
-
-    if (sectionFlip) {
-      normal = -normal;
-    }
+    sectionPlane(normal, point);
 
     frame.m_section       = sectionMode != 0;
     frame.m_ghostOpacity  = sectionGhost ? ((sectionSolid != sectionSwap) ? T(1) : T(0.3)) : T(0);

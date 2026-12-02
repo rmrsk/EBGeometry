@@ -45,8 +45,8 @@ To look inside:
 
 * **See through.** T makes the picked surface see-through, so that what is behind or inside it can be picked;
   Shift + T makes every surface opaque again. Shift and the wheel step through the surfaces under the cursor,
-  deeper when rolled up and back when rolled down, seeing through those in front of the one stepped to. Y peels the whole frame a layer at a time: every
-  ray shows its next surface, and Shift + Y goes back.
+  deeper when rolled up and back when rolled down, seeing through those in front of the one stepped to. Y peels the
+  whole frame a layer at a time: every ray shows its next surface, and Shift + Y goes back.
 * **Near clip.** Home pushes the camera's near clip away from the eye, so that whatever is nearer than it is not seen
   (nor picked), End brings it back, and Ctrl + Home takes it away; the camera and what it looks at stay put, so the
   camera orbits around the same point as before. Each step is a twentieth of the camera's distance to its target (with
@@ -54,10 +54,10 @@ To look inside:
   see-through surfaces and the exploded view; the slice view shows the plane without it, and gives it back on leaving.
 * **Section plane.** X cuts the shape with a plane across x, then y, then z; Ctrl + X removes the cut, N
   keeps the other side, ghosts each side and shows both sides solid in turn, Shift + X sees through the cut
-  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it: Page Up and the wheel rolled up away from
-  the eye, into the scene, whichever side is kept. I draws lines
-  of equal distance on the plane, spaced to the view. Ctrl + N shows a clean cutaway: only the opaque cut face,
-  filled by what it cuts.
+  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it: Page Up and
+  the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
+  its normal). I draws lines of equal distance on the plane, spaced to the view. Ctrl + N shows a clean cutaway:
+  only the opaque cut face, filled by what it cuts.
 * **Slice view.** Z shows only the section plane, flat on screen and seen square from the removed side, like a CT
   scan: opaque everywhere in the shape's box, a view of regions filled by material, with the contours, so that nothing
   behind it shows. The wheel or Up and Down move the plane through the object (Shift + Up, Down in fine steps), and a
