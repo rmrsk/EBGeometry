@@ -2438,7 +2438,7 @@ TEMPLATE_TEST_CASE("Tape: faces side by side in one plane are not welded, and fu
 
   // The channel's caps, from the channel, at this tolerance and at the default, 0: the background is across them, not
   // the block, whose end face lies flush beneath them on the channel's side. On the cap, and just inside it.
-  for (const T tolerance : {T(1e-3), T(0)}) {
+  for (const double tolerance : {1e-3, 0.0}) {
     TapeOptions capOptions;
 
     capOptions.m_interfaceTolerance = tolerance;
