@@ -2103,7 +2103,14 @@ Tape<T, UserPrimitives...>::dispatchVisit(const LeafRef<T>& a_ref, F&& a_f) cons
     if (a_ref.m_type == I) {
       using P = typename TapeDetail::TypeAt<I, Primitives>::type;
 
-      CallableDetail::call(a_f, this->template primitive<P>(a_ref));
+      // A pool-resident primitive is rebuilt from its layout (primitive()); any other is visited where it is stored,
+      // never copied: a copy of the largest built-in shape on every visit is kilobytes of a device kernel's stack.
+      if constexpr (isPoolHandle<P>) {
+        CallableDetail::call(a_f, this->template primitive<P>(a_ref));
+      }
+      else {
+        CallableDetail::call(a_f, TapeDetail::storeAt<I>(m_layout.m_primitives).at(this->base(), a_ref.m_index));
+      }
 
       return;
     }
