@@ -686,7 +686,7 @@ storeAt(PrimitiveStore<P, Ps...>& a_store) noexcept
 /**
  * @brief The tape's primitive types: twelve analytic shapes (PlaneSDF to PerlinSDF), the three mesh SDFs with the
  * default branching factor and SIMD width, the user's types (its template arguments that are not features), then
- * seventeen more analytic shapes (EllipsoidSDF to LatticeSDF).
+ * eighteen more analytic shapes (EllipsoidSDF to ProfileSDF).
  * @details Internal helper; not part of the public API. The evaluator finds a primitive's type by testing the
  * types in this order, so a type further down costs a test more; on the host, every type from Tape::DispatchSplit
  * on is dispatched out of line. The user's types come before the last shapes, so that a tape of user types
@@ -728,7 +728,8 @@ using Primitives =
                            SolidAngleSDF<T>,
                            VesicaSDF<T>,
                            HelixSDF<T>,
-                           LatticeSDF<T>>>::type;
+                           LatticeSDF<T>,
+                           ProfileSDF<T>>>::type;
 
 /**
  * @brief Whether a tape's user primitive types are shapes of its precision.
