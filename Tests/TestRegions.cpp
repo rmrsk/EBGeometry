@@ -2139,6 +2139,26 @@ TEMPLATE_TEST_CASE("findNearGaps: regions a thin layer of the background separat
   // A wider width finds the second gap too; none is found in an object of one region.
   CHECK(findNearGaps(tape, 0.05).size() == 2U);
   CHECK(findNearGaps(Tape(pool, BoxSDF<T>(Vec3::zeros(), Vec3::ones()))).empty());
+
+  // A ray that grazes a bore crosses a short stretch of the background between two stretches of one region, but no
+  // gap: the stretch is far longer than the background is deep there. A cube from -1 to 1, bored along z, its bore's
+  // radius a hundred-thousandth more than the height of a row of the rays along x (the 41st of the 64 the default
+  // resolution runs over the cube, at the jitter findNearGaps() places them with), so that row's rays cross the bore
+  // over a chord of about 5e-3, within twice the width, 1e-3 of the diagonal, and 1e-5 deep. A small sphere in a
+  // corner is the second region.
+  const T row40 = T(-1) + (T(40) + T(0.4142135623730950488)) * T(2) / T(64);
+
+  const Expr<T> bored =
+    Overlay(Difference(BoxSDF<T>(-Vec3::ones(), Vec3::ones()),
+                       CylinderSDF<T>(Vec3(T(0), T(0), T(-2)), Vec3(T(0), T(0), T(2)), std::abs(row40) + T(1e-5))),
+            SphereSDF<T>(Vec3(T(0.7), T(0.7), T(0.7)), T(0.2)));
+
+  const Tape boredTape(pool, bored);
+
+  REQUIRE(boredTape.region(Vec3(T(0), row40, T(0.3))) == 0U);
+  REQUIRE(boredTape.region(Vec3(T(-0.01), row40, T(0.3))) == 1U);
+
+  CHECK(findNearGaps(boredTape).empty());
 }
 
 namespace {

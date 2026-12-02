@@ -222,7 +222,9 @@ struct NearGap
  * a_resolution of each) are followed through every change of region (Tape::firstRegionChange()). A stretch of the
  * background (region 0) between two regions, no longer than twice the width along the ray (one of the three axes meets
  * a gap within about 55 degrees of its normal), is measured at its middle as the sum of the two regions' functions
- * there: the gap's width across, for regions whose functions are distances. A gap no ray crosses (smaller than a cell
+ * there: the gap's width across, for regions whose functions are distances. A stretch more than twice as long as that
+ * width is not a gap but a ray grazing a curved wall (crossing a bore's edge over a chord far longer than it is deep),
+ * and is not reported. A gap no ray crosses (smaller than a cell
  * of the grid) is missed. The cost is 3 a_resolution^2 rays.
  * @tparam TapeType A Tape.
  * @param[in] a_tape       The tape.
@@ -294,7 +296,9 @@ findNearGaps(const TapeType& a_tape, const double a_width = 1e-3, const uint32_t
             const Vec3T<T> middle = ray.m_origin + (T(0.5) * (leftT + change.m_hit.m_t)) * ray.m_direction;
             const T gap = Math::max(T(0), a_tape.signedDistance(middle, left) + a_tape.signedDistance(middle, to));
 
-            if (gap <= width) {
+            // A gap crossed within about 55 degrees of its normal is at most twice as long along the ray as across;
+            // a stretch much longer than the background is deep is a ray grazing a curved wall, not a gap.
+            if (gap <= width && change.m_hit.m_t - leftT <= T(2) * gap) {
               const uint32_t a = Math::min(left, to);
               const uint32_t b = Math::max(left, to);
 
