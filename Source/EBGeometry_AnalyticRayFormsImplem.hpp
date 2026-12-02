@@ -2256,9 +2256,49 @@ profileConic(const ProfileEdgeIn<R>& a_edge) noexcept
 }
 
 /**
+ * @brief Where a point on a quadratic Bezier curve's parabola lies along it: its parameter u, with B(u) = a + 2 u g +
+ * u^2 k, g = c - a and k = a - 2 c + b. On the parabola, cross(k, p - a) = 2 u cross(k, g), which gives u; a nearly
+ * straight curve, where both sides vanish, is placed by Newton steps from its projection onto the chord.
+ * @tparam R Working precision.
+ * @param[in] a_a     The curve's start.
+ * @param[in] a_c     Its control point.
+ * @param[in] a_b     Its end.
+ * @param[in] a_point The point, in the profile's plane.
+ * @return The parameter (outside [0, 1] for a point of the parabola beyond the curve).
+ */
+template <class R>
+EBGEOMETRY_HOST_DEVICE
+inline R
+quadParameter(const Vec2T<R>& a_a, const Vec2T<R>& a_c, const Vec2T<R>& a_b, const Vec2T<R>& a_point) noexcept
+{
+  const Vec2T<R> ab   = a_b - a_a;
+  const Vec2T<R> g    = a_c - a_a;
+  const Vec2T<R> k    = a_a - R(2) * a_c + a_b;
+  const R        bend = ProfileDetail::cross(k, g);
+
+  if (std::abs(bend) > R(1E-3) * k.length() * g.length()) {
+    return ProfileDetail::cross(k, a_point - a_a) / (R(2) * bend);
+  }
+
+  R u = dot(a_point - a_a, ab) / dot(ab, ab);
+
+  for (int i = 0; i < 4; i++) {
+    const Vec2T<R> r  = a_a + (R(2) * g + k * u) * u - a_point;
+    const Vec2T<R> dr = R(2) * (g + k * u);
+    const R        f  = dot(r, dr);
+    const R        df = dot(dr, dr) + R(2) * dot(r, k);
+
+    if (df != R(0)) {
+      u -= f / df;
+    }
+  }
+
+  return u;
+}
+
+/**
  * @brief Whether a point of an edge's conic lies on the edge, within a slack that keeps a ray through a corner from
- * slipping between the two edges there. A Bezier curve's point is placed by its parameter, found by Newton steps from
- * its projection onto the chord.
+ * slipping between the two edges there. A Bezier curve's point is placed by its parameter (quadParameter()).
  * @tparam R Working precision.
  * @param[in] a_edge  The edge.
  * @param[in] a_point The point, in the profile's plane.
@@ -2282,33 +2322,7 @@ onProfileEdge(const ProfileEdgeIn<R>& a_edge, const Vec2T<R>& a_point) noexcept
   }
 
   if (a_edge.m_kind == ProfileEdge::Quad) {
-    // B(u) = a + 2 u g + u^2 k, with g = c - a and k = a - 2 c + b. On the parabola, cross(k, p - a) = 2 u cross(k,
-    // g), which gives u; a nearly straight curve, where both sides vanish, is placed by Newton steps from its
-    // projection onto the chord.
-    const Vec2T<R> ab   = b - a;
-    const Vec2T<R> g    = c - a;
-    const Vec2T<R> k    = a - R(2) * c + b;
-    const R        bend = ProfileDetail::cross(k, g);
-
-    R u;
-
-    if (std::abs(bend) > R(1E-3) * k.length() * g.length()) {
-      u = ProfileDetail::cross(k, a_point - a) / (R(2) * bend);
-    }
-    else {
-      u = dot(a_point - a, ab) / dot(ab, ab);
-
-      for (int i = 0; i < 4; i++) {
-        const Vec2T<R> r  = a + (R(2) * g + k * u) * u - a_point;
-        const Vec2T<R> dr = R(2) * (g + k * u);
-        const R        f  = dot(r, dr);
-        const R        df = dot(dr, dr) + R(2) * dot(r, k);
-
-        if (df != R(0)) {
-          u -= f / df;
-        }
-      }
-    }
+    const R u = quadParameter(a, c, b, a_point);
 
     return u >= -slack && u <= R(1) + slack;
   }
@@ -2438,16 +2452,6 @@ turnedEdgeCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y, 
 template <class T>
 EBGEOMETRY_HOST_DEVICE
 EBGEOMETRY_DEVICE_NOINLINE
-T
-profileNextCrossing(const ProfileSDF<T>& a_shape,
-                    const RayT<T>&       a_ray,
-                    const T              a_t0,
-                    const T              a_t1,
-                    const bool           a_inclusive,
-                    uint32_t&            a_edge) noexcept;
-
-template <class T>
-EBGEOMETRY_HOST_DEVICE
 inline T
 profileNextCrossing(const ProfileSDF<T>& a_shape,
                     const RayT<T>&       a_ray,
@@ -2541,8 +2545,13 @@ profileNextCrossing(const ProfileSDF<T>& a_shape,
   }
   else {
     // The extrusion: in the plane the ray is (u, v) = (o.x + d.x t, o.z + d.z t), and F of it is a quadratic.
+    // The slacks: along y, of the height; in the plane, where an end's point is tested against the outline, of the
+    // outline's size.
     const T height = a_shape.getHeight();
     const T slack  = T(256) * Math::Limits<T>::epsilon() * height;
+    const T across =
+      T(256) * Math::Limits<T>::epsilon() *
+      Vec2T<T>(box.getHighCorner()[0] - box.getLowCorner()[0], box.getHighCorner()[2] - box.getLowCorner()[2]).length();
 
     for (uint32_t e = 0; e < a_shape.getNumEdges(); e++) {
       const bool quad = a_shape.getEdgeKind(e) == ProfileEdge::Quad;
@@ -2591,7 +2600,7 @@ profileNextCrossing(const ProfileSDF<T>& a_shape,
       for (uint32_t end = 0; end < 2U; end++) {
         const T t = (((end == 0U) ? T(0) : height) - o[1]) / d[1];
 
-        if (t >= T(0) && t <= span && a_shape.profileDistance(Vec2T<T>(o[0] + d[0] * t, o[2] + d[2] * t)) <= slack) {
+        if (t >= T(0) && t <= span && a_shape.profileDistance(Vec2T<T>(o[0] + d[0] * t, o[2] + d[2] * t)) <= across) {
           consider(t, ProfileSDF<T>::MaxEdges + end);
         }
       }
@@ -2618,23 +2627,40 @@ profileNormal(const ProfileSDF<T>& a_shape, const uint32_t a_edge, const Vec3T<T
     return Vec3T<T>(T(0), (a_edge == ProfileSDF<T>::MaxEdges) ? T(-1) : T(1), T(0));
   }
 
-  // The conic's gradient, turned outward: the outline's inside is where the distance is negative.
-  const Vec2T<T>        p     = a_shape.inPlane(a_point);
-  const ProfileConic<T> conic = profileConic(profileEdgeIn<T>(a_shape, a_edge));
-  const T*              k     = conic.m_c;
+  // The edge's tangent at the point, turned to the outside: to its right for an outline drawn counterclockwise, to its
+  // left otherwise. A line's tangent is its direction, an arc's is across its radius, and a Bezier curve's is its
+  // derivative at the point's parameter, found in double as its crossings are.
+  const Vec2T<T>    p    = a_shape.inPlane(a_point);
+  const Vec2T<T>&   a    = a_shape.getEdgeStart(a_edge);
+  const Vec2T<T>&   b    = a_shape.getEdgeEnd(a_edge);
+  const Vec2T<T>&   c    = a_shape.getEdgeControl(a_edge);
+  const ProfileEdge kind = a_shape.getEdgeKind(a_edge);
 
-  Vec2T<T> n(T(2) * k[0] * p[0] + k[1] * p[1] + k[3], k[1] * p[0] + T(2) * k[2] * p[1] + k[4]);
+  Vec2T<T> tangent = b - a;
+
+  if (kind == ProfileEdge::ArcLeft) {
+    tangent = Vec2T<T>(c[1] - p[1], p[0] - c[0]);
+  }
+  else if (kind == ProfileEdge::ArcRight) {
+    tangent = Vec2T<T>(p[1] - c[1], c[0] - p[0]);
+  }
+  else if (kind == ProfileEdge::Quad) {
+    const Vec2T<double> ad(static_cast<double>(a[0]), static_cast<double>(a[1]));
+    const Vec2T<double> cd(static_cast<double>(c[0]), static_cast<double>(c[1]));
+    const Vec2T<double> bd(static_cast<double>(b[0]), static_cast<double>(b[1]));
+    const Vec2T<double> pd(static_cast<double>(p[0]), static_cast<double>(p[1]));
+
+    const double        u          = Math::clamp(quadParameter(ad, cd, bd, pd), 0.0, 1.0);
+    const Vec2T<double> derivative = 2.0 * ((cd - ad) + (ad - 2.0 * cd + bd) * u);
+
+    tangent = Vec2T<T>(T(derivative[0]), T(derivative[1]));
+  }
+
+  Vec2T<T> n = a_shape.isCounterclockwise() ? Vec2T<T>(tangent[1], -tangent[0]) : Vec2T<T>(-tangent[1], tangent[0]);
 
   const T length = n.length();
 
   n = (length > T(0)) ? n / length : Vec2T<T>(T(1), T(0));
-
-  const BoundingVolumes::AABBT<T> box = a_shape.computeBoundingVolume();
-  const T step = T(1E-3) * Math::max((box.getHighCorner() - box.getLowCorner()).length(), T(1E-30));
-
-  if (a_shape.profileDistance(p + step * n) < a_shape.profileDistance(p - step * n)) {
-    n = -n;
-  }
 
   if (!a_shape.isRevolved()) {
     return Vec3T<T>(n[0], T(0), n[1]);

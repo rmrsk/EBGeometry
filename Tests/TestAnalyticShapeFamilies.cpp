@@ -1288,13 +1288,94 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays cross where the distance changes sign, and 
       REQUIRE(hit.hit() == (reference >= 0.0));
 
       if (hit.hit()) {
-        REQUIRE_THAT(hit.m_t, withinAbsT<T>(T(reference), T(std::is_same_v<T, float> ? 1E-4 : 1E-8)));
+        REQUIRE_THAT(hit.m_t, withinAbsT<T>(T(reference), std::is_same_v<T, float> ? 1E-4 : 1E-8));
         REQUIRE(hit.m_entering == (solid.signedDistance(ray.at(hit.m_t - T(1E-3))) > T(0)));
       }
     }
 
     requireSpansMatchValues<T>(solid, T(2));
   }
+}
+
+TEMPLATE_TEST_CASE(
+  "ProfileSDF: normals point outward on thin walls and on a cubic's pieces, and a tall extrusion's ends "
+  "are tested at the outline's scale",
+  "[ProfileSDF][Ray]",
+  EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using V2   = Vec2T<T>;
+
+  // A tube turned from a thin rectangle, its wall a ten-thousandth of its box's diagonal: radially inward from outside,
+  // a ray meets the outer wall, whose normal points away from the axis; outward from the axis, it meets the inner wall,
+  // whose normal points towards it. Both drawn either way round.
+  const T wall = T(1E-3);
+
+  const Profile<T> counterclockwise =
+    Profile<T>(V2(T(1), T(0))).lineTo(V2(T(1) + wall, T(0))).lineTo(V2(T(1) + wall, T(10))).lineTo(V2(T(1), T(10)));
+  const Profile<T> clockwise =
+    Profile<T>(V2(T(1), T(0))).lineTo(V2(T(1), T(10))).lineTo(V2(T(1) + wall, T(10))).lineTo(V2(T(1) + wall, T(0)));
+
+  for (const Profile<T>* profile : {&counterclockwise, &clockwise}) {
+    const ProfileSDF<T> tube = ProfileSDF<T>::revolve(*profile);
+
+    for (int k = 0; k < 8; k++) {
+      const T    angle = T(0.785398163) * T(k);
+      const Vec3 radial(std::cos(angle), T(0), std::sin(angle));
+
+      INFO("angle " << static_cast<double>(angle));
+
+      const HitT<T> outer = firstHit(tube, RayT<T>{T(3) * radial + Vec3(T(0), T(5), T(0)), -radial}, T(0), T(8));
+      const HitT<T> inner = firstHit(tube, RayT<T>{Vec3(T(0), T(5), T(0)), radial}, T(0), T(8));
+
+      REQUIRE(outer.hit());
+      REQUIRE(inner.hit());
+      CHECK(outer.m_entering);
+      CHECK(inner.m_entering);
+      CHECK(outer.m_normal.dot(radial) > T(0.999));
+      CHECK(inner.m_normal.dot(radial) < -T(0.999));
+    }
+  }
+
+  // A turned outline whose side is a cubic curve, drawn as quadratic pieces: at each crossing, the normal agrees with
+  // the distance's gradient, by central differences.
+  const ProfileSDF<T> vase =
+    ProfileSDF<T>::revolve(Profile<T>(V2(T(0), T(0)))
+                             .lineTo(V2(T(0.6), T(0)))
+                             .cubicTo(V2(T(1.2), T(0.6)), V2(T(0.2), T(1.2)), V2(T(0.5), T(2)), T(1E-4))
+                             .lineTo(V2(T(0), T(2))));
+
+  for (int k = 0; k < 40; k++) {
+    const T    height = T(0.1) + T(1.8) * T(k) / T(40);
+    const T    angle  = T(0.37) * T(k);
+    const Vec3 radial(std::cos(angle), T(0), std::sin(angle));
+
+    const HitT<T> hit = firstHit(vase, RayT<T>{T(3) * radial + Vec3(T(0), height, T(0)), -radial}, T(0), T(8));
+
+    REQUIRE(hit.hit());
+
+    const T h = std::is_same_v<T, float> ? T(1E-3) : T(1E-6);
+
+    Vec3 gradient;
+
+    for (size_t axis = 0; axis < 3; axis++) {
+      gradient[axis] = vase.signedDistance(hit.m_point + h * Vec3::unit(axis)) -
+                       vase.signedDistance(hit.m_point - h * Vec3::unit(axis));
+    }
+
+    INFO("height " << static_cast<double>(height));
+    CHECK(hit.m_normal.dot(gradient / gradient.length()) > T(0.999));
+  }
+
+  // A square extruded ten thousand times its width: a ray along y just beside it, a fifth of the width outside, misses
+  // both ends (a tolerance taken from the height would have found the ends there in single precision).
+  const ProfileSDF<T> column = ProfileSDF<T>::extrude(
+    Profile<T>(V2(T(0), T(0))).lineTo(V2(T(1), T(0))).lineTo(V2(T(1), T(1))).lineTo(V2(T(0), T(1))), T(1E4));
+
+  CHECK(!firstHit(column, RayT<T>{Vec3(T(1.2), T(-1), T(0.5)), Vec3(T(0), T(1), T(0))}, T(0), T(2E4)).hit());
+  CHECK(!firstHit(column, RayT<T>{Vec3(T(1.2), T(1E4) + T(1), T(0.5)), Vec3(T(0), -T(1), T(0))}, T(0), T(2E4)).hit());
+  CHECK(firstHit(column, RayT<T>{Vec3(T(0.8), T(-1), T(0.5)), Vec3(T(0), T(1), T(0))}, T(0), T(2E4)).hit());
 }
 
 TEST_CASE("Shape families: invalid constructor arguments abort with a message", "[AnalyticSDF][death]")

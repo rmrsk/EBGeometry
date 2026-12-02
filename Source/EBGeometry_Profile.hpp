@@ -391,6 +391,18 @@ public:
   }
 
   /**
+   * @brief Whether the outline runs counterclockwise in its plane (its inside on the left of each edge, the r axis
+   * first and h second for a turned profile, u first and v second for an extruded one), as it was drawn.
+   * @return Whether it does.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  bool
+  isCounterclockwise() const noexcept
+  {
+    return m_counterclockwise != 0U;
+  }
+
+  /**
    * @brief The signed distance from a point to the outline, in its plane; negative inside.
    * @details Out of line on a device (its loop over the edges is the whole distance): inlined, it would be copied into
    * every level of every tape kernel, whatever shapes the tape holds, which makes the device compile of every tape
@@ -482,6 +494,16 @@ protected:
   nearestEdge(const Vec2T<T>& a_point, T& a_squared) const noexcept;
 
   /**
+   * @brief Whether a point in the plane is inside the outline: the ray from it towards +u crosses the outline an odd
+   * number of times (arcs and curves split where they turn back in v).
+   * @param[in] a_point The point in the plane.
+   * @return Whether it is inside.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  bool
+  insideOutline(const Vec2T<T>& a_point) const noexcept;
+
+  /**
    * @brief The bit of m_kinds that marks a straight edge on the axis of a turned profile, which is no surface.
    */
   static constexpr uint8_t OnAxis = 0x80U;
@@ -500,6 +522,11 @@ protected:
    * @brief 1 if turned, 0 if extruded.
    */
   uint32_t m_revolved = 1U;
+
+  /**
+   * @brief 1 if the outline runs counterclockwise in its plane, 0 if clockwise: which side of each edge is outside.
+   */
+  uint32_t m_counterclockwise = 1U;
 
   /**
    * @brief An extrusion's height.

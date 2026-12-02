@@ -722,6 +722,16 @@ ProfileSDF<T>::build(const Profile<T>& a_profile, const bool a_revolved, const T
                      a_who,
                      std::abs(area));
 
+  m_counterclockwise = (area > 0.0) ? 1U : 0U;
+
+  // The unused tails zeroed, so that two shapes built alike are alike byte for byte.
+  for (uint32_t e = m_numEdges; e < MaxEdges; e++) {
+    m_points[e]   = Vec2T<T>::zeros();
+    m_controls[e] = Vec2T<T>::zeros();
+    m_kinds[e]    = 0U;
+    m_parts[e]    = 0U;
+  }
+
   if (a_revolved) {
     const T slack = T(64) * Math::Limits<T>::epsilon() * Math::max(std::abs(m_lo[0]), std::abs(m_hi[0]));
 
@@ -789,6 +799,16 @@ ProfileSDF<T>::profileDistance(const Vec2T<T>& a_point) const noexcept
 
   (void)this->nearestEdge(a_point, squared);
 
+  const T distance = std::sqrt(squared);
+
+  return this->insideOutline(a_point) ? -distance : distance;
+}
+
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline bool
+ProfileSDF<T>::insideOutline(const Vec2T<T>& a_point) const noexcept
+{
   // Inside where the ray towards +u crosses the outline an odd number of times.
   uint32_t crossings = 0U;
 
@@ -817,9 +837,7 @@ ProfileSDF<T>::profileDistance(const Vec2T<T>& a_point) const noexcept
     }
   }
 
-  const T distance = std::sqrt(squared);
-
-  return ((crossings & 1U) != 0U) ? -distance : distance;
+  return (crossings & 1U) != 0U;
 }
 
 template <class T>
@@ -853,12 +871,13 @@ ProfileSDF<T>::closestPart(const Vec3T<T>& a_point) const noexcept
 {
   T squared;
 
-  const uint32_t edge = this->nearestEdge(this->inPlane(a_point), squared);
+  const Vec2T<T> p    = this->inPlane(a_point);
+  const uint32_t edge = this->nearestEdge(p, squared);
 
   if (m_revolved == 0U) {
     // The ends decide where the slab is farther than the outline: inside, the nearer of the two; outside the slab
     // and within the outline, the end above or below.
-    const T d = this->profileDistance(this->inPlane(a_point));
+    const T d = this->insideOutline(p) ? -std::sqrt(squared) : std::sqrt(squared);
     const T w = std::abs(a_point[1] - T(0.5) * m_height) - T(0.5) * m_height;
 
     if (w > d) {
