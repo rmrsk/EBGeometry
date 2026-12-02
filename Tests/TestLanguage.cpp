@@ -1583,7 +1583,10 @@ TEMPLATE_TEST_CASE("Language: errors are reported at their line and column, all 
      24,
      "no domain 'e'"},
     {"ebg 1\nobject sphere((0, 0, 0), 1)\nmaterial m { a = 1, a = 2 }\n", 3, 21, "'a' is given twice"},
-    {"ebg 1\nobject sphere((0, 0, 0), (1, 2))\n", 2, 26, "a pair (a, b) is a selector's regions only"},
+    {"ebg 1\nobject sphere((0, 0, 0), (1, 2))\n",
+     2,
+     26,
+     "a pair (a, b) is a point of a profile(...), or a selector's regions"},
     {"ebg 1\nobject overlay {\n  region a = sphere((0, 0, 0), 1).label(\"s\")\n}\ndomain d {\n  group g = label(\"s\", "
      "near = (a, outside))\n}\n",
      6,

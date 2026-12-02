@@ -94,6 +94,12 @@ builtinNames()
                                               "vesica",
                                               "helix",
                                               "lattice",
+                                              "profile",
+                                              "arc",
+                                              "quad",
+                                              "cubic",
+                                              "revolve",
+                                              "extrude",
                                               "mesh",
                                               "meshes",
                                               "union",
@@ -381,7 +387,8 @@ struct Value
     String,
     Bool,
     Shape,
-    List
+    List,
+    Profile
   };
 
   /**
@@ -408,6 +415,11 @@ struct Value
    * @brief A shape.
    */
   std::shared_ptr<const Shape<T>> m_shape;
+
+  /**
+   * @brief A profile, from profile(...), for revolve() and extrude().
+   */
+  std::shared_ptr<const Profile<T>> m_profile;
 
   /**
    * @brief A list's elements, each a shape (from meshes(), or an operation applied to each element of one).
@@ -454,6 +466,9 @@ valueTypeName(const typename Value<T>::Type a_type) noexcept
   }
   case Value<T>::Type::List: {
     return "a list of shapes";
+  }
+  case Value<T>::Type::Profile: {
+    return "a profile";
   }
   default: {
     return "invalid";
@@ -584,6 +599,7 @@ enum class Kind : uint8_t
   Axis,         ///< "x", "y" or "z".
   AxisOrVector, ///< An axis or a vector.
   Count,        ///< A whole number, 0 or more.
+  Profile,      ///< A profile, from profile(...).
   Shapes        ///< The remaining positional arguments, each a shape.
 };
 
@@ -1127,6 +1143,20 @@ partNames(std::string_view a_shape, const uint32_t a_sides)
   }
   if (a_shape == "solid_angle") {
     return {"cap", "side"};
+  }
+  if (a_shape == "revolve" || a_shape == "extrude") {
+    std::vector<std::string> names;
+
+    for (uint32_t k = 0; k < a_sides; k++) {
+      names.push_back("edge" + std::to_string(k));
+    }
+
+    if (a_shape == "extrude") {
+      names.emplace_back("cap1");
+      names.emplace_back("cap2");
+    }
+
+    return names;
   }
 
   return {};
@@ -2086,7 +2116,9 @@ private:
       return value;
     }
     case NK::Pair: {
-      throw Error(a_node.m_span, "a pair (a, b) is a selector's regions only: label(\"x\", between = (a, b))");
+      throw Error(
+        a_node.m_span,
+        "a pair (a, b) is a point of a profile(...), or a selector's regions: label(\"x\", between = (a, b))");
     }
     case NK::Negate: {
       value = this->eval(a_node.m_children[0]);
@@ -2115,6 +2147,11 @@ private:
     }
     case NK::Call:
     case NK::Method: {
+      // A profile's points are pairs and its curves calls of their own, read where it is written.
+      if (a_node.m_kind == NK::Call && a_node.m_text == "profile") {
+        return this->profile(a_node);
+      }
+
       std::vector<Arg> args;
 
       for (size_t i = 0; i < a_node.m_children.size(); i++) {
@@ -2469,6 +2506,13 @@ private:
       }
       else {
         this->check(a_value, Kind::Vector, a_name, a_what);
+      }
+
+      break;
+    }
+    case Kind::Profile: {
+      if (a_value.m_type != VT::Profile) {
+        refuse("a profile, profile((r, y), ...)");
       }
 
       break;
@@ -2937,6 +2981,114 @@ private:
   }
 
   /**
+   * @brief Evaluate profile(start, edge, ...): a start point (r, y), then each edge as the point it goes to straight,
+   * arc(point, radius), quad(control, point) or cubic(control1, control2, point, tolerance?); a cubic's tolerance is
+   * a ten-thousandth of its control polygon's length unless given.
+   * @param[in] a_call The call.
+   * @return The profile.
+   */
+  V
+  profile(const Node& a_call)
+  {
+    // A pair's two numbers, as a point of the profile.
+    const auto point = [&](const Node& a_node, const char* a_what) {
+      if (a_node.m_kind != NK::Pair) {
+        throw Error(a_node.m_span, std::string("profile: ") + a_what + " is a point (r, y)");
+      }
+
+      double xy[2];
+
+      for (int k = 0; k < 2; k++) {
+        const V component = this->eval(a_node.m_children[k]);
+
+        this->check(component, Kind::Number, "profile", "a point's coordinate");
+
+        xy[k] = component.m_number;
+      }
+
+      return Vec2T<T>(T(xy[0]), T(xy[1]));
+    };
+
+    const auto number = [&](const Node& a_node, const char* a_who, const char* a_what) {
+      const V value = this->eval(a_node);
+
+      this->check(value, Kind::Number, a_who, a_what);
+
+      return T(value.m_number);
+    };
+
+    for (const std::string& key : a_call.m_keys) {
+      if (!key.empty()) {
+        throw Error(a_call.m_span, "profile: its points and edges are given in order, without names");
+      }
+    }
+
+    if (a_call.m_children.size() < 2) {
+      throw Error(a_call.m_span, "profile: a start point (r, y) and at least one edge");
+    }
+
+    V value;
+
+    value.m_type = VT::Profile;
+    value.m_span = a_call.m_span;
+
+    try {
+      Profile<T> outline(point(a_call.m_children[0], "the start"));
+
+      for (size_t i = 1; i < a_call.m_children.size(); i++) {
+        const Node& edge = a_call.m_children[i];
+
+        if (edge.m_kind == NK::Pair) {
+          outline.lineTo(point(edge, "a straight edge's end"));
+
+          continue;
+        }
+
+        const bool call = edge.m_kind == NK::Call;
+
+        for (const std::string& key : edge.m_keys) {
+          if (call && !key.empty() && !(edge.m_text == "cubic" && key == "tolerance")) {
+            throw Error(edge.m_span, "profile: " + edge.m_text + "(...) takes no argument '" + key + "'");
+          }
+        }
+
+        if (call && edge.m_text == "arc" && edge.m_children.size() == 2) {
+          const Vec2T<T> to = point(edge.m_children[0], "an arc's end");
+
+          outline.arcTo(to, number(edge.m_children[1], "arc", "the radius"));
+        }
+        else if (call && edge.m_text == "quad" && edge.m_children.size() == 2) {
+          const Vec2T<T> control = point(edge.m_children[0], "a curve's control point");
+
+          outline.quadTo(control, point(edge.m_children[1], "a curve's end"));
+        }
+        else if (call && edge.m_text == "cubic" && (edge.m_children.size() == 3 || edge.m_children.size() == 4)) {
+          const Vec2T<T> from      = outline.getCurrentPoint();
+          const Vec2T<T> c1        = point(edge.m_children[0], "a curve's first control point");
+          const Vec2T<T> c2        = point(edge.m_children[1], "a curve's second control point");
+          const Vec2T<T> to        = point(edge.m_children[2], "a curve's end");
+          const T        tolerance = (edge.m_children.size() == 4)
+                                       ? number(edge.m_children[3], "cubic", "the tolerance")
+                                       : T(1E-4) * ((c1 - from).length() + (c2 - c1).length() + (to - c2).length());
+
+          outline.cubicTo(c1, c2, to, tolerance);
+        }
+        else {
+          throw Error(edge.m_span,
+                      "profile: an edge is a point (r, y), arc(point, radius), quad(control, point) or "
+                      "cubic(control1, control2, point, tolerance?)");
+        }
+      }
+
+      value.m_profile = std::make_shared<const Profile<T>>(outline);
+    } catch (const RequireError& e) {
+      throw Error(a_call.m_span, "profile: " + checkMessage(e));
+    }
+
+    return value;
+  }
+
+  /**
    * @brief Evaluate a call of a built-in shape or operation; the library's checks of its values throw RequireError.
    * @param[in] a_call The call (or method).
    * @param[in] a_args The arguments, the receiver first for a method.
@@ -3190,6 +3342,23 @@ private:
           vector(b.m_values[0]), vector(b.m_values[1]), number(b.m_values[2]), sides, vector(b.m_values[4])),
         partNames(name, sides),
         span);
+    }
+    if (name == "revolve") {
+      const Bound b = this->bind(a_call, name, {{"profile", Kind::Profile}}, a_args);
+
+      const ProfileSDF<T> solid = ProfileSDF<T>::revolve(*b.m_values[0]->m_profile);
+
+      return this->plain(name, solid, partNames(name, solid.getNumParts()), span);
+    }
+    if (name == "extrude") {
+      const Bound b = this->bind(a_call, name, {{"profile", Kind::Profile}, {"height", Kind::Number}}, a_args);
+
+      const ProfileSDF<T> solid = ProfileSDF<T>::extrude(*b.m_values[0]->m_profile, number(b.m_values[1]));
+
+      return this->plain(name, solid, partNames(name, solid.getNumParts() - 2U), span);
+    }
+    if (name == "arc" || name == "quad" || name == "cubic") {
+      throw Error(a_call.m_nameSpan, name + "(...) is an edge of a profile, written inside profile(...)");
     }
     if (name == "convex_polyhedron") {
       const Bound b = this->bind(a_call, name, {{"planes", Kind::Shapes}}, a_args);
