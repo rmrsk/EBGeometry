@@ -45,8 +45,8 @@ To look inside:
 
 * **See through.** T makes the picked surface see-through, so that what is behind or inside it can be picked;
   Shift + T makes every surface opaque again. Shift and the wheel step through the surfaces under the cursor,
-  front to back, seeing through those in front of the one stepped to. Y peels the whole frame a layer at a time: every
-  ray shows its next surface, and Shift + Y goes back.
+  deeper when rolled up and back when rolled down, seeing through those in front of the one stepped to. Y peels the
+  whole frame a layer at a time: every ray shows its next surface, and Shift + Y goes back.
 * **Near clip.** Home pushes the camera's near clip away from the eye, so that whatever is nearer than it is not seen
   (nor picked), End brings it back, and Ctrl + Home takes it away; the camera and what it looks at stay put, so the
   camera orbits around the same point as before. Each step is a twentieth of the camera's distance to its target (with
@@ -54,9 +54,10 @@ To look inside:
   see-through surfaces and the exploded view; the slice view shows the plane without it, and gives it back on leaving.
 * **Section plane.** X cuts the shape with a plane across x, then y, then z; Ctrl + X removes the cut, N
   keeps the other side, ghosts each side and shows both sides solid in turn, Shift + X sees through the cut
-  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it. I draws lines
-  of equal distance on the plane, spaced to the view. Ctrl + N shows a clean cutaway: only the opaque cut face,
-  filled by what it cuts.
+  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it: Page Up and
+  the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
+  its normal). I draws lines of equal distance on the plane, spaced to the view. Ctrl + N shows a clean cutaway:
+  only the opaque cut face, filled by what it cuts.
 * **Slice view.** Z shows only the section plane, flat on screen and seen square from the removed side, like a CT
   scan: opaque everywhere in the shape's box, a view of regions filled by material, with the contours, so that nothing
   behind it shows. The wheel or Up and Down move the plane through the object (Shift + Up, Down in fine steps), and a
@@ -135,14 +136,16 @@ The keys
        of equal distance. Ctrl + N again goes
        back to the settings before it.
    * - Ctrl + wheel; Page Up, Page Down
-     - Move the section plane in fine steps; in coarse ones.
+     - Move the section plane away from the eye (rolled up, Page Up) or back towards it, in fine steps; in coarse
+       ones.
    * - U
      - The axis planes through the origin, drawn over the image: all three, the one facing the camera most, or
        none.
    * - Z
      - The slice view: only the section plane, flat on screen, seen square from the removed side, without the floor
        and shadows, and opaque everywhere in the shape's box (a view of regions filled by material there), so that
-       nothing behind it shows. The wheel or Up and Down move the plane (Shift + Up, Down in fine steps), a drag pans,
+       nothing behind it shows. The wheel or Up and Down move the plane, away when rolled up or with Up (Shift + Up, Down in
+       fine steps), a drag pans,
        + and - zoom, and X and N turn the view with the plane. Z again or Ctrl + X leave it with the camera as it was; O leaves it with that camera in
        perspective; R with the camera the window opened with.
    * - I
@@ -154,7 +157,8 @@ The keys
      - Pick the object under the cursor; mark a point to measure from or to. For a view of regions, a click
        picks what the panel's pick mode picks, and Ctrl + click adds to what is picked, or takes out again.
    * - Shift + wheel
-     - Step through the surfaces under the cursor, front to back, seeing through those in front.
+     - Step through the surfaces under the cursor, deeper when rolled up and back when rolled down, seeing through
+       those in front.
    * - ]; [
      - For a view of regions: step the last pick out to the level above it, or back in (also the two keys right
        of P, for a keyboard that puts the brackets behind another key). Picking faces: a wider or narrower crease
