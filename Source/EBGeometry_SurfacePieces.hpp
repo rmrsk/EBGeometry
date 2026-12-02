@@ -235,8 +235,8 @@ struct NearGap
  * a gap within about 55 degrees of its normal), is measured at its middle as the sum of the two regions' functions
  * there: the gap's width across, for regions whose functions are distances. A stretch more than twice as long as that
  * width is not a gap but a ray grazing a curved wall (crossing a bore's edge over a chord far longer than it is deep),
- * and is not reported. A gap no ray crosses (smaller than a cell
- * of the grid) is missed. The cost is 3 a_resolution^2 rays.
+ * and is not reported; for regions whose functions overstate distances, a real gap measured too wide may be skipped
+ * the same way. A gap no ray crosses (smaller than a cell of the grid) is missed. The cost is 3 a_resolution^2 rays.
  * @tparam TapeType A Tape.
  * @param[in] a_tape       The tape.
  * @param[in] a_width      The widest gap reported, as a fraction of the diagonal of the tape's box.
