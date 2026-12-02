@@ -404,3 +404,50 @@ TEMPLATE_TEST_CASE("Tape: regions welded across a gap answer the same on a devic
 
   CHECK(differ <= 2U);
 }
+
+TEMPLATE_TEST_CASE(
+  "Tape: a channel's caps flush with the block it is bored through have the outside across, on a device",
+  "[Overlay][Tape][gpu]",
+  EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using Tape = EBGeometry::Tape<T, TapeFeature::Weld>;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  // A channel bored along a block, its caps in the plane of the block's ends (x = 0 and x = 4), at the default
+  // tolerance, 0.
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool,
+                  Overlay(BoxSDF<T>(Vec3::zeros(), Vec3(T(4), T(1), T(2))),
+                          CylinderSDF<T>(Vec3(T(0), T(0.5), T(1)), Vec3(T(4), T(0.5), T(1)), T(0.25))));
+
+  pool.freeze();
+
+  const Pool device = Pool::mirror(pool, deviceTestResource());
+
+  // Points on the caps and just inside them, across each cap's disc.
+  std::vector<Vec3> points;
+
+  for (const T x : {T(0), T(1e-5), T(4) - T(1e-5), T(4)}) {
+    for (int j = -2; j <= 2; j++) {
+      points.emplace_back(x, T(0.5) + T(0.08) * T(j), T(1) - T(0.05) * T(j));
+    }
+  }
+
+  const auto onDevice = evaluateOnDevice<WeldAnswer<T>>(WeldQuery<T, Tape>{tape.rebasedView(device)}, points);
+
+  for (size_t i = 0; i < points.size(); i++) {
+    INFO("point " << points[i]);
+
+    // From the channel (the second region), the cap's surface, with the outside across, not the block beneath it.
+    CHECK(onDevice[i].m_leaf[1] == 1U);
+    CHECK(onDevice[i].m_across[1] == 0U);
+  }
+}

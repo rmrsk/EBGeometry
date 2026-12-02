@@ -3775,12 +3775,15 @@ Tape<T, UserPrimitives...>::acrossAtSurface(const uint32_t  a_region,
   }
 
   // The differencing step for the normal, and the step past the surface, smaller than any gap told apart from a
-  // contact.
+  // contact; both above the rounding of the point's coordinates, which for a model far from the origin can exceed a
+  // small fraction of its diagonal.
   const BoundingVolumes::AABBT<T> box      = m_layout.m_boundingVolume;
   const T                         diagonal = (box.getHighCorner() - box.getLowCorner()).length();
   const T                         scale    = (diagonal > T(0) && diagonal < Math::Limits<T>::max()) ? diagonal : T(1);
-  const T                         h        = Math::max(T(1e-3) * std::abs(a_own), T(1e-6) * scale);
-  const T                         beyond   = T(1e-6) * scale;
+  const T                         far      = T(16) * Math::Limits<T>::epsilon() *
+                Math::max(std::abs(a_point[0]), Math::max(std::abs(a_point[1]), std::abs(a_point[2])));
+  const T h      = Math::max(Math::max(T(1e-3) * std::abs(a_own), T(1e-6) * scale), far);
+  const T beyond = Math::max(T(1e-6) * scale, far);
 
   // How far the surface's nearest point, and the point just across it, can be from the point asked about.
   const T reach = std::abs(a_own) + beyond;

@@ -62,6 +62,17 @@ struct SurfacePiece
   std::vector<uint32_t> m_parts;
 };
 
+namespace SurfacePiecesDetail {
+
+/**
+ * @brief Where the scan rays of findSurfacePieces() and findNearGaps() lie in their cells, as a fraction of a cell:
+ * irrational, so that no ray lies in a face aligned with the axes. Ray (i, j) of the grid along an axis lies at
+ * (i + ScanJitter) cells along the next axis and (j + 1 - ScanJitter) along the one after.
+ */
+constexpr double ScanJitter = 0.4142135623730950488;
+
+} // namespace SurfacePiecesDetail
+
 /**
  * @brief The pieces of surface an object with regions has, as rays find them: every surface between every pair of
  * regions they cross, each once, in the order first found.
@@ -100,7 +111,7 @@ findSurfacePieces(const TapeType& a_tape, const uint32_t a_resolution = 64)
   const T margin = T(0.01) * size.length();
 
   // The cell offset, irrational so that no ray lies in an axis-aligned face.
-  const T jitter = T(0.4142135623730950488);
+  const T jitter = T(SurfacePiecesDetail::ScanJitter);
 
   for (int axis = 0; axis < 3; axis++) {
     const int u = (axis + 1) % 3;
@@ -253,7 +264,11 @@ findNearGaps(const TapeType& a_tape, const double a_width = 1e-3, const uint32_t
 
   const T width  = T(a_width) * size.length();
   const T margin = T(0.01) * size.length();
-  const T jitter = T(0.4142135623730950488);
+
+  // What a stretch's length may exceed twice its gap by and still be a gap: the rounding of the two crossings and of
+  // a gap measured as nearly zero (two regions all but touching).
+  const T slack  = T(1e-6) * size.length();
+  const T jitter = T(SurfacePiecesDetail::ScanJitter);
 
   for (int axis = 0; axis < 3; axis++) {
     const int u = (axis + 1) % 3;
@@ -298,7 +313,7 @@ findNearGaps(const TapeType& a_tape, const double a_width = 1e-3, const uint32_t
 
             // A gap crossed within about 55 degrees of its normal is at most twice as long along the ray as across;
             // a stretch much longer than the background is deep is a ray grazing a curved wall, not a gap.
-            if (gap <= width && change.m_hit.m_t - leftT <= T(2) * gap) {
+            if (gap <= width && change.m_hit.m_t - leftT <= T(2) * gap + slack) {
               const uint32_t a = Math::min(left, to);
               const uint32_t b = Math::max(left, to);
 

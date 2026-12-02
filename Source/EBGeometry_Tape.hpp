@@ -1347,10 +1347,10 @@ public:
    * Where a later region reaches into the region, the surface is the later one's face. In a tape that welds
    * (TapeFeature::Weld), so is it where the two are flush or come within the interface tolerance, seen from either
    * side. Across the region's own surface, the region across is the last other one whose solid holds the surface's
-   * nearest point stepped just out of the region (within the tolerance, in a tape that welds: a region flush with it
-   * or welded to it, from any depth), or the background if none does; a region whose face lies flush with the
-   * surface on the region's own side (a region laid over another, its face in the plane of the other's) is not across
-   * it. Callable on a device.
+   * nearest point stepped just out of the region (in a tape that welds, a solid within the tolerance of it counts: a
+   * region flush with it or welded to it, from any depth), or the background if none does; a region whose face lies
+   * flush with the surface on the region's own side (a region laid over another, its face in the plane of the
+   * other's) is not across it. Callable on a device.
    * @param[in] a_point  Point, on or near the region's surface.
    * @param[in] a_region Region (below getNumRegions()).
    * @return The surface.
