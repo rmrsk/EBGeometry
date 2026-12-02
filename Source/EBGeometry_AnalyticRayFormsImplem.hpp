@@ -2650,8 +2650,13 @@ profileNormal(const ProfileSDF<T>& a_shape, const uint32_t a_edge, const Vec3T<T
     const Vec2T<double> bd(static_cast<double>(b[0]), static_cast<double>(b[1]));
     const Vec2T<double> pd(static_cast<double>(p[0]), static_cast<double>(p[1]));
 
-    const double        u          = Math::clamp(quadParameter(ad, cd, bd, pd), 0.0, 1.0);
-    const Vec2T<double> derivative = 2.0 * ((cd - ad) + (ad - 2.0 * cd + bd) * u);
+    const double  u          = Math::clamp(quadParameter(ad, cd, bd, pd), 0.0, 1.0);
+    Vec2T<double> derivative = 2.0 * ((cd - ad) + (ad - 2.0 * cd + bd) * u);
+
+    // A control point on an end leaves the derivative zero there; the tangent's limit at that end is the chord.
+    if (!(derivative.length() > 0.0)) {
+      derivative = bd - ad;
+    }
 
     tangent = Vec2T<T>(T(derivative[0]), T(derivative[1]));
   }

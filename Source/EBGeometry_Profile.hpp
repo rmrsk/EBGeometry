@@ -46,8 +46,8 @@ enum class ProfileEdge : uint8_t
  * @details The outline is drawn from a first point, one edge at a time, each from where the last ended, and closes
  * itself with a straight edge back to the first point (none when the last edge ends there). A cubic Bezier curve is
  * drawn as quadratic ones that stay within a given distance of it. The outline may be drawn in either direction, but
- * must not cross or touch itself: the solid is where the outline winds around a point, so a crossing outline makes a
- * solid with the wrong sign near the crossing, which is not checked.
+ * must not cross or touch itself, which is not checked: the surface's outward normals are taken from the direction the
+ * outline runs in, overall, and on an outline that crosses itself they point inward on part of it.
  *
  * Edge k is the k-th edge drawn (a cubic's pieces in order), the closing edge last, and each edge belongs to a part:
  * the k-th call that drew it, the closing edge being the last part. A cubic's pieces are one part, so that a curve

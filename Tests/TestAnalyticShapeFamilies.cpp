@@ -1378,6 +1378,105 @@ TEMPLATE_TEST_CASE(
   CHECK(firstHit(column, RayT<T>{Vec3(T(0.8), T(-1), T(0.5)), Vec3(T(0), T(1), T(0))}, T(0), T(2E4)).hit());
 }
 
+TEMPLATE_TEST_CASE("ProfileSDF: arcs turning either way have outward normals under either winding, extruded or turned, "
+                   "and so does a Bezier piece whose control point is on its start",
+                   "[ProfileSDF][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using V2   = Vec2T<T>;
+
+  const T root = T(0.70710678118654752);
+
+  // The unit normal of a solid's distance, by central differences.
+  const auto gradient = [](const ProfileSDF<T>& a_solid, const Vec3& a_point) {
+    const T h = std::is_same_v<T, float> ? T(1E-3) : T(1E-6);
+
+    Vec3 g;
+
+    for (size_t axis = 0; axis < 3; axis++) {
+      g[axis] = a_solid.signedDistance(a_point + h * Vec3::unit(axis)) -
+                a_solid.signedDistance(a_point - h * Vec3::unit(axis));
+    }
+
+    return g / g.length();
+  };
+
+  // The square [0, 2]^2 shifted by (s, 0), its corner (2, 2) rounded by a convex quarter circle and its corner (0, 2)
+  // cut by a concave one, both of radius 1/2. Drawn counterclockwise, the convex arc turns left and the concave one
+  // right; drawn clockwise, the other way round.
+  const auto outline = [](const T s, const bool a_counterclockwise) {
+    if (a_counterclockwise) {
+      return Profile<T>(V2(s, T(0)))
+        .lineTo(V2(s + T(2), T(0)))
+        .lineTo(V2(s + T(2), T(1.5)))
+        .arcTo(V2(s + T(1.5), T(2)), T(0.5))
+        .lineTo(V2(s + T(0.5), T(2)))
+        .arcTo(V2(s, T(1.5)), -T(0.5));
+    }
+
+    return Profile<T>(V2(s, T(0)))
+      .lineTo(V2(s, T(1.5)))
+      .arcTo(V2(s + T(0.5), T(2)), T(0.5))
+      .lineTo(V2(s + T(1.5), T(2)))
+      .arcTo(V2(s + T(2), T(1.5)), -T(0.5))
+      .lineTo(V2(s + T(2), T(0)));
+  };
+
+  for (const bool counterclockwise : {true, false}) {
+    INFO("counterclockwise " << counterclockwise);
+
+    // Extruded, the outline's (u, v) is (x, z). A ray into each straight side has the side's normal, which tells x from
+    // z; a ray at each arc's center (from outside the convex one, from inside the concave one's circle) has the arc's.
+    const ProfileSDF<T> plate = ProfileSDF<T>::extrude(outline(T(0), counterclockwise), T(1));
+
+    const std::array<std::pair<RayT<T>, Vec3>, 6> rays{{
+      {RayT<T>{Vec3(-T(1), T(0.5), T(1)), Vec3(T(1), T(0), T(0))}, Vec3(-T(1), T(0), T(0))},
+      {RayT<T>{Vec3(T(3), T(0.5), T(0.7)), Vec3(-T(1), T(0), T(0))}, Vec3(T(1), T(0), T(0))},
+      {RayT<T>{Vec3(T(1), T(0.5), -T(1)), Vec3(T(0), T(0), T(1))}, Vec3(T(0), T(0), -T(1))},
+      {RayT<T>{Vec3(T(1), T(0.5), T(3)), Vec3(T(0), T(0), -T(1))}, Vec3(T(0), T(0), T(1))},
+      {RayT<T>{Vec3(T(1.5) + T(3) * root, T(0.5), T(1.5) + T(3) * root), Vec3(-root, T(0), -root)},
+       Vec3(root, T(0), root)},
+      {RayT<T>{Vec3(T(0), T(0.5), T(2)), Vec3(root, T(0), -root)}, Vec3(-root, T(0), root)},
+    }};
+
+    for (const auto& [ray, normal] : rays) {
+      const HitT<T> hit = firstHit(plate, ray, T(0), T(8));
+
+      INFO("ray from " << ray.m_origin << " along " << ray.m_direction);
+      REQUIRE(hit.hit());
+      CHECK(hit.m_entering);
+      CHECK(hit.m_normal.dot(normal) > T(0.999));
+      CHECK(hit.m_normal.dot(gradient(plate, hit.m_point)) > T(0.999));
+    }
+
+    // Turned, a unit from the axis: rays at the arcs' centers, in the plane z = 0, agree with the distance's gradient.
+    const ProfileSDF<T> ring = ProfileSDF<T>::revolve(outline(T(1), counterclockwise));
+
+    const std::array<RayT<T>, 2> arcRays{{
+      RayT<T>{Vec3(T(2.5) + T(3) * root, T(1.5) + T(3) * root, T(0)), Vec3(-root, -root, T(0))},
+      RayT<T>{Vec3(T(1), T(2), T(0)), Vec3(root, -root, T(0))},
+    }};
+
+    for (const RayT<T>& ray : arcRays) {
+      const HitT<T> hit = firstHit(ring, ray, T(0), T(8));
+
+      INFO("ray from " << ray.m_origin << " along " << ray.m_direction);
+      REQUIRE(hit.hit());
+      CHECK(hit.m_normal.dot(gradient(ring, hit.m_point)) > T(0.999));
+    }
+  }
+
+  // A Bezier piece whose control point is its start, from (1, 0) to (0, 1): it runs along the chord, and its derivative
+  // is zero at the start, where the normal is the chord's.
+  const ProfileSDF<T> wedge = ProfileSDF<T>::extrude(
+    Profile<T>(V2(T(0), T(0))).lineTo(V2(T(1), T(0))).quadTo(V2(T(1), T(0)), V2(T(0), T(1))), T(1));
+
+  REQUIRE(wedge.getEdgeKind(1U) == ProfileEdge::Quad);
+  CHECK(RayDetail::profileNormal(wedge, 1U, Vec3(T(1), T(0.5), T(0))).dot(Vec3(root, T(0), root)) > T(0.999));
+}
+
 TEST_CASE("Shape families: invalid constructor arguments abort with a message", "[AnalyticSDF][death]")
 {
   using T    = double;
