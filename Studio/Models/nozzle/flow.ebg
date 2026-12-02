@@ -1,0 +1,15 @@
+ebg 1
+
+# The water's flow through the nozzle: a setup of its own (ebgstudio Models/nozzle/flow.ebg). The steel, the nuts
+# and the cam are in no subdomain, so the flow is computed in the water only, and the bore's wall, the water's
+# interface with the steel, is a boundary of it.
+include("model.ebg")
+
+param inflow = 0.5
+
+domain flow {
+  subdomain fluid = water
+  group inlet  = label("inlet") { velocity = (inflow, 0, 0) }    # along x, the nozzle's axis once turned on its side
+  group outlet = label("outlet") { pressure = 0 }
+  group wall   = interface(water, steel), interface(water, nuts) { kind = "no_slip" }    # any solid it touches
+}

@@ -42,5 +42,8 @@ A model is the `.ebg` file named and the files it includes.
 - `Models/cooling_block`: a steel block cooled by water through a channel (`model.ebg`), its materials
   (`materials.ebg`), a flow and a heat setup (`flow.ebg`, `heat.ebg`), and both coupled at the channel's wall
   (`setup.ebg`); the walkthrough in the user guide builds it step by step.
+- `Models/nozzle`: a flanged steel nozzle turned on a lathe, its hex nuts and a cam extruded, all from profiles of
+  straight edges, arcs and Bezier curves (`model.ebg`), and the flow of the water through its bore, which enters and
+  leaves by the faces where its profile ends (`flow.ebg`).
 
 Every model here reads with no error or warning, and its domains are complete: CI checks them.
