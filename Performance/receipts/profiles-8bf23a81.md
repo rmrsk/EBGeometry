@@ -328,7 +328,7 @@ date: 2026-12-03
 
 ## Device comparison (CUDA): red
 
-**Accepted:** -
+**Accepted:** #1 (one more built-in shape in every tape kernel: the float tape, Regions, Weld and ClosestPrimitive cases, and the double Domain, DomainObject, Weld and LaunchTuning firstHit-b256-r384 cases): "the #1. regression is accepted as a side-effect of the feature"; for the double cases, "accept it same reason as last". #2 (LaunchTuning/csg-tape/firstHit-b128-r0/double): "accept as documented risk and the default launches are flat".
 
 `a8f2428b` against `db8db8d0` (db8db8d0ab906f3247a0064b9c2374ff0cadd7a6), 2026-12-03.
 
