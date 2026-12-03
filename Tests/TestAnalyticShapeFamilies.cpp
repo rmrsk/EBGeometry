@@ -1371,7 +1371,11 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
       const HitT<T> hit       = firstHit(solid, ray, T(0), T(8));
 
       // Rays that graze the surface (within about three degrees) or touch it at a corner are left out: there, the hit
-      // is decided by rounding in either computation.
+      // is decided by rounding in either computation. An error across the surface moves the crossing along the ray by
+      // that error over the cosine of the ray's angle with the normal (from the reference's gradient), so the hit is
+      // compared as a distance from the surface.
+      T cosine = T(1);
+
       if (reference >= 0.0) {
         const Vec3 at = ray.at(T(reference));
         const T    h  = std::is_same_v<T, float> ? T(1E-3) : T(1E-6);
@@ -1385,6 +1389,8 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
         if (std::abs(gradient.dot(dir)) < T(0.05) * gradient.length()) {
           continue;
         }
+
+        cosine = std::abs(gradient.dot(dir)) / gradient.length();
       }
       else if (hit.hit()) {
         if (std::abs(hit.m_normal.dot(dir)) < T(0.05)) {
@@ -1396,7 +1402,7 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
       REQUIRE(hit.hit() == (reference >= 0.0));
 
       if (hit.hit()) {
-        REQUIRE_THAT(hit.m_t, withinAbsT<T>(T(reference), std::is_same_v<T, float> ? 2E-5 : 1E-8));
+        REQUIRE_THAT(hit.m_t * cosine, withinAbsT<T>(T(reference) * cosine, std::is_same_v<T, float> ? 1E-5 : 1E-9));
       }
     }
   }

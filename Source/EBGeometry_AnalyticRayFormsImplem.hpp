@@ -2566,8 +2566,8 @@ turnedCurveCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y,
     // The root of k1 u^2 + 2 g1 u + (a1 - y) = 0 on the stretch, where g1 + k1 u has the sign Y grows with along it.
     const R grows = (g[1] + k[1] * R(0.5) * (uA + uB) >= R(0)) ? R(1) : R(-1);
 
-    const auto atHeight = [&](const R a_y) {
-      const R c0 = a[1] - a_y;
+    const auto atHeight = [&](const R a_height) {
+      const R c0 = a[1] - a_height;
 
       R u;
 
