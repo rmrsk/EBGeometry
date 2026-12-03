@@ -2480,9 +2480,11 @@ turnedCurveRootsInU(const ProfileEdgeIn<P>& a_edge,
  *   within a bisection bracket.
  * - t eliminated, t = (Y(u) - y0) / y1, when s >= 1/2: y1^2 R(u)^2 = y1^2 q(t(u)) is of degree four in u, with its
  *   roots on the stretch. Its accuracy falls with s^2 (a ray across the axis meets the surface twice at nearly one u).
- * - A level ray, s <= 1e-4: u from the height, then t from q(t) = R(u)^2 for each of the two crossings at that radius,
- *   repeated a few times for the ray's change in height (once, exactly, for y1 = 0).
- * - Otherwise (a flat stretch and a ray between those angles), t eliminated as above, in double precision.
+ * - A nearly level ray, s <= 1e-2: from each of the two crossings at the radius the curve has at the ray's starting
+ *   height, Newton steps on h(t) (exact at once for y1 = 0), each kept where they converge and the ray's height there
+ *   is on the stretch.
+ * - Otherwise (a flat stretch and a ray between those angles, or Newton steps that do not converge beside a turn in
+ *   y), t eliminated as above, in double precision.
  * As R(u) >= 0 on a turned profile, r = R(u) follows from r^2 = R(u)^2, and no root is mirrored. The curve's ends are
  * widened by a slack that keeps a ray through the corner with the next edge from slipping between the two.
  * @tparam R Working precision.
@@ -2581,6 +2583,20 @@ turnedCurveCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y,
       return Math::clamp(u, uA, uB);
     };
 
+    // h(t) = q(t) - R(u(t))^2 with u from the ray's height, and its derivative.
+    const auto h = [&](const R a_t) {
+      const R r = radius(atHeight(y0 + y1 * a_t));
+
+      return (qa * a_t + qb) * a_t + qc - r * r;
+    };
+
+    const auto dh = [&](const R a_t) {
+      const R u  = atHeight(y0 + y1 * a_t);
+      const R yu = dY(u);
+
+      return R(2) * qa * a_t + qb - ((yu != R(0)) ? R(2) * radius(u) * dR(u) / yu * y1 : R(0));
+    };
+
     R    largest = R(0);
     bool bounded = true;
 
@@ -2610,19 +2626,6 @@ turnedCurveCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y,
       if (!(tA <= tB)) {
         continue;
       }
-
-      const auto h = [&](const R a_t) {
-        const R r = radius(atHeight(y0 + y1 * a_t));
-
-        return (qa * a_t + qb) * a_t + qc - r * r;
-      };
-
-      const auto dh = [&](const R a_t) {
-        const R u  = atHeight(y0 + y1 * a_t);
-        const R yu = dY(u);
-
-        return R(2) * qa * a_t + qb - ((yu != R(0)) ? R(2) * radius(u) * dR(u) / yu * y1 : R(0));
-      };
 
       // The minimum, where h' (increasing) changes sign.
       R tMin = tA;
@@ -2702,71 +2705,81 @@ turnedCurveCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y,
     else if (y1 * y1 >= R(0.25) * qa) {
       found += turnedCurveRootsInU<R>(a_edge, a_q, a_y, a_span, uA, uB, a_roots + found, Room - found);
     }
-    else if (y1 * y1 <= R(1E-8) * qa) {
-      // A level ray: for each of the two crossings at a radius, u from the height and t from the radius, in turn.
-      for (int side = 0; side < 2 && found < Room; side++) {
-        R    y  = y0;
-        R    t  = R(0);
-        bool ok = false;
-
-        for (int i = 0; i < 4; i++) {
-          if (y < Math::min(yA, yB) || y > Math::max(yA, yB)) {
-            ok = false;
-
-            break;
-          }
-
-          const R r  = radius(atHeight(y));
-          const R c0 = qc - r * r;
-          const R D  = qb * qb - R(4) * qa * c0;
-
-          if (!(D >= R(0)) || !(qa > R(0))) {
-            ok = false;
-
-            break;
-          }
-
-          // The two roots of qa t^2 + qb t + c0, without cancellation; the smaller one first.
-          const R w     = -R(0.5) * (qb + ((qb >= R(0)) ? std::sqrt(D) : -std::sqrt(D)));
-          const R first = (w != R(0)) ? Math::min(w / qa, c0 / w) : R(0);
-          const R last  = (w != R(0)) ? Math::max(w / qa, c0 / w) : R(0);
-
-          t  = (side == 0) ? first : last;
-          ok = true;
-
-          const R next = y0 + y1 * t;
-
-          if (next == y) {
-            break;
-          }
-
-          y = next;
-        }
-
-        if (ok && t >= R(0) && t <= a_span) {
-          a_roots[found++] = t;
-        }
-      }
-    }
     else {
-      // t eliminated in double precision.
-      if constexpr (std::is_same_v<R, double>) {
-        found += turnedCurveRootsInU<R>(a_edge, a_q, a_y, a_span, uA, uB, a_roots + found, Room - found);
+      // A nearly level ray: from each of the two crossings at the radius of the curve at the ray's starting height,
+      // Newton steps on h(t), exact at once for y1 = 0. A crossing is kept where they converge and the ray's height there
+      // is on the stretch; where they do not (beside a turn in y), the stretch is solved with t eliminated in double
+      // precision.
+      bool fallback = !(y1 * y1 <= R(1E-4) * qa);
+
+      if (!fallback) {
+        const R r  = radius(atHeight(y0));
+        const R c0 = qc - r * r;
+        const R D  = qb * qb - R(4) * qa * c0;
+
+        if (D >= R(0) && qa > R(0)) {
+          // The two roots of qa t^2 + qb t + c0, without cancellation.
+          const R w        = -R(0.5) * (qb + ((qb >= R(0)) ? std::sqrt(D) : -std::sqrt(D)));
+          const R start[2] = {(w != R(0)) ? Math::min(w / qa, c0 / w) : R(0),
+                              (w != R(0)) ? Math::max(w / qa, c0 / w) : R(0)};
+
+          R   kept[2];
+          int numKept = 0;
+
+          for (int side = 0; side < 2 && !fallback; side++) {
+            R    t         = start[side];
+            bool converged = y1 == R(0);
+
+            for (int i = 0; i < 8 && !converged; i++) {
+              const R df = dh(t);
+
+              if (!(df != R(0))) {
+                break;
+              }
+
+              const R step = h(t) / df;
+
+              t -= step;
+
+              converged = std::abs(step) <= R(4) * Math::Limits<R>::epsilon() * Math::max(std::abs(t), R(1));
+            }
+
+            const R y = y0 + y1 * t;
+
+            if (!converged || !std::isfinite(t)) {
+              fallback = true;
+            }
+            else if (t >= R(0) && t <= a_span && y >= Math::min(yA, yB) && y <= Math::max(yA, yB)) {
+              kept[numKept++] = t;
+            }
+          }
+
+          for (int i = 0; i < numKept && !fallback && found < Room; i++) {
+            a_roots[found++] = kept[i];
+          }
+        }
       }
-      else {
-        const ProfileEdgeIn<double> edge{a_edge.m_kind,
-                                         Vec2T<double>(double(a[0]), double(a[1])),
-                                         Vec2T<double>(double(a_edge.m_b[0]), double(a_edge.m_b[1])),
-                                         Vec2T<double>(double(a_edge.m_c[0]), double(a_edge.m_c[1]))};
 
-        const double q[3] = {double(qc), double(qb), double(qa)};
-        const double y[2] = {double(y0), double(y1)};
+      if (fallback) {
+        // t eliminated in double precision.
+        if constexpr (std::is_same_v<R, double>) {
+          found += turnedCurveRootsInU<R>(a_edge, a_q, a_y, a_span, uA, uB, a_roots + found, Room - found);
+        }
+        else {
+          const ProfileEdgeIn<double> edge{a_edge.m_kind,
+                                           Vec2T<double>(double(a[0]), double(a[1])),
+                                           Vec2T<double>(double(a_edge.m_b[0]), double(a_edge.m_b[1])),
+                                           Vec2T<double>(double(a_edge.m_c[0]), double(a_edge.m_c[1]))};
 
-        double    roots[4];
-        const int count = turnedCurveRootsInU<double>(edge, q, y, double(a_span), double(uA), double(uB), roots, 4);
+          const double q[3] = {double(qc), double(qb), double(qa)};
+          const double y[2] = {double(y0), double(y1)};
 
-        for (int i = 0; i < count && found < Room; i++) {
-          a_roots[found++] = R(roots[i]);
+          double    roots[4];
+          const int count = turnedCurveRootsInU<double>(edge, q, y, double(a_span), double(uA), double(uB), roots, 4);
+
+          for (int i = 0; i < count && found < Room; i++) {
+            a_roots[found++] = R(roots[i]);
+          }
         }
       }
     }

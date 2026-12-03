@@ -1342,9 +1342,13 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
     const Vec3                      high  = box.getHighCorner();
 
     for (int i = 0; i < 600; i++) {
-      // Every eighth ray is exactly level (across the axis, or in the plane).
-      const T slope = (i % 8 == 1) ? T(0) : (i % 4 == 0) ? uniform(rng) : T(0.15) * uniform(rng);
-      const T angle = T(3.14159265) * uniform(rng);
+      // Every eighth ray is exactly level (across the axis, or in the plane), and every eighth one after it nearly so.
+      const T tiny[4] = {T(1E-6), T(1E-5), T(1E-4), T(1E-2)};
+      const T slope   = (i % 8 == 1)   ? T(0)
+                        : (i % 8 == 2) ? tiny[(i / 8) % 4] * ((uniform(rng) > T(0)) ? T(1) : T(-1))
+                        : (i % 4 == 0) ? uniform(rng)
+                                       : T(0.15) * uniform(rng);
+      const T angle   = T(3.14159265) * uniform(rng);
 
       // Turned, the small slope is along the axis; extruded, it is out of the outline's plane.
       Vec3 dir(std::cos(angle), slope, std::sin(angle));
@@ -1358,7 +1362,7 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
       }
 
       // The bulb's level rays at the heights where its curve turns over (from y = 2 to its top, about 2.057).
-      if (s == 1 && i % 8 == 1) {
+      if (s == 1 && (i % 8 == 1 || i % 8 == 2)) {
         aim[1] = T(2) + T(0.05) * T(0.5) * (uniform(rng) + T(1));
       }
 
