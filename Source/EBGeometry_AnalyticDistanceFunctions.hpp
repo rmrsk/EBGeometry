@@ -7825,6 +7825,9 @@ static_assert(std::is_trivially_copyable_v<LatticeSDF<double>>, "LatticeSDF<doub
 
 } // namespace EBGeometry
 
+// Profiles turned or extruded (ProfileSDF), in a header of their own.
+#include "EBGeometry_Profile.hpp"
+
 // Every translation unit that sees these shapes sees their ray forms too, so firstHit() on one of them
 // is the same function everywhere.
 #include "EBGeometry_AnalyticRayForms.hpp"

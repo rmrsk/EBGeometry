@@ -43,6 +43,12 @@ solid_angle_ = solid_angle((0, -0.6, 0), 1.2, 70)
 vesica_      = vesica((0, -1, 0), (0, 1, 0), 0.45)
 helix_       = helix((0, -0.9, 0), (0, 0.9, 0), 0.7, 4, 0.12, (1, 0, 0))
 
+# A profile of straight edges, arcs and Bezier curves, drawn in (r, y) and turned about the y axis like a part on a
+# lathe, or drawn in (x, z) and extruded along y.
+revolve_ = revolve(profile((0, -0.9), (0.8, -0.9), arc((0.8, -0.5), 0.2), quad((0.3, 0), (0.6, 0.5)),
+                           cubic((0.9, 0.7), (0.5, 0.9), (0.4, 0.9)), (0, 0.9)))
+extrude_ = translate(extrude(profile((-0.8, -0.6), (0.8, -0.6), arc((0.8, 0.6), 0.6), (-0.8, 0.6)), 0.8), (0, -0.4, 0))
+
 # A mesh, read relative to this file; its face groups (top, bottom) label its parts.
 mesh_ = mesh("octahedron.obj")
 
@@ -58,7 +64,8 @@ plane_             = intersection(cell, plane((0, 0, 0), (1, 1, 1)))
 infinite_cylinder_ = intersection(cell, infinite_cylinder((0, 0, 0), 0.5, "y"))
 infinite_cone_     = intersection(cell, infinite_cone((0, 0.9, 0), 60))
 wedge_             = intersection(cell, wedge((0, 0.8, 0), 60))
-perlin_            = intersection(sphere((0, 0, 0), 1), perlin(0.3, (2, 2, 2), 0.5, 3))
+# Noise is never negative, so it is shifted down by an offset before it cuts the ball: solid where it is low.
+perlin_            = intersection(sphere((0, 0, 0), 1), offset(perlin(0.3, (2, 2, 2), 0.5, 3), 0.27))
 
 hyperboloid_            = intersection(cell, hyperboloid((0, 0, 0), 0.4, 60))
 hyperboloid_two_sheets_ = intersection(cell, hyperboloid_two_sheets((0, 0, 0), 0.3, 80))
@@ -131,6 +138,8 @@ object bvh_union(
   translate(mesh_, (3 * spacing, 0, -3 * spacing)),
   translate(meshes_, (4 * spacing, 0, -3 * spacing)),
   translate(perlin_, (5 * spacing, 0, -3 * spacing)),
+  translate(revolve_, (6 * spacing, 0, -3 * spacing)),
+  translate(extrude_, (7 * spacing, 0, -3 * spacing)),
 
   translate(plane_, (0 * spacing, 0, -4 * spacing)),
   translate(infinite_cylinder_, (1 * spacing, 0, -4 * spacing)),

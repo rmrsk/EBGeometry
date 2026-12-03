@@ -1,0 +1,54 @@
+ebg 1
+
+# A flanged steel nozzle turned on a lathe, bolted down with hex nuts, and the water flowing through it: profiles of
+# straight edges, arcs and Bezier curves, turned about y (revolve) or extruded along y (extrude). The geometry is
+# here; the flow computed in the water is in flow.ebg, which includes it (ebgstudio Models/nozzle/flow.ebg).
+
+param flange_r = 1.2
+param throat_r = 0.35
+param bolt_r   = 0.9
+
+material steel { conductivity = 45, density = 7850, heat_capacity = 490 }
+material brass { conductivity = 110, density = 8500, heat_capacity = 380 }
+material water { conductivity = 0.6, density = 1000, viscosity = 1.0e-3, heat_capacity = 4180 }
+
+# The body, drawn in (r, y): the flange, a cubic curve narrowing to the throat, and a straight neck up to the end
+# face. The edges are numbered as drawn; the last one runs down the axis and makes no surface. The body is solid: the
+# water below fills its bore.
+body = revolve(profile((0, 0), (flange_r, 0), (flange_r, 0.3), (0.6, 0.3),
+                       cubic((0.6, 0.9), (0.3, 1.1), (throat_r, 1.6)),
+                       (throat_r, 2.4), (0, 2.4)))
+  .label(edge0 = "base", edge1 = "rim", edge2 = "flange", edge3 = "taper", edge4 = "neck", edge5 = "face")
+
+# Four bolt holes through the flange, at 0, 90, 180 and 270 degrees.
+holes = union(cylinder((bolt_r, -0.1, 0), (bolt_r, 0.4, 0), 0.08), cylinder((-bolt_r, -0.1, 0), (-bolt_r, 0.4, 0), 0.08),
+              cylinder((0, -0.1, bolt_r), (0, 0.4, bolt_r), 0.08), cylinder((0, -0.1, -bolt_r), (0, 0.4, -bolt_r), 0.08))
+
+# The water in the bore: a quadratic curve from the wide inlet to the throat, then straight out. Its two ends lie in
+# the nozzle's end planes (y = 0 and y = 2.4), where no steel is: they are the faces the flow enters and leaves by,
+# labeled from the profile's edges like any other.
+water_in = revolve(profile((0, 0), (0.45, 0), quad((0.2, 1.0), (0.2, 1.6)), (0.2, 2.4), (0, 2.4)))
+  .label(edge0 = "inlet", edge3 = "outlet")
+
+# A hex nut, drawn in (x, z) and extruded along y: six straight edges, its two caps the faces it is tightened on.
+hexagon = profile((0.15, 0), (0.075, 0.13), (-0.075, 0.13), (-0.15, 0), (-0.075, -0.13), (0.075, -0.13))
+nut = difference(extrude(hexagon, 0.12).label(cap1 = "seat", cap2 = "top"), cylinder((0, -0.1, 0), (0, 0.3, 0), 0.08))
+
+nuts = union(translate(nut, (bolt_r, 0.3, 0)), translate(nut, (-bolt_r, 0.3, 0)),
+             translate(nut, (0, 0.3, bolt_r)), translate(nut, (0, 0.3, -bolt_r)))
+
+# A cam beside it, extruded from straight edges and arcs: a disc with a lobe.
+cam = translate(extrude(profile((-0.4, 0), arc((0.4, 0), 0.4), (0.15, 0.6), arc((-0.15, 0.6), 0.15)), 0.25),
+                (2.5, 0, 0))
+
+# Turned on its side: the nozzle's axis, y as drawn, along x. The water lies on top of the steel: where they
+# overlap, in the bore, it is water.
+object overlay {
+  region steel = difference(body, holes).rotate(-90, "z") material steel
+  region nuts  = nuts.rotate(-90, "z") material brass
+  region cam   = cam.rotate(-90, "z") material steel
+  region water = water_in.rotate(-90, "z") material water
+}
+
+view { camera = (1, 4, 5.5), target = (1, -0.8, 0), color.steel = (0.6, 0.62, 0.66), color.brass = (0.8, 0.65, 0.3),
+       color.water = (0.3, 0.55, 0.9) }

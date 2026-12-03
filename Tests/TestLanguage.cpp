@@ -118,7 +118,18 @@ TEMPLATE_TEST_CASE("Language: every shape and operation gives the expression the
     {"vesica((0, -0.8, 0), (0, 0.8, 0), 0.3)", VesicaSDF<T>(V(0, T(-0.8), 0), V(0, T(0.8), 0), T(0.3))},
     {"helix((0, -0.8, 0), (0, 0.8, 0), 0.5, 4, 0.08, (1, 0, 0))",
      HelixSDF<T>(V(0, T(-0.8), 0), V(0, T(0.8), 0), T(0.5), T(4), T(0.08), V(1, 0, 0))},
-    {"lattice(\"diamond\", (1, 1, 1), 0.1)", LatticeSDF<T>(LatticeSDF<T>::Kind::SchwarzD, V(1, 1, 1), T(0.1))}};
+    {"lattice(\"diamond\", (1, 1, 1), 0.1)", LatticeSDF<T>(LatticeSDF<T>::Kind::SchwarzD, V(1, 1, 1), T(0.1))},
+    {"revolve(profile((0, 0), (0.5, 0), arc((0.5, 0.6), 0.3), quad((0.2, 0.9), (0, 1))))",
+     ProfileSDF<T>::revolve(Profile<T>(Vec2T<T>(0, 0))
+                              .lineTo(Vec2T<T>(T(0.5), 0))
+                              .arcTo(Vec2T<T>(T(0.5), T(0.6)), T(0.3))
+                              .quadTo(Vec2T<T>(T(0.2), T(0.9)), Vec2T<T>(0, 1)))},
+    {"extrude(profile((0, 0), (1, 0), cubic((1.3, 0.3), (0.8, 0.6), (1, 1), 0.001), (0, 1)), 0.5)",
+     ProfileSDF<T>::extrude(Profile<T>(Vec2T<T>(0, 0))
+                              .lineTo(Vec2T<T>(1, 0))
+                              .cubicTo(Vec2T<T>(T(1.3), T(0.3)), Vec2T<T>(T(0.8), T(0.6)), Vec2T<T>(1, 1), T(0.001))
+                              .lineTo(Vec2T<T>(0, 1)),
+                            T(0.5))}};
 
   const SphereSDF<T> a(V(T(-0.2), 0, 0), T(0.5));
   const BoxSDF<T>    b(V(0, T(-0.3), T(-0.3)), V(T(0.6), T(0.3), T(0.3)));
@@ -303,6 +314,9 @@ material air { permittivity = 1, density = 1.2, kind = "gas", flowing = true, ve
     ConvexPolyhedronSDF<T>::pyramid(Vec3T<T>::zeros(), Vec3T<T>::ones(), T(1), 5U, Vec3T<T>(1, 0, 0)).getNumParts());
   CHECK(Language::partNames("icosahedron", 20).size() ==
         ConvexPolyhedronSDF<T>::icosahedron(Vec3T<T>::zeros(), T(1)).getNumParts());
+  CHECK(Language::partNames("revolve", 4).size() == 4U);
+  CHECK(Language::partNames("extrude", 4).size() == 6U);
+  CHECK(Language::partNames("extrude", 4).back() == "cap2");
   CHECK(Language::partNames("sphere").empty());
 }
 
@@ -1583,7 +1597,28 @@ TEMPLATE_TEST_CASE("Language: errors are reported at their line and column, all 
      24,
      "no domain 'e'"},
     {"ebg 1\nobject sphere((0, 0, 0), 1)\nmaterial m { a = 1, a = 2 }\n", 3, 21, "'a' is given twice"},
-    {"ebg 1\nobject sphere((0, 0, 0), (1, 2))\n", 2, 26, "a pair (a, b) is a selector's regions only"},
+    {"ebg 1\nobject sphere((0, 0, 0), (1, 2))\n",
+     2,
+     26,
+     "a pair (a, b) is a point of a profile(...), or a selector's regions"},
+    {"ebg 1\nobject revolve(profile((0, 0), (1, 0), (0, 1), (-1, 0.5)))\n",
+     2,
+     8,
+     "revolve: ProfileSDF::revolve: every point of a turned profile must have r >= 0, but it reaches r = -1"},
+    {"ebg 1\nobject union(arc((1, 0), 2), sphere((0, 0, 0), 1))\n",
+     2,
+     14,
+     "arc(...) is an edge of a profile, written inside profile(...)"},
+    {"ebg 1\nobject revolve(profile((0, 0)))\n", 2, 16, "profile: a start point (r, y) and at least one edge"},
+    {"ebg 1\nobject revolve(profile(1, (1, 0), (0, 1)))\n", 2, 24, "profile: the start is a point (r, y)"},
+    {"ebg 1\nobject revolve(profile((0, 0), (1, 0), arc((1, 3), 0.5)))\n",
+     2,
+     16,
+     "profile: Profile::arcTo: the radius (0.5) must be finite, and at least half the distance between the ends (1.5)"},
+    {"ebg 1\nobject revolve(sphere((0, 0, 0), 1))\n",
+     2,
+     16,
+     "revolve: 'profile' is a profile, profile((r, y), ...), not a shape"},
     {"ebg 1\nobject overlay {\n  region a = sphere((0, 0, 0), 1).label(\"s\")\n}\ndomain d {\n  group g = label(\"s\", "
      "near = (a, outside))\n}\n",
      6,

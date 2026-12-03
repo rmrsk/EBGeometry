@@ -110,6 +110,48 @@ Bounded shapes
        tube_radius, start_direction
      - one surface
 
+Profiles: lathes and extrusions
+-------------------------------
+
+A profile is a closed outline drawn in a plane, of straight edges, circular arcs and Bezier curves. ``revolve`` turns
+it about the y axis, as a lathe turns a part, and ``extrude`` sweeps it along y; both are exact. A profile is a value
+of its own, which only these two take, so one profile may be turned and extruded both.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 50 30
+
+   * - Shape
+     - A call
+     - Parts
+   * - ``revolve``
+     - ``revolve(profile((0, 0), (0.8, 0), (0.8, 1), (0, 1)))``: profile, its points (r, y), every r at least 0
+     - edge0 ... edge(n-1), one per edge drawn
+   * - ``extrude``
+     - ``extrude(profile((0, 0), (1, 0), (0, 1)), 0.5)``: profile, height; its points (x, z), from y = 0 to the
+       height
+     - edge0 ... edge(n-1), then cap1 (at y = 0) and cap2
+   * - ``profile``
+     - ``profile((0, 0), (0.8, 0), arc((0.8, 1), 0.5), quad((0.3, 1.4), (0, 1.6)))``: a start point, then each edge:
+       a point for a straight edge to it, or one of the three below; it closes itself back to the start
+     - (a profile, not a shape)
+   * - ``arc``
+     - ``arc((0.8, 1), 0.5)``: end, radius (turning left, counterclockwise, when positive; at least half the distance
+       between the ends, which draws a half circle)
+     - an edge
+   * - ``quad``
+     - ``quad((0.3, 1.4), (0, 1.6))``: control, end; a quadratic Bezier curve
+     - an edge
+   * - ``cubic``
+     - ``cubic((1, 0.3), (0.4, 0.9), (0.5, 1.2), 0.001)``: control1, control2, end, tolerance (optional; a
+       ten-thousandth of its control polygon's length unless given); a cubic Bezier curve, drawn as quadratic ones
+       within the tolerance
+     - one edge, however many pieces
+
+A profile has at most 96 edges, a cubic's pieces and the closing edge included, and must not cross itself. Edges are
+numbered as drawn, the closing edge last. In the ``revolve`` row above, ``edge0`` is the bottom, ``edge1`` the side,
+``edge2`` the top, and ``edge3`` the closing edge down the axis, which turns into a line, not a surface.
+
 Unbounded shapes
 ----------------
 
@@ -149,8 +191,9 @@ These reach to infinity. Used as a model's object they would fill the scene, so 
        ``"neovius"``), cell_size, thickness (of the walls)
      - one surface
    * - ``perlin``
-     - ``perlin(0.3, (2, 2, 2), 0.5, 3)``: noise_amplitude, noise_frequency, noise_persistence, noise_octaves; noise, not
-       a distance
+     - ``perlin(0.3, (2, 2, 2), 0.5, 3)``: noise_amplitude, noise_frequency, noise_persistence, noise_octaves;
+       noise, not a distance, and never negative: shift it down with ``offset`` before cutting a shape with it,
+       ``intersection(sphere(...), offset(perlin(...), 0.27))``
      - one surface
 
 Meshes

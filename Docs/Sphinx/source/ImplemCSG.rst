@@ -112,6 +112,9 @@ Analytic shapes
    * - ``LatticeSDF``
      - Walls of a given thickness along a triply periodic minimal surface (gyroid, Schwarz P, Schwarz D or
        diamond, Neovius), filling all of space
+   * - ``ProfileSDF``
+     - A closed outline of straight edges, circular arcs and Bezier curves (a ``Profile``), turned about the y axis
+       like a part on a lathe (``revolve()``) or extruded along y (``extrude()``)
 
 Each is a plain, trivially copyable value type with no base class and no virtual functions, in
 the same way as the mesh distance fields. Its ``signedDistance()`` and accessors are callable on
@@ -124,7 +127,7 @@ improved noise :cite:`Perlin2002`. The shapes share a few conventions:
 * **Placement first.** Each constructor takes where the shape is (a center, a corner, a tip or a
   point on it) before its sizes.
 * **One axis.** A shape with a built-in axis has it along y: the torus, both cones, the rounded
-  cylinder, the capped torus, the cut spheres, the wedge, the quadrics and the solid angle, and also the
+  cylinder, the capped torus, the cut spheres, the wedge, the quadrics, the solid angle and the profiles, and also the
   default-constructed versions of the others; ``Rotate`` turns them. ``CylinderSDF``, ``CapsuleSDF``,
   ``CappedConeSDF``, ``RoundConeSDF``, ``PolygonPrismSDF``, ``TubeSDF``, ``VesicaSDF``, ``HelixSDF`` and the
   pyramid take two end points and ``InfiniteCylinderSDF`` an axis index, so they can point anywhere. The regular
@@ -167,6 +170,24 @@ tape's evaluator larger):
   of the hyperboloid of two sheets, cut by an ``Intersection``.
 * ``LatticeSDF`` is the four surfaces. The walls are as thick as given where the surface's field is steepest, and
   thicker elsewhere; cut the lattice to a part with an ``Intersection``.
+* ``ProfileSDF`` is a profile turned or extruded. The profile, a
+  `Profile <doxygen/html/classEBGeometry_1_1Profile.html>`__, is drawn on the host from a first point, one edge at
+  a time: ``lineTo()``, ``arcTo()`` (an end and a signed radius, positive turning left), ``quadTo()`` (a quadratic
+  Bezier curve) and ``cubicTo()`` (a cubic one, drawn as quadratic ones within a tolerance); it closes itself with
+  a straight edge back to the start. ``ProfileSDF<T>::revolve(profile)`` turns its points (r, y) about the y axis,
+  every r at least 0, and ``ProfileSDF<T>::extrude(profile, height)`` sweeps its points (x, z) from y = 0 to the
+  height. Like the polyhedron, the edges are held in the shape itself: at most 96 (``Profile::MaxEdges``), a
+  cubic's pieces and the closing edge included. A profile must not cross itself. Its parts are its edges as drawn
+  (a cubic one part), and an extrusion's two ends after them. The :ref:`Chap:ExampleLathe` example turns one.
+
+  .. code-block:: c++
+
+     const Profile<T> outline = Profile<T>({0.0, 0.0})
+                                  .lineTo({0.8, 0.0})
+                                  .arcTo({0.8, 1.0}, 0.5)     // a bulge to r = 1.3
+                                  .quadTo({0.3, 1.4}, {0.4, 2.0})
+                                  .lineTo({0.0, 2.0});        // closes back down the axis
+     const ProfileSDF<T> part = ProfileSDF<T>::revolve(outline);
 
 A chain link is not a type of its own: it is a torus turned into the xy-plane and elongated along y,
 ``Elongate(Rotate(TorusSDF<T>(...), 90, 0), Vec3T<T>(0, h, 0))``, which gives the exact distance to it.

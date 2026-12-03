@@ -186,9 +186,10 @@ The keys
        step, by 0.1 a key (with Shift, 0.01). The panel's Explode button and its - and + do the same, and Type types
        the factor; R turns it off.
    * - E; Shift + E
-     - For a view of regions with domains, what the section plane shows, in turn: the whole active domain (each
-       point its own subdomain's function, so that the zero line is every boundary and interface); each
-       subdomain's function alone, what a cut-cell code cuts for it; then the visible regions'. Where the
+     - For a view of regions with domains, what the section plane shows, in turn, after the visible regions' it
+       shows at first: the whole active domain (each point its own subdomain's function, so that the zero line is
+       every boundary and interface); each subdomain's function alone, what a cut-cell code cuts for it; then the
+       visible regions' again. Where the
        domain shown does not compute, the plane is filled gray; Shift + E draws its lines there too, in another
        color.
    * - Enter; Shift + Enter; Ctrl + Enter; Backspace; J; Delete

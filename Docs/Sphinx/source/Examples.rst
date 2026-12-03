@@ -40,8 +40,8 @@ first group:
 #. :ref:`Chap:ExamplesStart`: :ref:`Shapes <Chap:ExampleShapes>`, :ref:`BasicCSG <Chap:ExampleBasicCSG>`,
    :ref:`LanguageCSG <Chap:ExampleLanguageCSG>`,
    :ref:`MeshSDF <Chap:ExampleMeshSDF>`.
-#. :ref:`Chap:ExamplesComposition`: :ref:`SmoothCSG <Chap:ExampleSmoothCSG>`, :ref:`Transforms
-   <Chap:ExampleTransforms>`, :ref:`Repetition <Chap:ExampleRepetition>`, :ref:`ValueOperations
+#. :ref:`Chap:ExamplesComposition`: :ref:`Lathe <Chap:ExampleLathe>`, :ref:`SmoothCSG <Chap:ExampleSmoothCSG>`,
+   :ref:`Transforms <Chap:ExampleTransforms>`, :ref:`Repetition <Chap:ExampleRepetition>`, :ref:`ValueOperations
    <Chap:ExampleValueOperations>`, :ref:`FusedCSG <Chap:ExampleFusedCSG>`.
 #. :ref:`Chap:ExamplesMeshes`: :ref:`MeshClosestPoint <Chap:ExampleMeshClosestPoint>`, :ref:`MeshCSG <Chap:ExampleMeshCSG>`,
    :ref:`Shell <Chap:ExampleShell>`.
