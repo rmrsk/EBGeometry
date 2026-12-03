@@ -1316,7 +1316,7 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
 
   // A flange narrowing along a cubic curve, drawn as pieces that bend by a few percent of their length, turned and
   // extruded; and a bulb whose curve turns over in y below its top. Most rays have a small slope in y: across the
-  // axis of a turned solid, in the outline's plane of an extruded one.
+  // axis of a turned solid, in the outline's plane of an extruded one; some have none.
   const Profile<T> flange = Profile<T>(V2(T(0), T(0)))
                               .lineTo(V2(T(1.2), T(0)))
                               .lineTo(V2(T(1.2), T(0.3)))
@@ -1342,7 +1342,8 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
     const Vec3                      high  = box.getHighCorner();
 
     for (int i = 0; i < 600; i++) {
-      const T slope = (i % 4 == 0) ? uniform(rng) : T(0.15) * uniform(rng);
+      // Every eighth ray is exactly level (across the axis, or in the plane).
+      const T slope = (i % 8 == 1) ? T(0) : (i % 4 == 0) ? uniform(rng) : T(0.15) * uniform(rng);
       const T angle = T(3.14159265) * uniform(rng);
 
       // Turned, the small slope is along the axis; extruded, it is out of the outline's plane.
@@ -1354,6 +1355,11 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
 
       for (size_t c = 0; c < 3; c++) {
         aim[c] = T(0.5) * (low[c] + high[c]) + T(0.5) * (high[c] - low[c]) * uniform(rng);
+      }
+
+      // The bulb's level rays at the heights where its curve turns over (from y = 2 to its top, about 2.057).
+      if (s == 1 && i % 8 == 1) {
+        aim[1] = T(2) + T(0.05) * T(0.5) * (uniform(rng) + T(1));
       }
 
       const RayT<T> ray{aim - T(4) * dir, dir};
