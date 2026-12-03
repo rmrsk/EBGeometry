@@ -3768,24 +3768,31 @@ Tape<T, UserPrimitives...>::acrossAtSurface(const uint32_t  a_region,
   const void*    base = this->base();
   const uint32_t n    = this->numRegionOperands();
 
-  // The surface's nearest point: the point moved along the solid's normal (by central differences) by its value.
+  T tolerance = T(0);
+
+  if constexpr (hasFeature<TapeFeature::Weld>) {
+    tolerance = m_layout.m_interfaceTolerance;
+  }
+
+  // The differencing step for the normal, and the step past the surface, smaller than any gap told apart from a
+  // contact; both above the rounding of the point's coordinates, which for a model far from the origin can exceed a
+  // small fraction of its diagonal.
   const BoundingVolumes::AABBT<T> box      = m_layout.m_boundingVolume;
   const T                         diagonal = (box.getHighCorner() - box.getLowCorner()).length();
   const T                         scale    = (diagonal > T(0) && diagonal < Math::Limits<T>::max()) ? diagonal : T(1);
-  const T                         h        = Math::max(T(1e-3) * std::abs(a_own), T(1e-6) * scale);
+  const T                         far      = T(16) * Math::Limits<T>::epsilon() *
+                Math::max(std::abs(a_point[0]), Math::max(std::abs(a_point[1]), std::abs(a_point[2])));
+  const T h      = Math::max(Math::max(T(1e-3) * std::abs(a_own), T(1e-6) * scale), far);
+  const T beyond = Math::max(T(1e-6) * scale, far);
 
-  Vec3T<T> normal = Vec3T<T>::zeros();
+  // How far the surface's nearest point, and the point just across it, can be from the point asked about.
+  const T reach = std::abs(a_own) + beyond;
 
-  for (int dir = 0; dir < 3; dir++) {
-    Vec3T<T> step = Vec3T<T>::zeros();
-
-    step[dir] = h;
-
-    normal[dir] = this->regionSolid(a_region, 0U, a_point + step) - this->regionSolid(a_region, 0U, a_point - step);
-  }
-
-  const T        length  = normal.length();
-  const Vec3T<T> nearest = (length > T(0)) ? a_point - (a_own / length) * normal : a_point;
+  // The surface's nearest point and the point just across it, found when a solid's surface passes near enough to
+  // need them.
+  bool     located = false;
+  Vec3T<T> nearest = a_point;
+  Vec3T<T> across  = a_point;
 
   // Whether a region is cut by the mask that cuts the region asked about there.
   const auto cut = [&](const uint32_t a_other) {
@@ -3802,8 +3809,50 @@ Tape<T, UserPrimitives...>::acrossAtSurface(const uint32_t  a_region,
   };
 
   for (uint32_t m = n; m > 0U; m--) {
-    if (m != a_region && (a_cutBy == Subdomains::None || !cut(m)) &&
-        this->regionSolid(m, 0U, nearest) <= m_layout.m_interfaceTolerance) {
+    if (m == a_region || (a_cutBy != Subdomains::None && cut(m))) {
+      continue;
+    }
+
+    const T value = this->regionSolid(m, 0U, a_point);
+
+    // A point outside the region is across its surface already: the region holding it is across. Inside, one holding
+    // it may lie under the surface instead. Holding the point by more than the reach, it holds the point just across;
+    // missing it by more than the reach and the tolerance, it reaches neither point.
+    if ((a_own > T(0) && value < T(0)) || value + reach < T(0)) {
+      return m;
+    }
+
+    if (value - reach > tolerance) {
+      continue;
+    }
+
+    if (!located) {
+      Vec3T<T> normal = Vec3T<T>::zeros();
+
+      for (int dir = 0; dir < 3; dir++) {
+        Vec3T<T> step = Vec3T<T>::zeros();
+
+        step[dir] = h;
+
+        normal[dir] = this->regionSolid(a_region, 0U, a_point + step) - this->regionSolid(a_region, 0U, a_point - step);
+      }
+
+      const T length = normal.length();
+
+      if (length > T(0)) {
+        nearest = a_point - (a_own / length) * normal;
+        across  = nearest + (beyond / length) * normal;
+      }
+
+      located = true;
+    }
+
+    // Across: it holds the point just across, or reaches the surface within the tolerance and comes nearer out of the
+    // region (a face flush under the surface recedes instead).
+    const T atSurface = this->regionSolid(m, 0U, nearest);
+    const T outside   = this->regionSolid(m, 0U, across);
+
+    if (outside < T(0) || (atSurface <= tolerance && outside < atSurface)) {
       return m;
     }
   }
@@ -4591,56 +4640,21 @@ Tape<T, UserPrimitives...>::closestSurface(const Vec3T<T>& a_point, const uint32
     }
   }
 
-  // Whether a region is cut by that mask.
-  const auto cut = [&](const uint32_t a_other) {
-    const uint32_t other = m_layout.m_regionPrograms.at(base, a_other);
-    const uint32_t count = m_layout.m_regionPrograms.at(base, other);
-
-    for (uint32_t i = 0; i < count; i++) {
-      if (m_layout.m_regionPrograms.at(base, other + 1U + i) == cutBy) {
-        return true;
-      }
-    }
-
-    return false;
-  };
-
-  // The nearest other region's solid, for the search below.
-  if constexpr (hasFeature<TapeFeature::Weld>) {
-    T nearestOther = Math::Limits<T>::max();
-
-    for (uint32_t m = n; m > (byLater ? met : 0U); m--) {
-      if (m != a_region && (cutBy == Subdomains::None || !cut(m))) {
-        const T value = this->regionSolid(m, 0U, a_point);
-
-        nearestOther = Math::min(nearestOther, value);
-
-        if (value < T(0)) {
-          across = m;
-
-          break;
-        }
-      }
-    }
-
-    // Across the region's own surface with no other region holding the point: the point may lie deeper than another
-    // region reaches into this one (a region flush with it, or welded to it across a gap). The last region whose solid
-    // reaches the surface's nearest point, within the tolerance, is across; the background only if none does. The
-    // nearest point is the point moved along the solid's normal (by central differences) by its value.
-    // A region reaches the surface's nearest point, |own| away, within the tolerance only if its solid is within |own|
-    // plus the tolerance of the point: only then is the nearest point sought.
-    if (!byLater && across == 0U && n > 1U && nearestOther <= m_layout.m_interfaceTolerance + std::abs(own.m_value)) {
-      across = this->acrossAtSurface(a_region, own.m_value, cutBy, a_point);
-    }
-  }
-  else {
-    for (uint32_t m = n; m > (byLater ? met : 0U); m--) {
-      if (m != a_region && (cutBy == Subdomains::None || !cut(m)) && this->regionSolid(m, 0U, a_point) < T(0)) {
+  // Across an interface with a later region, one later still that holds the point lies on top of it there.
+  if (byLater) {
+    for (uint32_t m = n; m > met; m--) {
+      if (m != a_region && this->regionSolid(m, 0U, a_point) < T(0)) {
         across = m;
 
         break;
       }
     }
+  }
+  // Across the region's own surface, the region just across it (acrossAtSurface()): the point may lie deeper than
+  // another region reaches into this one (a region flush with it, or welded to it across a gap), and a region holding
+  // the point may lie flush under the surface instead of across it.
+  else if (n > 1U) {
+    across = this->acrossAtSurface(a_region, own.m_value, cutBy, a_point);
   }
 
   surface.m_ownerRegion      = a_region;

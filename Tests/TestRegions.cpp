@@ -2139,6 +2139,26 @@ TEMPLATE_TEST_CASE("findNearGaps: regions a thin layer of the background separat
   // A wider width finds the second gap too; none is found in an object of one region.
   CHECK(findNearGaps(tape, 0.05).size() == 2U);
   CHECK(findNearGaps(Tape(pool, BoxSDF<T>(Vec3::zeros(), Vec3::ones()))).empty());
+
+  // A ray that grazes a bore crosses a short stretch of the background between two stretches of one region, but no
+  // gap: the stretch is far longer than the background is deep there. A cube from -1 to 1, bored along z, its bore's
+  // radius a hundred-thousandth more than the height of a row of the rays along x (the 41st of the 64 the default
+  // resolution runs over the cube, where SurfacePiecesDetail::ScanJitter places it), so that row's rays cross the bore
+  // over a chord of about 5e-3, within twice the width, 1e-3 of the diagonal, and 1e-5 deep. A small sphere in a
+  // corner is the second region.
+  const T row40 = T(-1) + (T(40) + T(SurfacePiecesDetail::ScanJitter)) * T(2) / T(64);
+
+  const Expr<T> bored =
+    Overlay(Difference(BoxSDF<T>(-Vec3::ones(), Vec3::ones()),
+                       CylinderSDF<T>(Vec3(T(0), T(0), T(-2)), Vec3(T(0), T(0), T(2)), std::abs(row40) + T(1e-5))),
+            SphereSDF<T>(Vec3(T(0.7), T(0.7), T(0.7)), T(0.2)));
+
+  const Tape boredTape(pool, bored);
+
+  REQUIRE(boredTape.region(Vec3(T(0), row40, T(0.3))) == 0U);
+  REQUIRE(boredTape.region(Vec3(T(-0.01), row40, T(0.3))) == 1U);
+
+  CHECK(findNearGaps(boredTape, 1e-3, 64U).empty());
 }
 
 namespace {
@@ -2324,12 +2344,16 @@ TEMPLATE_TEST_CASE("Tape: a gap wider than the interface tolerance, or any gap a
   }
 
   // Exactly flush at the default tolerance, 0: an exact tie, which names the later cube's face, with it across, from either
-  // side.
-  {
-    const Tape flush(pool, cubePair<T>(T(0)));
+  // side. Also with the pair 500 from the origin, where a step past the face shorter than the coordinates' rounding
+  // would be lost, and the first cube, flush across the second's face, not found.
+  for (const T offset : {T(0), T(500)}) {
+    INFO("offset " << static_cast<double>(offset));
 
-    const SurfaceRef<T> fromFirst  = flush.closestSurface(Vec3(T(0.9), T(0.5), T(0.5)), 1U);
-    const SurfaceRef<T> fromSecond = flush.closestSurface(Vec3(T(1.1), T(0.5), T(0.5)), 2U);
+    const Vec3 shift(offset, offset, offset);
+    const Tape flush(pool, Translate(cubePair<T>(T(0)), shift));
+
+    const SurfaceRef<T> fromFirst  = flush.closestSurface(shift + Vec3(T(0.9), T(0.5), T(0.5)), 1U);
+    const SurfaceRef<T> fromSecond = flush.closestSurface(shift + Vec3(T(1.1), T(0.5), T(0.5)), 2U);
 
     CHECK(fromFirst.m_leaf == 1U);
     CHECK(fromFirst.m_neighborRegion == 2U);
@@ -2415,6 +2439,39 @@ TEMPLATE_TEST_CASE("Tape: faces side by side in one plane are not welded, and fu
   REQUIRE(entry.m_hit.hit());
   CHECK(entry.m_surface.m_ownerRegion == 0U);
   CHECK(entry.m_surface.m_neighborRegion == 2U);
+
+  // The channel's caps, from the channel, at this tolerance and at the default, 0: the background is across them, not
+  // the block, whose end face lies flush beneath them on the channel's side. On the cap, and just inside it; and the
+  // same with the block and its channel 500 away from the origin, about a hundred of their diagonals, where the
+  // coordinates round far more coarsely than near it.
+  for (const T offset : {T(0), T(500)}) {
+    const Vec3 shift(offset, offset, offset);
+
+    const BoxSDF<T>      farBlock(shift, shift + Vec3(T(4), T(1), T(2)));
+    const CylinderSDF<T> farChannel(shift + Vec3(T(0), T(0.5), T(1)), shift + Vec3(T(4), T(0.5), T(1)), T(0.25));
+
+    for (const double tolerance : {1e-3, 0.0}) {
+      TapeOptions capOptions;
+
+      capOptions.m_interfaceTolerance = tolerance;
+
+      const Tape capTape(pool, Overlay(farBlock, farChannel), capOptions);
+
+      for (const Vec3& p : {Vec3(T(0), T(0.5), T(1)),
+                            Vec3(T(0), T(0.6), T(1.1)),
+                            Vec3(T(1e-6), T(0.4), T(0.95)),
+                            Vec3(T(4), T(0.55), T(0.9)),
+                            Vec3(T(4) - T(1e-6), T(0.5), T(1))}) {
+        INFO("offset " << static_cast<double>(offset) << ", tolerance " << tolerance << ", point " << p);
+
+        const SurfaceRef<T> cap = capTape.closestSurface(shift + p, 2U);
+
+        CHECK(cap.m_leaf == 1U);
+        CHECK(cap.m_ownerRegion == 2U);
+        CHECK(cap.m_neighborRegion == 0U);
+      }
+    }
+  }
 
   // Away from the band within the tolerance of both solids, each region's function is the plain one, exactly.
   for (const Vec3& p : {Vec3(T(1), T(0.1), T(0.3)),
