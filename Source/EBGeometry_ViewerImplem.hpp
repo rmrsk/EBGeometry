@@ -5783,16 +5783,6 @@ run(const S&                           a_shape,
           }
 
           if (sectionMode == 0) {
-            if constexpr (hasRegionVisibility<S>) {
-              RegionSettings& regions = settings.m_regions;
-
-              if (names.getNumDomains() > 0U && !regions.m_sectionDomain && regions.m_sectionRegions == 0U) {
-                regions.m_sectionDomain = true;
-
-                sectionSubdomains();
-              }
-            }
-
             sectionMode   = 2;
             sectionOffset = T(0);
           }
@@ -6058,18 +6048,7 @@ run(const S&                           a_shape,
             sectionMode = 0;
           }
           else {
-            // Turned on with domains registered, the plane shows the active domain first.
-            if constexpr (hasRegionVisibility<S>) {
-              RegionSettings& regions = settings.m_regions;
-
-              if (sectionMode == 0 && names.getNumDomains() > 0U && !regions.m_sectionDomain &&
-                  regions.m_sectionRegions == 0U) {
-                regions.m_sectionDomain = true;
-
-                sectionSubdomains();
-              }
-            }
-
+            // The plane shows what it showed last: the visible regions' at first, a domain's after E.
             sectionMode = (sectionMode < 2) ? 2 : 2 + (sectionMode - 1) % 3;
           }
 
