@@ -2109,9 +2109,9 @@ polynomialRoots(const T* a_c, int a_degree, const T a_lo, const T a_hi, T* a_roo
 }
 
 /**
- * @brief An edge's curve as the conic F(x) = 0 it lies on, in the profile's plane, F(x) = a x0^2 + b x0 x1 + c x1^2 +
- * d x0 + e x1 + f: a line, the arc's circle, the Bezier curve's parabola (from its barycentric coordinates in the
- * triangle of its ends and control point, l1^2 = 4 l0 l2 on it).
+ * @brief A straight edge's or an arc's curve as the conic F(x) = 0 it lies on, in the profile's plane, F(x) = a x0^2 +
+ * b x0 x1 + c x1^2 + d x0 + e x1 + f: a line, or the arc's circle. A Bezier curve's crossings are not taken from its
+ * conic (see turnedCurveCrossings()).
  * @tparam T Floating-point precision.
  */
 template <class T>
@@ -2186,11 +2186,9 @@ profileEdgeIn(const ProfileSDF<T>& a_shape, const uint32_t a_edge) noexcept
 }
 
 /**
- * @brief An edge's conic (see ProfileConic). A Bezier curve's comes from its barycentric coordinates in the triangle
- * of its ends and control point, (l0, l1, l2), with l1^2 = 4 l0 l2 on its parabola; it degenerates as the curve
- * straightens, which is why curves are solved in double precision.
+ * @brief A straight edge's or an arc's conic (see ProfileConic).
  * @tparam R Working precision.
- * @param[in] a_edge The edge.
+ * @param[in] a_edge The edge, a straight one or an arc.
  * @return The conic.
  */
 template <class R>
@@ -2213,33 +2211,6 @@ profileConic(const ProfileEdgeIn<R>& a_edge) noexcept
     conic.m_c[3] = n0;
     conic.m_c[4] = n1;
     conic.m_c[5] = -(n0 * a[0] + n1 * a[1]);
-  }
-  else if (a_edge.m_kind == ProfileEdge::Quad) {
-    // Each barycentric coordinate is (cross(v, p) + h) / area: its gradient is (-v.y, v.x) / area.
-    const R        area = ProfileDetail::cross(c - a, b - a);
-    const Vec2T<R> v[3] = {b - c, a - b, c - a};
-    const R        h[3] = {ProfileDetail::cross(c, b), ProfileDetail::cross(b, a), ProfileDetail::cross(a, c)};
-
-    R l[3][3];
-
-    for (int i = 0; i < 3; i++) {
-      l[i][0] = -v[i][1] / area;
-      l[i][1] = v[i][0] / area;
-      l[i][2] = h[i] / area;
-    }
-
-    // l1^2 - 4 l0 l2, each a product of two affine functions.
-    const auto product = [&conic](const R* a_f, const R* a_g, const R a_scale) {
-      conic.m_c[0] += a_scale * a_f[0] * a_g[0];
-      conic.m_c[1] += a_scale * (a_f[0] * a_g[1] + a_f[1] * a_g[0]);
-      conic.m_c[2] += a_scale * a_f[1] * a_g[1];
-      conic.m_c[3] += a_scale * (a_f[0] * a_g[2] + a_f[2] * a_g[0]);
-      conic.m_c[4] += a_scale * (a_f[1] * a_g[2] + a_f[2] * a_g[1]);
-      conic.m_c[5] += a_scale * a_f[2] * a_g[2];
-    };
-
-    product(l[1], l[1], R(1));
-    product(l[0], l[2], R(-4));
   }
   else {
     // The circle, divided by its radius so that the gradient is of unit length on it.
@@ -2297,10 +2268,10 @@ quadParameter(const Vec2T<R>& a_a, const Vec2T<R>& a_c, const Vec2T<R>& a_b, con
 }
 
 /**
- * @brief Whether a point of an edge's conic lies on the edge, within a slack that keeps a ray through a corner from
- * slipping between the two edges there. A Bezier curve's point is placed by its parameter (quadParameter()).
+ * @brief Whether a point of a straight edge's or an arc's conic lies on the edge, within a slack that keeps a ray
+ * through a corner from slipping between the two edges there.
  * @tparam R Working precision.
- * @param[in] a_edge  The edge.
+ * @param[in] a_edge  The edge, a straight one or an arc.
  * @param[in] a_point The point, in the profile's plane.
  * @return Whether it does.
  */
@@ -2319,12 +2290,6 @@ onProfileEdge(const ProfileEdgeIn<R>& a_edge, const Vec2T<R>& a_point) noexcept
     const R        s  = dot(a_point - a, ab) / dot(ab, ab);
 
     return s >= -slack && s <= R(1) + slack;
-  }
-
-  if (a_edge.m_kind == ProfileEdge::Quad) {
-    const R u = quadParameter(a, c, b, a_point);
-
-    return u >= -slack && u <= R(1) + slack;
   }
 
   // Within the arc's sweep, widened by the slack at both ends.
@@ -2346,7 +2311,7 @@ onProfileEdge(const ProfileEdgeIn<R>& a_edge, const Vec2T<R>& a_point) noexcept
  * edge. Without an r term (an arc centered on the axis, a straight edge across it) F is P, and solved as it is. Each
  * root is polished by Newton steps on F itself, which keeps the accuracy squaring loses.
  * @tparam R Working precision.
- * @param[in]  a_edge  The edge.
+ * @param[in]  a_edge  The edge, a straight one or an arc.
  * @param[in]  a_q     q's coefficients, constant term first.
  * @param[in]  a_y     y's coefficients.
  * @param[in]  a_span  The parameter's range.
@@ -2434,12 +2399,393 @@ turnedEdgeCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y, 
 }
 
 /**
+ * @brief The crossings of a turned profile's quadratic Bezier curve on one stretch of its parameter, with t eliminated
+ * (see turnedCurveCrossings()): y1^2 R(u)^2 = y1^2 q((Y(u) - y0) / y1), of degree four in u.
+ * @tparam P Working precision.
+ * @param[in]  a_edge  The edge, a Bezier curve.
+ * @param[in]  a_q     q's coefficients, constant term first.
+ * @param[in]  a_y     y's coefficients.
+ * @param[in]  a_span  The ray parameter's range.
+ * @param[in]  a_uA    The stretch's start.
+ * @param[in]  a_uB    Its end.
+ * @param[out] a_roots The crossings.
+ * @param[in]  a_room  How many a_roots can take.
+ * @return How many.
+ */
+template <class P>
+EBGEOMETRY_HOST_DEVICE
+inline int
+turnedCurveRootsInU(const ProfileEdgeIn<P>& a_edge,
+                    const P*                a_q,
+                    const P*                a_y,
+                    const P                 a_span,
+                    const P                 a_uA,
+                    const P                 a_uB,
+                    P*                      a_roots,
+                    const int               a_room) noexcept
+{
+  const Vec2T<P>& a  = a_edge.m_a;
+  const Vec2T<P>  g  = a_edge.m_c - a;
+  const Vec2T<P>  k  = a - P(2) * a_edge.m_c + a_edge.m_b;
+  const P         y0 = a_y[0];
+  const P         y1 = a_y[1];
+
+  // y1^2 R(u)^2 - qa s^2 - qb y1 s - qc y1^2 = 0, with s = Y(u) - y0.
+  const P r[3] = {a[0], P(2) * g[0], k[0]};
+  const P h[3] = {a[1] - y0, P(2) * g[1], k[1]};
+
+  P coefficients[5] = {P(0), P(0), P(0), P(0), P(0)};
+
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 3; j++) {
+      coefficients[i + j] += y1 * y1 * r[i] * r[j] - a_q[2] * h[i] * h[j];
+    }
+
+    coefficients[i] -= a_q[1] * y1 * h[i];
+  }
+
+  coefficients[0] -= a_q[0] * y1 * y1;
+
+  P         us[4];
+  const int count = polynomialRoots(coefficients, 4, a_uA, a_uB, us);
+  int       found = 0;
+
+  for (int i = 0; i < count && found < a_room; i++) {
+    const P t = (a[1] + us[i] * (P(2) * g[1] + us[i] * k[1]) - y0) / y1;
+
+    if (t >= P(0) && t <= a_span) {
+      a_roots[found++] = t;
+    }
+  }
+
+  return found;
+}
+
+/**
+ * @brief Where a ray crosses the surface a quadratic Bezier curve of a turned profile sweeps, within [0, a_span] of a
+ * parameter from a point of the ray.
+ * @details The curve is (R(u), Y(u)) = a + 2 u g + u^2 k for u in [0, 1] (g = c - a, k = a - 2 c + b), and a point
+ * of the ray is at r^2 = q(t) from the axis and at height y(t), linear. The crossings are solved in the curve's
+ * parameter, not from its conic: the conic degenerates to a double line as the curve straightens, and its roots then
+ * lose about the square of the curve's relative bend in accuracy, which the short pieces a cubic is drawn as cannot
+ * afford in single precision. On each stretch of u on which Y is monotone (split where the curve turns in y), one of
+ * two equations is solved:
+ * - Where the ray climbs steeply enough, t = (Y(u) - y0) / y1 is eliminated: y1^2 R(u)^2 = y1^2 q(t(u)) is of degree
+ *   four in u, with its roots on the stretch. It is badly conditioned for a ray across the axis (y1 small), whose two
+ *   crossings at one height share nearly one u.
+ * - Otherwise u is taken from the height, u(t) = Y^-1(y(t)), and h(t) = q(t) - R(u(t))^2 is solved over the ray's
+ *   stretch of t. It is used only where h'' = 2 qa - y1^2 d^2(R^2)/dY^2 >= qa, by a bound on d^2(R^2)/dY^2 at the
+ *   stretch's ends and middle: h is convex, with at most two roots, one on each side of its minimum, each found by
+ *   Newton steps kept within a bisection bracket.
+ * The stretches are also split where the curve's slope passes 45 degrees, so that a steep stretch has a finite bound
+ * even beside a turn in y. A flat stretch crossed by a ray within about 27 degrees of the plane across the axis leaves
+ * the first equation too badly conditioned for single precision, and only it is solved in double precision.
+ * As R(u) >= 0 on a turned profile, r = R(u) follows from r^2 = R(u)^2, and no root is mirrored. The curve's ends are
+ * widened by a slack that keeps a ray through the corner with the next edge from slipping between the two.
+ * @tparam R Working precision.
+ * @param[in]  a_edge  The edge, a Bezier curve.
+ * @param[in]  a_q     q's coefficients, constant term first.
+ * @param[in]  a_y     y's coefficients.
+ * @param[in]  a_span  The parameter's range.
+ * @param[out] a_roots The crossings (at most sixteen).
+ * @return How many.
+ */
+template <class R>
+EBGEOMETRY_HOST_DEVICE
+inline int
+turnedCurveCrossings(const ProfileEdgeIn<R>& a_edge, const R* a_q, const R* a_y, const R a_span, R* a_roots) noexcept
+{
+  const Vec2T<R>& a = a_edge.m_a;
+  const Vec2T<R>  g = a_edge.m_c - a;
+  const Vec2T<R>  k = a - R(2) * a_edge.m_c + a_edge.m_b;
+
+  const R qc = a_q[0];
+  const R qb = a_q[1];
+  const R qa = a_q[2];
+  const R y0 = a_y[0];
+  const R y1 = a_y[1];
+
+  const auto radius = [&](const R a_u) { return a[0] + a_u * (R(2) * g[0] + a_u * k[0]); };
+  const auto height = [&](const R a_u) { return a[1] + a_u * (R(2) * g[1] + a_u * k[1]); };
+  const auto dR     = [&](const R a_u) { return R(2) * (g[0] + a_u * k[0]); };
+  const auto dY     = [&](const R a_u) { return R(2) * (g[1] + a_u * k[1]); };
+
+  // d^2(R^2)/dY^2 = 2 (dR/dY)^2 + 2 R d^2R/dY^2.
+  const auto bend = [&](const R a_u) {
+    const R ru = dR(a_u);
+    const R yu = dY(a_u);
+    const R ry = ru / yu;
+
+    return std::abs(R(2) * ry * ry + R(2) * radius(a_u) * (R(2) * k[0] * yu - R(2) * k[1] * ru) / (yu * yu * yu));
+  };
+
+  // The stretches between where the curve turns in y (Y' = 0) and where its slope passes 45 degrees (Y' = R' or Y' =
+  // -R'), the curve's ends widened by the slack: on each, Y is monotone, and the curve is either steep, where the
+  // bound on d^2(R^2)/dY^2 is finite, or flat.
+  const R slack = R(16) * Math::Limits<R>::epsilon();
+
+  R   cuts[5] = {-slack, R(1) + slack, R(0), R(0), R(0)};
+  int numCuts = 2;
+
+  const R numerators[3]   = {-g[1], g[0] - g[1], -g[0] - g[1]};
+  const R denominators[3] = {k[1], k[1] - k[0], k[1] + k[0]};
+
+  for (int i = 0; i < 3; i++) {
+    if (denominators[i] != R(0)) {
+      const R u = numerators[i] / denominators[i];
+
+      if (u > R(0) && u < R(1)) {
+        // Inserted in order.
+        int j = numCuts - 1;
+
+        cuts[numCuts++] = cuts[j];
+
+        while (j > 0 && cuts[j - 1] > u) {
+          cuts[j] = cuts[j - 1];
+          j--;
+        }
+
+        cuts[j] = u;
+      }
+    }
+  }
+
+  int found = 0;
+
+  for (int s = 0; s + 1 < numCuts; s++) {
+    const R uA = cuts[s];
+    const R uB = cuts[s + 1];
+
+    const R samples[3] = {uA, R(0.5) * (uA + uB), uB};
+
+    R    largest = R(0);
+    bool bounded = true;
+
+    for (int i = 0; i < 3; i++) {
+      const R b = bend(samples[i]);
+
+      bounded = bounded && std::isfinite(b);
+      largest = Math::max(largest, b);
+    }
+
+    if (!(bounded && y1 * y1 * largest <= qa)) {
+      // t eliminated, in double precision for a flat stretch crossed by a ray within about 27 degrees of the plane
+      // across the axis, where single precision loses too much.
+      if (std::is_same_v<R, double> || y1 * y1 >= R(0.25) * qa) {
+        found += turnedCurveRootsInU<R>(a_edge, a_q, a_y, a_span, uA, uB, a_roots + found, 16 - found);
+      }
+      else {
+        const ProfileEdgeIn<double> edge{a_edge.m_kind,
+                                         Vec2T<double>(double(a[0]), double(a[1])),
+                                         Vec2T<double>(double(a_edge.m_b[0]), double(a_edge.m_b[1])),
+                                         Vec2T<double>(double(a_edge.m_c[0]), double(a_edge.m_c[1]))};
+
+        const double q[3] = {double(qc), double(qb), double(qa)};
+        const double y[2] = {double(y0), double(y1)};
+
+        double    roots[4];
+        const int count = turnedCurveRootsInU<double>(edge, q, y, double(a_span), double(uA), double(uB), roots, 4);
+
+        for (int i = 0; i < count && found < 16; i++) {
+          a_roots[found++] = R(roots[i]);
+        }
+      }
+
+      continue;
+    }
+
+    // u from the height: the ray's stretch of t within the stretch's heights.
+    const R yA = height(uA);
+    const R yB = height(uB);
+
+    R tA = R(0);
+    R tB = a_span;
+
+    if (y1 != R(0)) {
+      const R t0 = (yA - y0) / y1;
+      const R t1 = (yB - y0) / y1;
+
+      tA = Math::max(tA, Math::min(t0, t1));
+      tB = Math::min(tB, Math::max(t0, t1));
+    }
+    else if (y0 < Math::min(yA, yB) || y0 > Math::max(yA, yB)) {
+      continue;
+    }
+
+    if (!(tA <= tB)) {
+      continue;
+    }
+
+    // The root of k1 u^2 + 2 g1 u + (a1 - y) = 0 on the stretch, where g1 + k1 u has the sign Y grows with along it.
+    const R grows = (g[1] + k[1] * R(0.5) * (uA + uB) >= R(0)) ? R(1) : R(-1);
+
+    const auto parameter = [&](const R a_t) {
+      const R c0 = a[1] - (y0 + y1 * a_t);
+
+      R u;
+
+      if (std::abs(k[1]) <= R(16) * Math::Limits<R>::epsilon() * std::abs(g[1])) {
+        u = -c0 / (R(2) * g[1]);
+      }
+      else {
+        const R root = grows * std::sqrt(Math::max(g[1] * g[1] - k[1] * c0, R(0)));
+
+        u = (g[1] * root > R(0)) ? -c0 / (g[1] + root) : (root - g[1]) / k[1];
+      }
+
+      return Math::clamp(u, uA, uB);
+    };
+
+    const auto h = [&](const R a_t) {
+      const R r = radius(parameter(a_t));
+
+      return (qa * a_t + qb) * a_t + qc - r * r;
+    };
+
+    const auto dh = [&](const R a_t) {
+      const R u  = parameter(a_t);
+      const R yu = dY(u);
+
+      return R(2) * qa * a_t + qb - ((yu != R(0)) ? R(2) * radius(u) * dR(u) / yu * y1 : R(0));
+    };
+
+    // The minimum, where h' (increasing) changes sign.
+    R tMin = tA;
+
+    if (dh(tB) <= R(0)) {
+      tMin = tB;
+    }
+    else if (dh(tA) < R(0)) {
+      R lo = tA;
+      R hi = tB;
+
+      for (int i = 0; i < 64 && hi - lo > R(4) * Math::Limits<R>::epsilon() * Math::max(std::abs(hi), R(1)); i++) {
+        const R m = R(0.5) * (lo + hi);
+
+        if (dh(m) < R(0)) {
+          lo = m;
+        }
+        else {
+          hi = m;
+        }
+      }
+
+      tMin = R(0.5) * (lo + hi);
+    }
+
+    if (!(h(tMin) < R(0))) {
+      continue;
+    }
+
+    // A root on each side of the minimum whose end is outside the surface.
+    const auto root = [&](R a_lo, R a_hi) {
+      R fLo = h(a_lo);
+      R x   = R(0.5) * (a_lo + a_hi);
+
+      for (int i = 0; i < 64; i++) {
+        const R f = h(x);
+
+        if (f == R(0)) {
+          break;
+        }
+
+        if ((f > R(0)) == (fLo > R(0))) {
+          a_lo = x;
+          fLo  = f;
+        }
+        else {
+          a_hi = x;
+        }
+
+        const R df   = dh(x);
+        R       step = (df != R(0)) ? x - f / df : x;
+
+        if (!(step > Math::min(a_lo, a_hi) && step < Math::max(a_lo, a_hi))) {
+          step = R(0.5) * (a_lo + a_hi);
+        }
+
+        if (std::abs(step - x) <= R(4) * Math::Limits<R>::epsilon() * Math::max(std::abs(x), std::abs(a_hi - a_lo))) {
+          x = step;
+
+          break;
+        }
+
+        x = step;
+      }
+
+      return x;
+    };
+
+    if (tMin > tA && h(tA) >= R(0)) {
+      a_roots[found++] = root(tA, tMin);
+    }
+
+    if (tB > tMin && h(tB) >= R(0)) {
+      a_roots[found++] = root(tMin, tB);
+    }
+  }
+
+  return found;
+}
+
+/**
+ * @brief Where a ray crosses the surface a quadratic Bezier curve of an extruded profile sweeps, within [0, a_span]
+ * of a parameter from a point of the ray.
+ * @details In the profile's plane the ray is p(t) = p0 + t p1, and the curve B(u) = a + 2 u g + u^2 k. The ray meets
+ * the curve where cross(p1, B(u) - p0) = 0, a quadratic in u, at t = dot(B(u) - p0, p1) / |p1|^2. Solved in the
+ * curve's parameter rather than from its conic, which degenerates as the curve straightens. The curve's ends are
+ * widened by a slack, as for turnedCurveCrossings().
+ * @tparam R Working precision.
+ * @param[in]  a_edge  The edge, a Bezier curve.
+ * @param[in]  a_p0    The ray's point at the parameter's start, in the plane.
+ * @param[in]  a_p1    The ray's direction, in the plane.
+ * @param[in]  a_span  The parameter's range.
+ * @param[out] a_roots The crossings (at most two).
+ * @return How many.
+ */
+template <class R>
+EBGEOMETRY_HOST_DEVICE
+inline int
+extrudedCurveCrossings(
+  const ProfileEdgeIn<R>& a_edge, const Vec2T<R>& a_p0, const Vec2T<R>& a_p1, const R a_span, R* a_roots) noexcept
+{
+  const R length = dot(a_p1, a_p1);
+
+  if (!(length > R(0))) {
+    return 0;
+  }
+
+  const Vec2T<R> w     = a_edge.m_a - a_p0;
+  const Vec2T<R> g     = a_edge.m_c - a_edge.m_a;
+  const Vec2T<R> k     = a_edge.m_a - R(2) * a_edge.m_c + a_edge.m_b;
+  const R        slack = R(16) * Math::Limits<R>::epsilon();
+
+  const R coefficients[3] = {
+    ProfileDetail::cross(a_p1, w), R(2) * ProfileDetail::cross(a_p1, g), ProfileDetail::cross(a_p1, k)};
+
+  R         us[4];
+  const int count = polynomialRoots(coefficients, 2, -slack, R(1) + slack, us);
+  int       found = 0;
+
+  for (int i = 0; i < count; i++) {
+    const R t = dot(w + us[i] * (R(2) * g + us[i] * k), a_p1) / length;
+
+    if (t >= R(0) && t <= a_span) {
+      a_roots[found++] = t;
+    }
+  }
+
+  return found;
+}
+
+/**
  * @brief The first crossing of a profile's solid along a ray within an interval, from the roots of each edge's
  * surface (and an extrusion's ends): its parameter, and the edge it is on (ProfileSDF::MaxEdges and the next for an
  * extrusion's ends at y = 0 and at its height).
  * @details The ray is taken from its point at the interval's start, so that the polynomials are in a parameter of the
  * shape's size, and edges whose box misses the ray's trace in the profile's plane are skipped. Turned, each edge's
- * crossings are those of turnedEdgeCrossings(), a Bezier curve's found in double precision. Out of line on a device.
+ * crossings are those of turnedEdgeCrossings(), or of turnedCurveCrossings() for a Bezier curve; extruded, a Bezier
+ * curve's are those of extrudedCurveCrossings(). Out of line on a device.
  * @tparam T Floating-point precision.
  * @param[in]  a_shape     The solid.
  * @param[in]  a_ray       Ray, with a unit direction.
@@ -2523,14 +2869,11 @@ profileNextCrossing(const ProfileSDF<T>& a_shape,
       }
 
       if (kind == ProfileEdge::Quad) {
-        const double qd[3] = {double(q[0]), double(q[1]), double(q[2])};
-        const double yd[2] = {double(y[0]), double(y[1])};
-
-        double    roots[4];
-        const int count = turnedEdgeCrossings(profileEdgeIn<double>(a_shape, e), qd, yd, double(span), roots);
+        T         roots[16];
+        const int count = turnedCurveCrossings(profileEdgeIn<T>(a_shape, e), q, y, span, roots);
 
         for (int i = 0; i < count; i++) {
-          consider(T(roots[i]), e);
+          consider(roots[i], e);
         }
       }
       else {
@@ -2556,42 +2899,40 @@ profileNextCrossing(const ProfileSDF<T>& a_shape,
     for (uint32_t e = 0; e < a_shape.getNumEdges(); e++) {
       const bool quad = a_shape.getEdgeKind(e) == ProfileEdge::Quad;
 
-      // The roots of F(u(t), v(t)), in double precision for a curve.
-      const auto crossings = [&](const auto a_zero) {
-        using R = std::remove_cv_t<decltype(a_zero)>;
+      const ProfileEdgeIn<T> edge = profileEdgeIn<T>(a_shape, e);
 
-        const ProfileEdgeIn<R> edge  = profileEdgeIn<R>(a_shape, e);
-        const ProfileConic<R>  conic = profileConic(edge);
-        const R*               k     = conic.m_c;
-
-        const R u0 = R(o[0]);
-        const R u1 = R(d[0]);
-        const R v0 = R(o[2]);
-        const R v1 = R(d[2]);
-
-        const R coefficients[3] = {conic.at(u0, v0),
-                                   R(2) * k[0] * u0 * u1 + k[1] * (u0 * v1 + v0 * u1) + R(2) * k[2] * v0 * v1 +
-                                     k[3] * u1 + k[4] * v1,
-                                   k[0] * u1 * u1 + k[1] * u1 * v1 + k[2] * v1 * v1};
-
-        R         roots[4];
-        const int count = polynomialRoots(coefficients, 2, R(0), R(span), roots);
-
-        for (int i = 0; i < count; i++) {
-          const T y = o[1] + d[1] * T(roots[i]);
-
-          if (y >= -slack && y <= height + slack &&
-              onProfileEdge(edge, Vec2T<R>(u0 + u1 * roots[i], v0 + v1 * roots[i]))) {
-            consider(T(roots[i]), e);
-          }
-        }
-      };
+      T   roots[4];
+      int count = 0;
 
       if (quad) {
-        crossings(0.0);
+        count = extrudedCurveCrossings(edge, Vec2T<T>(o[0], o[2]), Vec2T<T>(d[0], d[2]), span, roots);
       }
       else {
-        crossings(T(0));
+        // The roots of F(u(t), v(t)), and those on the edge.
+        const ProfileConic<T> conic = profileConic(edge);
+        const T*              k     = conic.m_c;
+
+        const T coefficients[3] = {conic.at(o[0], o[2]),
+                                   T(2) * k[0] * o[0] * d[0] + k[1] * (o[0] * d[2] + o[2] * d[0]) +
+                                     T(2) * k[2] * o[2] * d[2] + k[3] * d[0] + k[4] * d[2],
+                                   k[0] * d[0] * d[0] + k[1] * d[0] * d[2] + k[2] * d[2] * d[2]};
+
+        T         candidates[4];
+        const int numCandidates = polynomialRoots(coefficients, 2, T(0), span, candidates);
+
+        for (int i = 0; i < numCandidates; i++) {
+          if (onProfileEdge(edge, Vec2T<T>(o[0] + d[0] * candidates[i], o[2] + d[2] * candidates[i]))) {
+            roots[count++] = candidates[i];
+          }
+        }
+      }
+
+      for (int i = 0; i < count; i++) {
+        const T y = o[1] + d[1] * roots[i];
+
+        if (y >= -slack && y <= height + slack) {
+          consider(roots[i], e);
+        }
       }
     }
 
@@ -2629,7 +2970,7 @@ profileNormal(const ProfileSDF<T>& a_shape, const uint32_t a_edge, const Vec3T<T
 
   // The edge's tangent at the point, turned to the outside: to its right for an outline drawn counterclockwise, to its
   // left otherwise. A line's tangent is its direction, an arc's is across its radius, and a Bezier curve's is its
-  // derivative at the point's parameter, found in double as its crossings are.
+  // derivative at the point's parameter.
   const Vec2T<T>    p    = a_shape.inPlane(a_point);
   const Vec2T<T>&   a    = a_shape.getEdgeStart(a_edge);
   const Vec2T<T>&   b    = a_shape.getEdgeEnd(a_edge);
@@ -2645,20 +2986,14 @@ profileNormal(const ProfileSDF<T>& a_shape, const uint32_t a_edge, const Vec3T<T
     tangent = Vec2T<T>(p[1] - c[1], c[0] - p[0]);
   }
   else if (kind == ProfileEdge::Quad) {
-    const Vec2T<double> ad(static_cast<double>(a[0]), static_cast<double>(a[1]));
-    const Vec2T<double> cd(static_cast<double>(c[0]), static_cast<double>(c[1]));
-    const Vec2T<double> bd(static_cast<double>(b[0]), static_cast<double>(b[1]));
-    const Vec2T<double> pd(static_cast<double>(p[0]), static_cast<double>(p[1]));
+    const T u = Math::clamp(quadParameter(a, c, b, p), T(0), T(1));
 
-    const double  u          = Math::clamp(quadParameter(ad, cd, bd, pd), 0.0, 1.0);
-    Vec2T<double> derivative = 2.0 * ((cd - ad) + (ad - 2.0 * cd + bd) * u);
+    tangent = T(2) * ((c - a) + (a - T(2) * c + b) * u);
 
     // A control point on an end leaves the derivative zero there; the tangent's limit at that end is the chord.
-    if (!(derivative.length() > 0.0)) {
-      derivative = bd - ad;
+    if (!(tangent.length() > T(0))) {
+      tangent = b - a;
     }
-
-    tangent = Vec2T<T>(T(derivative[0]), T(derivative[1]));
   }
 
   Vec2T<T> n = a_shape.isCounterclockwise() ? Vec2T<T>(tangent[1], -tangent[0]) : Vec2T<T>(-tangent[1], tangent[0]);

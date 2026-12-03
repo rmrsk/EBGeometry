@@ -1228,6 +1228,39 @@ TEMPLATE_TEST_CASE("ProfileSDF: parts are the edges drawn, and an extrusion's tw
   REQUIRE(extruded.closestPart(Vec3(T(0.5), T(1), T(0.5))) != 5U);
 }
 
+// Where the distance of a profile's solid first changes sign along a ray within [0, a_tMax], or -1: steps of the exact
+// distance (which cannot step over a crossing), then bisection.
+template <class T>
+double
+signChangeAlong(const ProfileSDF<T>& a_solid, const RayT<T>& a_ray, const double a_tMax)
+{
+  double t     = 0.0;
+  double value = double(a_solid.signedDistance(a_ray.at(T(t))));
+
+  while (t < a_tMax) {
+    const double next = std::min(t + std::max(0.9 * std::abs(value), 1E-3), a_tMax);
+    const double v    = double(a_solid.signedDistance(a_ray.at(T(next))));
+
+    if ((v < 0.0) != (value < 0.0)) {
+      double lo = t;
+      double hi = next;
+
+      for (int k = 0; k < 60; k++) {
+        const double mid = 0.5 * (lo + hi);
+
+        ((double(a_solid.signedDistance(a_ray.at(T(mid)))) < 0.0) == (value < 0.0) ? lo : hi) = mid;
+      }
+
+      return 0.5 * (lo + hi);
+    }
+
+    t     = next;
+    value = v;
+  }
+
+  return -1.0;
+}
+
 TEMPLATE_TEST_CASE("ProfileSDF: rays cross where the distance changes sign, and its spans are where it is negative",
                    "[ProfileSDF][Ray]",
                    EBGEOMETRY_TEST_PRECISIONS)
@@ -1256,33 +1289,8 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays cross where the distance changes sign, and 
       const Vec3    origin = (i % 3 == 0) ? aim : aim - T(4) * dir;
       const RayT<T> ray{origin, dir};
 
-      // The reference: steps of the exact distance (which cannot step over a crossing), then bisection.
-      double reference = -1.0;
-      double t         = 0.0;
-      double value     = double(solid.signedDistance(ray.at(T(t))));
-
-      while (t < 8.0 && reference < 0.0) {
-        const double next = std::min(t + std::max(0.9 * std::abs(value), 1E-3), 8.0);
-        const double v    = double(solid.signedDistance(ray.at(T(next))));
-
-        if ((v < 0.0) != (value < 0.0)) {
-          double lo = t;
-          double hi = next;
-
-          for (int k = 0; k < 60; k++) {
-            const double mid = 0.5 * (lo + hi);
-
-            ((double(solid.signedDistance(ray.at(T(mid)))) < 0.0) == (value < 0.0) ? lo : hi) = mid;
-          }
-
-          reference = 0.5 * (lo + hi);
-        }
-
-        t     = next;
-        value = v;
-      }
-
-      const HitT<T> hit = firstHit(solid, ray, T(0), T(8));
+      const double  reference = signChangeAlong(solid, ray, 8.0);
+      const HitT<T> hit       = firstHit(solid, ray, T(0), T(8));
 
       INFO("ray " << i << " from " << origin << " along " << dir);
       REQUIRE(hit.hit() == (reference >= 0.0));
@@ -1294,6 +1302,93 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays cross where the distance changes sign, and 
     }
 
     requireSpansMatchValues<T>(solid, T(2));
+  }
+}
+
+TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a curve turning over in y where the "
+                   "distance changes sign, mostly across the axis",
+                   "[ProfileSDF][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using V2   = Vec2T<T>;
+
+  // A flange narrowing along a cubic curve, drawn as pieces that bend by a few percent of their length, turned and
+  // extruded; and a bulb whose curve turns over in y below its top. Most rays have a small slope in y: across the
+  // axis of a turned solid, in the outline's plane of an extruded one.
+  const Profile<T> flange = Profile<T>(V2(T(0), T(0)))
+                              .lineTo(V2(T(1.2), T(0)))
+                              .lineTo(V2(T(1.2), T(0.3)))
+                              .lineTo(V2(T(0.6), T(0.3)))
+                              .cubicTo(V2(T(0.6), T(0.9)), V2(T(0.3), T(1.1)), V2(T(0.35), T(1.6)), T(1.5E-4))
+                              .lineTo(V2(T(0.35), T(2.4)))
+                              .lineTo(V2(T(0), T(2.4)));
+  const Profile<T> bulb = Profile<T>(V2(T(0), T(0)))
+                            .lineTo(V2(T(0.5), T(0)))
+                            .quadTo(V2(T(1.2), T(2.4)), V2(T(0.3), T(2)))
+                            .lineTo(V2(T(0), T(2)));
+
+  const std::vector<ProfileSDF<T>> solids{
+    ProfileSDF<T>::revolve(flange), ProfileSDF<T>::revolve(bulb), ProfileSDF<T>::extrude(flange, T(0.5))};
+
+  std::mt19937                      rng(11);
+  std::uniform_real_distribution<T> uniform(-T(1), T(1));
+
+  for (size_t s = 0; s < solids.size(); s++) {
+    const ProfileSDF<T>&            solid = solids[s];
+    const BoundingVolumes::AABBT<T> box   = solid.computeBoundingVolume();
+    const Vec3                      low   = box.getLowCorner();
+    const Vec3                      high  = box.getHighCorner();
+
+    for (int i = 0; i < 600; i++) {
+      const T slope = (i % 4 == 0) ? uniform(rng) : T(0.15) * uniform(rng);
+      const T angle = T(3.14159265) * uniform(rng);
+
+      // Turned, the small slope is along the axis; extruded, it is out of the outline's plane.
+      Vec3 dir(std::cos(angle), slope, std::sin(angle));
+
+      dir = dir / dir.length();
+
+      Vec3 aim;
+
+      for (size_t c = 0; c < 3; c++) {
+        aim[c] = T(0.5) * (low[c] + high[c]) + T(0.5) * (high[c] - low[c]) * uniform(rng);
+      }
+
+      const RayT<T> ray{aim - T(4) * dir, dir};
+      const double  reference = signChangeAlong(solid, ray, 8.0);
+      const HitT<T> hit       = firstHit(solid, ray, T(0), T(8));
+
+      // Rays that graze the surface (within about three degrees) or touch it at a corner are left out: there, the hit
+      // is decided by rounding in either computation.
+      if (reference >= 0.0) {
+        const Vec3 at = ray.at(T(reference));
+        const T    h  = std::is_same_v<T, float> ? T(1E-3) : T(1E-6);
+
+        Vec3 gradient;
+
+        for (size_t c = 0; c < 3; c++) {
+          gradient[c] = solid.signedDistance(at + h * Vec3::unit(c)) - solid.signedDistance(at - h * Vec3::unit(c));
+        }
+
+        if (std::abs(gradient.dot(dir)) < T(0.05) * gradient.length()) {
+          continue;
+        }
+      }
+      else if (hit.hit()) {
+        if (std::abs(hit.m_normal.dot(dir)) < T(0.05)) {
+          continue;
+        }
+      }
+
+      INFO("solid " << s << ", ray " << i << " from " << ray.m_origin << " along " << dir);
+      REQUIRE(hit.hit() == (reference >= 0.0));
+
+      if (hit.hit()) {
+        REQUIRE_THAT(hit.m_t, withinAbsT<T>(T(reference), std::is_same_v<T, float> ? 2E-5 : 1E-8));
+      }
+    }
   }
 }
 
@@ -1396,8 +1491,8 @@ TEMPLATE_TEST_CASE("ProfileSDF: arcs turning either way have outward normals und
     Vec3 g;
 
     for (size_t axis = 0; axis < 3; axis++) {
-      g[axis] = a_solid.signedDistance(a_point + h * Vec3::unit(axis)) -
-                a_solid.signedDistance(a_point - h * Vec3::unit(axis));
+      g[axis] =
+        a_solid.signedDistance(a_point + h * Vec3::unit(axis)) - a_solid.signedDistance(a_point - h * Vec3::unit(axis));
     }
 
     return g / g.length();
