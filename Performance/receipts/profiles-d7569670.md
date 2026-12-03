@@ -328,7 +328,7 @@ date: 2026-12-03
 
 ## Device comparison (CUDA): red
 
-**Accepted:** -
+**Accepted:** #1 (the float cases: tape, Regions, Weld, ClosestPrimitive): "the #1. regression is accepted as a side-effect of the feature". #2 (LaunchTuning/csg-tape/firstHit-b128-r0/double): "accept as documented risk and the default launches are flat".
 
 `ea3fcc13` against `db8db8d0` (db8db8d0ab906f3247a0064b9c2374ff0cadd7a6), 2026-12-03.
 
