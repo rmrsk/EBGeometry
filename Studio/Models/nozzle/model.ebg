@@ -12,14 +12,13 @@ material steel { conductivity = 45, density = 7850, heat_capacity = 490 }
 material brass { conductivity = 110, density = 8500, heat_capacity = 380 }
 material water { conductivity = 0.6, density = 1000, viscosity = 1.0e-3, heat_capacity = 4180 }
 
-# The body, drawn in (r, y): the flange, a cubic curve narrowing to the throat, a straight neck and an arc flaring
-# out to the lip. The edges are numbered as drawn; the last one runs down the axis and makes no surface. The body is
-# solid: the water below fills its bore.
+# The body, drawn in (r, y): the flange, a cubic curve narrowing to the throat, and a straight neck up to the end
+# face. The edges are numbered as drawn; the last one runs down the axis and makes no surface. The body is solid: the
+# water below fills its bore.
 body = revolve(profile((0, 0), (flange_r, 0), (flange_r, 0.3), (0.6, 0.3),
                        cubic((0.6, 0.9), (0.3, 1.1), (throat_r, 1.6)),
-                       (throat_r, 2.2), arc((0.55, 2.4), -0.2), (0, 2.4)))
-  .label(edge0 = "base", edge1 = "rim", edge2 = "flange", edge3 = "taper", edge4 = "neck", edge5 = "lip",
-         edge6 = "face")
+                       (throat_r, 2.4), (0, 2.4)))
+  .label(edge0 = "base", edge1 = "rim", edge2 = "flange", edge3 = "taper", edge4 = "neck", edge5 = "face")
 
 # Four bolt holes through the flange, at 0, 90, 180 and 270 degrees.
 holes = union(cylinder((bolt_r, -0.1, 0), (bolt_r, 0.4, 0), 0.08), cylinder((-bolt_r, -0.1, 0), (-bolt_r, 0.4, 0), 0.08),
