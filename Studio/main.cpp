@@ -1459,14 +1459,17 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
-  // Whether a point is inside the model's solid: where the section plane's grid lines are drawn.
-  const auto insideOf = [](const StudioTape* a_tape) {
-    return [a_tape](const Vec3T<double>& a_point) {
-      return a_tape->signedDistance(Vec3T<T>(T(a_point[0]), T(a_point[1]), T(a_point[2]))) < T(0);
-    };
+  // The scene's box, which the section plane's grid lines stay inside.
+  const auto boxOf = [](Studio::ModelPanes& a_panes, const StudioTape& a_tape) {
+    const auto box = a_tape.computeBoundingVolume();
+
+    for (int k = 0; k < 3; k++) {
+      a_panes.m_boxLow[k]  = double(box.getLowCorner()[k]);
+      a_panes.m_boxHigh[k] = double(box.getHighCorner()[k]);
+    }
   };
 
-  panes.m_inside = insideOf(current->m_tape.get());
+  boxOf(panes, *current->m_tape);
 
   while (window.run(viewer, hooks, panes, session)) {
     if (closing) {
@@ -1525,8 +1528,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       viewer.setCamera(home);
     }
 
-    panes          = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
-    panes.m_inside = insideOf(current->m_tape.get());
+    panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
+
+    boxOf(panes, *current->m_tape);
 
     writer.attach(*current->m_model);
 

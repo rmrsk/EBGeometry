@@ -71,8 +71,21 @@ struct ModelPanes
   std::vector<ParamItem>   m_params;
   std::string              m_units;
 
-  // Whether a point is inside the model's solid (where the section plane cuts it).
-  std::function<bool(const EBGeometry::Vec3T<double>&)> m_inside;
+  // The scene's box, which the grid lines on the section plane stay inside.
+  EBGeometry::Vec3T<double> m_boxLow  = EBGeometry::Vec3T<double>::zeros();
+  EBGeometry::Vec3T<double> m_boxHigh = EBGeometry::Vec3T<double>::zeros();
+};
+
+// How the grid lines on the section plane are drawn: on or off, their color and opacity, their width in screen units,
+// and their spacing in the model's units, set by hand or (auto) following the zoom; the spacing in use.
+struct GridStyle
+{
+  bool   m_on       = false;
+  float  m_color[4] = {0.12F, 0.12F, 0.12F, 0.7F};
+  float  m_width    = 1.0F;
+  bool   m_auto     = true;
+  double m_spacing  = 1.0;
+  double m_used     = 1.0;
 };
 
 // A text file of the model, as the source pane shows it: its lines, and where each starts.
@@ -529,7 +542,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 // The section plane: where, which side, the other side drawn, the lines of equal distance, the fills.
 template <class S>
 void
-sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_grid)
+sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
 {
   using namespace EBGeometry;
   using T       = ShapePrecision<S>;
@@ -539,7 +552,42 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_grid)
 
   bool moved = false;
 
-  ImGui::Checkbox("Grid lines on the cut, with rulers", &a_grid);
+  // The grid lines: their color (a wheel, RGB, HSV, hex or CMYK, and an opacity), width and spacing.
+  ImGui::Checkbox("Grid lines and rulers", &a_grid.m_on);
+
+  if (a_grid.m_on) {
+    ImGui::SameLine();
+
+    if (ImGui::ColorButton("##gridcolor",
+                           ImVec4(a_grid.m_color[0], a_grid.m_color[1], a_grid.m_color[2], a_grid.m_color[3]),
+                           ImGuiColorEditFlags_AlphaPreviewHalf)) {
+      ImGui::OpenPopup("grid color");
+    }
+
+    if (ImGui::BeginPopup("grid color")) {
+      ImGui::TextUnformatted("Grid lines");
+      (void)PanelsDetail::colorEditor(a_grid.m_color);
+      ImGui::SliderFloat("Opacity", &a_grid.m_color[3], 0.05F, 1.0F, "%.2f");
+      ImGui::EndPopup();
+    }
+
+    ImGui::SliderFloat("Line width", &a_grid.m_width, 0.5F, 4.0F, "%.1f px");
+
+    ImGui::BeginDisabled(a_grid.m_auto);
+
+    double spacing = a_grid.m_auto ? a_grid.m_used : a_grid.m_spacing;
+
+    if (ImGui::DragScalar("Spacing", ImGuiDataType_Double, &spacing, float(0.01 * spacing), nullptr, nullptr, "%.4g")) {
+      a_grid.m_spacing = std::max(spacing, 1e-9);
+    }
+
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+
+    if (ImGui::Checkbox("Auto", &a_grid.m_auto) && !a_grid.m_auto) {
+      a_grid.m_spacing = a_grid.m_used;
+    }
+  }
 
   int plane = static_cast<int>(section.m_plane);
 
