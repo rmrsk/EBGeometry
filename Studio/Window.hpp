@@ -153,6 +153,23 @@ public:
     a_settings.m_supersampling = m_raysPerSide;
   }
 
+  // The look of the backdrop and the floor that goes with the theme: a dark grid under a dark theme, a light grid
+  // under a light one.
+  EBGeometry::Render::Look
+  themeLook() const noexcept
+  {
+    const bool dark = m_theme == Theme::StudioDark || m_theme == Theme::ImGuiDark;
+
+    return dark ? EBGeometry::Render::Look::DarkGrid : EBGeometry::Render::Look::LightGrid;
+  }
+
+  // Whether the floor follows the theme when it changes: when the model's view block gives no look of its own.
+  void
+  followTheme(const bool a_follow) noexcept
+  {
+    m_lookFollows = a_follow;
+  }
+
   // Whether the window opened.
   bool
   ok() const noexcept
@@ -356,6 +373,14 @@ public:
         ImGui::GetStyle().FontScaleMain = m_textScale;
 
         applyTheme(m_theme, m_dpi);
+
+        // The floor goes with the theme, unless the model gives its own look.
+        if (m_lookFollows) {
+          Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
+
+          Render::setLook(settings, this->themeLook());
+          a_viewer.setSettings(settings);
+        }
       }
 
       // What was asked to be shown last frame (a node clicked in a pane drawn before another) is shown this one.
@@ -1488,6 +1513,9 @@ private:
   uint32_t m_fitW      = 0;
   uint32_t m_fitH      = 0;
   bool     m_overFrame = false;
+
+  // Whether the floor follows the theme.
+  bool m_lookFollows = true;
 
   // How to render: shadows, ambient occlusion, rays per pixel's side.
   bool     m_shadows     = false;
