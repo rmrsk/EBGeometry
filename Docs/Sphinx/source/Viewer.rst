@@ -6,7 +6,8 @@ The viewer
 ``Render::view()`` opens a window on a shape (see :ref:`Chap:ImplemRender` for the calls). Every example
 that builds a shape ends by opening one, and ``ebgstudio`` opens one on a model. This page describes the
 window: moving around, picking and looking inside, and, for an object of regions, the panel that shows its
-regions and domains and edits their surface groups.
+regions and domains and edits their surface groups. The window is one front end of ``Render::Viewer``, which a
+program can put in a window of its own, with the same keys (see :ref:`Chap:ImplemRender`).
 
 .. contents:: On this page
    :local:

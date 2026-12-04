@@ -1,0 +1,425 @@
+// SPDX-FileCopyrightText: 2026 Robert Marskar <robert.marskar@sintef.no>
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// The viewer without a window (Render::Viewer): input events and panel actions change the camera, the section plane,
+// what is picked and what is shown, as the window's keys and clicks do, and update() renders the frames.
+
+#include "EBGeometry.hpp"
+#include "TestFloatingPointUtils.hpp"
+#include "TestUtilities.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <catch2/catch_template_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+using namespace EBGeometry;
+
+namespace {
+
+// Small frames, so that a render takes no time.
+template <class T>
+Render::Settings<T>
+smallFrame()
+{
+  Render::Settings<T> settings;
+
+  settings.m_width  = 64;
+  settings.m_height = 48;
+
+  return settings;
+}
+
+// Whether any message holds a text.
+inline bool
+said(const std::vector<std::string>& a_messages, const std::string& a_text)
+{
+  for (const std::string& message : a_messages) {
+    if (message.find(a_text) != std::string::npos) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+} // namespace
+
+TEMPLATE_TEST_CASE("Viewer: update() renders a preview, and the refined frame once nothing moves",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), smallFrame<T>());
+
+  CHECK(viewer.frameNumber() == 0U);
+
+  // The first update renders a preview, at most the frame's size.
+  CHECK(viewer.update());
+  CHECK(viewer.frameNumber() == 1U);
+  CHECK(viewer.frame().m_width <= 64U);
+  CHECK(viewer.frame().m_height <= 48U);
+  CHECK(!viewer.status().empty());
+  CHECK(viewer.title().find("preview") != std::string::npos);
+
+  // Left alone, the refinement on the background thread ends in the full frame at the frame's size.
+  for (int pass = 0;
+       pass < 2000 && !(viewer.frame().m_width == 64U && viewer.title().find("full frame") != std::string::npos);
+       pass++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+    (void)viewer.update();
+  }
+
+  CHECK(viewer.frame().m_width == 64U);
+  CHECK(viewer.frame().m_height == 48U);
+  CHECK(viewer.frameNumber() >= 2U);
+
+  // A new size renders again, at it.
+  viewer.resize(32, 24);
+
+  CHECK(viewer.update());
+  CHECK(viewer.settings().m_width == 32U);
+  CHECK(viewer.settings().m_height == 24U);
+  CHECK(viewer.frame().m_width <= 32U);
+}
+
+TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the wheel zooms",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T>      sphere(Vec3T<T>::zeros(), T(1));
+  const Render::Camera<T> start = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, start, smallFrame<T>());
+
+  (void)viewer.update();
+
+  // 0.4 degrees per unit of pointer motion: 20 to the right turns the camera 8 degrees, 10 down tilts it 4.
+  viewer.pointerDown(10, 10, Render::Button::Left, Render::Modifiers());
+  viewer.pointerMove(30, 20, Render::Modifiers());
+  viewer.pointerUp(30, 20, Render::Button::Left, Render::Modifiers());
+
+  CHECK_THAT(viewer.camera().m_yaw, withinAbsT<T>(start.m_yaw - T(8), looseMargin<T>()));
+  CHECK_THAT(viewer.camera().m_pitch, withinAbsT<T>(start.m_pitch + T(4), looseMargin<T>()));
+  CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(start.m_distance, looseMargin<T>()));
+
+  // A drag (not a click) picks nothing.
+  CHECK(!viewer.selection().m_picked);
+
+  // On a high-DPI display, twice the pixels turn the camera as far.
+  viewer.setCamera(start);
+  viewer.resize(64, 48, 2.0F);
+  viewer.pointerDown(10, 10, Render::Button::Left, Render::Modifiers());
+  viewer.pointerMove(50, 10, Render::Modifiers());
+  viewer.pointerUp(50, 10, Render::Button::Left, Render::Modifiers());
+
+  CHECK_THAT(viewer.camera().m_yaw, withinAbsT<T>(start.m_yaw - T(8), looseMargin<T>()));
+
+  // A middle drag moves the target, not the angles.
+  viewer.setCamera(start);
+  viewer.pointerDown(10, 10, Render::Button::Middle, Render::Modifiers());
+  viewer.pointerMove(30, 10, Render::Modifiers());
+  viewer.pointerUp(30, 10, Render::Button::Middle, Render::Modifiers());
+
+  CHECK(viewer.camera().m_yaw == start.m_yaw);
+  CHECK((viewer.camera().m_target - start.m_target).length() > T(0));
+
+  // The wheel rolled up over the background zooms in by a tenth.
+  viewer.setCamera(start);
+  viewer.wheel(1, 1, 1, Render::Modifiers());
+
+  CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.9) * start.m_distance, looseMargin<T>()));
+}
+
+TEMPLATE_TEST_CASE("Viewer: keys step the section plane, its side and its lines",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T       = TestType;
+  using Section = Render::SectionState<T>;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), smallFrame<T>());
+
+  Render::Modifiers ctrl;
+
+  ctrl.m_ctrl = true;
+
+  CHECK(viewer.section().m_plane == Section::Plane::Off);
+
+  // X across x, then y, z and x again; Ctrl + X takes it away.
+  viewer.key(Render::Key::X, Render::Modifiers());
+  CHECK(viewer.section().m_plane == Section::Plane::AcrossX);
+
+  viewer.key(Render::Key::X, Render::Modifiers());
+  CHECK(viewer.section().m_plane == Section::Plane::AcrossY);
+
+  viewer.key(Render::Key::X, Render::Modifiers());
+  CHECK(viewer.section().m_plane == Section::Plane::AcrossZ);
+
+  viewer.key(Render::Key::X, Render::Modifiers());
+  CHECK(viewer.section().m_plane == Section::Plane::AcrossX);
+
+  // N keeps the other side; Page Up moves the plane.
+  viewer.key(Render::Key::N, Render::Modifiers());
+  CHECK(viewer.section().m_reversed);
+
+  viewer.key(Render::Key::PageUp, Render::Modifiers());
+  CHECK(viewer.section().m_offset != T(0));
+
+  // I steps the lines of equal distance (none given: past "as given").
+  viewer.key(Render::Key::I, Render::Modifiers());
+  CHECK(viewer.section().m_lines == Section::Lines::Coarse);
+
+  // The frame draws the plane the keys placed.
+  (void)viewer.update();
+  CHECK(viewer.title().find("preview") != std::string::npos);
+
+  viewer.key(Render::Key::X, ctrl);
+  CHECK(viewer.section().m_plane == Section::Plane::Off);
+
+  // setSection() places it as the keys would.
+  Section across;
+
+  across.m_plane  = Section::Plane::AcrossZ;
+  across.m_offset = T(0.25);
+
+  viewer.setSection(across);
+
+  CHECK(viewer.section().m_plane == Section::Plane::AcrossZ);
+  CHECK(viewer.section().m_offset == T(0.25));
+  CHECK(!viewer.section().m_reversed);
+}
+
+TEMPLATE_TEST_CASE("Viewer: a click picks the surface under it, Shift and two clicks measure, a right click probes",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), smallFrame<T>());
+
+  (void)viewer.update();
+
+  // The middle of the frame looks at the sphere: the point picked is on it.
+  viewer.pointerDown(32, 24, Render::Button::Left, Render::Modifiers());
+  viewer.pointerUp(32, 24, Render::Button::Left, Render::Modifiers());
+
+  REQUIRE(viewer.selection().m_picked);
+  CHECK_THAT(viewer.selection().m_hit.m_point.length(), withinAbsT<T>(T(1), 1e-3));
+  CHECK(said(viewer.takeMessages(), "picked object 0"));
+
+  // A click on the background picks nothing.
+  viewer.pointerDown(0, 0, Render::Button::Left, Render::Modifiers());
+  viewer.pointerUp(0, 0, Render::Button::Left, Render::Modifiers());
+
+  CHECK(!viewer.selection().m_picked);
+
+  // Shift and a click on each of two points measures between them, and marks them over the frame.
+  Render::Modifiers shift;
+
+  shift.m_shift = true;
+
+  for (const float x : {28.0F, 36.0F}) {
+    viewer.pointerDown(x, 24, Render::Button::Left, shift);
+    viewer.pointerUp(x, 24, Render::Button::Left, shift);
+  }
+
+  CHECK(said(viewer.takeMessages(), "measured "));
+  CHECK(!viewer.selection().m_picked);
+
+  (void)viewer.update();
+
+  bool markers = false;
+
+  for (const Render::ViewerMark& mark : viewer.marks()) {
+    markers = markers || mark.m_marker;
+  }
+
+  CHECK(markers);
+
+  // A right click probes.
+  viewer.pointerDown(32, 24, Render::Button::Right, Render::Modifiers());
+  viewer.pointerUp(32, 24, Render::Button::Right, Render::Modifiers());
+
+  CHECK(said(viewer.takeMessages(), "probe at "));
+}
+
+TEMPLATE_TEST_CASE("Viewer: the panel of a view of regions shows, hides and names",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool, cable<T>());
+  const View regions(tape);
+
+  REQUIRE(regions.getNumRegions() == 3U);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  (void)viewer.update();
+
+  // The panel lists the regions, each with its box.
+  bool listed = false;
+
+  for (const Render::PanelRow& row : viewer.panel()) {
+    for (const Render::PanelSpan& span : row.m_spans) {
+      listed = listed || (span.m_action == Render::PanelAction::ToggleRegion && span.m_value == 2U);
+    }
+  }
+
+  CHECK(listed);
+
+  // A region's box cycles: shown, translucent, hidden, shown again.
+  CHECK(viewer.settings().m_regions.isVisible(2U, 3U));
+
+  viewer.act(Render::PanelAction::ToggleRegion, 2U);
+  CHECK(viewer.settings().m_regions.isVisible(2U, 3U));
+  CHECK(viewer.settings().m_regions.isRegionSeenThrough(2U));
+
+  viewer.act(Render::PanelAction::ToggleRegion, 2U);
+  CHECK(!viewer.settings().m_regions.isVisible(2U, 3U));
+
+  viewer.act(Render::PanelAction::ToggleRegion, 2U);
+  CHECK(viewer.settings().m_regions.isVisible(2U, 3U));
+
+  // A new surface group is named first: the text typed, and Enter keeps it.
+  viewer.act(Render::PanelAction::NewGroup);
+
+  CHECK(viewer.wantsText());
+  CHECK(viewer.setup().getNumSurfaceGroups() == 1U);
+
+  viewer.text("inlet");
+  viewer.key(Render::Key::Enter, Render::Modifiers());
+
+  CHECK(!viewer.wantsText());
+  CHECK(viewer.names().surfaceGroup(0U, false) == "inlet");
+
+  // A click on the jacket picks it; Enter adds it to the current surface group.
+  viewer.pointerDown(32, 24, Render::Button::Left, Render::Modifiers());
+  viewer.pointerUp(32, 24, Render::Button::Left, Render::Modifiers());
+
+  REQUIRE(viewer.selection().m_pieces.size() == 1U);
+
+  viewer.key(Render::Key::Enter, Render::Modifiers());
+
+  CHECK(viewer.setup().getNumSelectors() == 1U);
+
+  // V shows one region at a time, Ctrl + V all again.
+  Render::Modifiers ctrl;
+
+  ctrl.m_ctrl = true;
+
+  viewer.key(Render::Key::V, Render::Modifiers());
+  CHECK(viewer.settings().m_regions.isVisible(1U, 3U));
+  CHECK(!viewer.settings().m_regions.isVisible(2U, 3U));
+
+  viewer.key(Render::Key::V, ctrl);
+  CHECK(viewer.settings().m_regions.isVisible(2U, 3U));
+}
+
+TEMPLATE_TEST_CASE("Viewer: replace() keeps the camera, the section plane and the hidden regions, and drops the pick",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool, cable<T>());
+  const View regions(tape);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  (void)viewer.update();
+
+  viewer.key(Render::Key::X, Render::Modifiers());
+  viewer.act(Render::PanelAction::ToggleRegion, 2U);
+  viewer.act(Render::PanelAction::ToggleRegion, 2U);
+  viewer.pointerDown(10, 10, Render::Button::Left, Render::Modifiers());
+  viewer.pointerMove(30, 10, Render::Modifiers());
+  viewer.pointerUp(30, 10, Render::Button::Left, Render::Modifiers());
+  viewer.pointerDown(32, 24, Render::Button::Left, Render::Modifiers());
+  viewer.pointerUp(32, 24, Render::Button::Left, Render::Modifiers());
+
+  REQUIRE(viewer.selection().m_picked);
+  REQUIRE(!viewer.settings().m_regions.isVisible(2U, 3U));
+
+  const Render::Camera<T> camera = viewer.camera();
+
+  // A new version of the model, in a pool of its own: the old one may go once replace() returns.
+  Pool       next(hostMemoryResource());
+  const Tape again(next, cable<T>());
+
+  viewer.replace(View(again), nullptr, RegionNames(), {}, {}, Render::Camera<T>());
+
+  CHECK(viewer.camera().m_yaw == camera.m_yaw);
+  CHECK(viewer.section().m_plane == Render::SectionState<T>::Plane::AcrossX);
+  CHECK(!viewer.settings().m_regions.isVisible(2U, 3U));
+  CHECK(viewer.settings().m_regions.isVisible(1U, 3U));
+  CHECK(!viewer.selection().m_picked);
+  CHECK(viewer.selection().m_pieces.empty());
+
+  // It renders the new shape.
+  const uint64_t before = viewer.frameNumber();
+
+  CHECK(viewer.update());
+  CHECK(viewer.frameNumber() > before);
+
+  // R returns to the camera replace() was given.
+  viewer.key(Render::Key::R, Render::Modifiers());
+
+  CHECK(viewer.camera().m_distance == Render::Camera<T>().m_distance);
+}
+
+TEMPLATE_TEST_CASE("Viewer: Escape closes, C says the view as C++, and the key menus list the bindings",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), smallFrame<T>());
+
+  CHECK(viewer.menus().size() == 5U);
+  CHECK(std::string(viewer.menus().front().m_short) == "Camera");
+
+  viewer.key(Render::Key::C, Render::Modifiers());
+
+  CHECK(said(viewer.takeMessages(), "Camera<"));
+
+  // S turns the shadows off; the settings say so.
+  const bool shadows = viewer.settings().m_shadows;
+
+  viewer.key(Render::Key::S, Render::Modifiers());
+
+  CHECK(viewer.settings().m_shadows != shadows);
+
+  CHECK(viewer.running());
+
+  viewer.key(Render::Key::Escape, Render::Modifiers());
+
+  CHECK(!viewer.running());
+}
