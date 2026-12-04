@@ -174,6 +174,65 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the
   CHECK(viewer.camera().m_pitch == T(-90));
 }
 
+TEMPLATE_TEST_CASE("Viewer: project() draws a point where ray() looks, and sectionPlane() is the plane drawn",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T>      sphere(Vec3T<T>::zeros(), T(1));
+  const Render::Camera<T> start = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, start, smallFrame<T>());
+
+  for (const bool orthographic : {false, true}) {
+    Render::Camera<T> camera = start;
+
+    camera.m_orthographic = orthographic;
+
+    viewer.setCamera(camera);
+
+    // The target is drawn in the middle of the 64 x 48 frame.
+    float x = -1.0F;
+    float y = -1.0F;
+
+    REQUIRE(viewer.project(camera.m_target, x, y));
+    CHECK_THAT(double(x), Catch::Matchers::WithinAbs(32.0, 1e-3));
+    CHECK_THAT(double(y), Catch::Matchers::WithinAbs(24.0, 1e-3));
+
+    // A point along a pixel's ray is drawn at that pixel.
+    Vec3T<T> origin;
+    Vec3T<T> direction;
+
+    viewer.ray(10.0F, 40.0F, origin, direction);
+
+    CHECK_THAT(direction.length(), withinAbsT<T>(T(1), looseMargin<T>()));
+    REQUIRE(viewer.project(origin + T(3) * direction, x, y));
+    CHECK_THAT(double(x), Catch::Matchers::WithinAbs(10.0, 1e-2));
+    CHECK_THAT(double(y), Catch::Matchers::WithinAbs(40.0, 1e-2));
+  }
+
+  // A point behind the eye is not drawn.
+  float x = 0.0F;
+  float y = 0.0F;
+
+  viewer.setCamera(start);
+
+  CHECK(!viewer.project(start.eye() + (start.eye() - start.m_target), x, y));
+
+  // No plane until X cuts across x, through the middle of the sphere's box.
+  Vec3T<T> point;
+  Vec3T<T> normal;
+
+  CHECK(!viewer.sectionPlane(point, normal));
+
+  viewer.key(Render::Key::X, Render::Modifiers());
+
+  REQUIRE(viewer.sectionPlane(point, normal));
+  CHECK_THAT(std::abs(normal[0]), withinAbsT<T>(T(1), looseMargin<T>()));
+  CHECK_THAT(point[0], withinAbsT<T>(T(0), looseMargin<T>()));
+}
+
 TEMPLATE_TEST_CASE("Viewer: keys step the section plane, its side and its lines",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)

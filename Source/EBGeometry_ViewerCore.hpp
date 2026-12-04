@@ -790,6 +790,37 @@ public:
   running() const noexcept;
 
   /**
+   * @brief Where a point of the scene is drawn in the frame, in frame pixels (as pointerDown() and the others take
+   * them), as the camera stands now.
+   * @param[in]  a_point The point.
+   * @param[out] a_x     Its column.
+   * @param[out] a_y     Its row, from the top.
+   * @return False when the point is not in front of the camera (a_x and a_y are then left as they were).
+   */
+  [[nodiscard]] bool
+  project(const Vec3T<T>& a_point, float& a_x, float& a_y) const noexcept;
+
+  /**
+   * @brief The ray a pixel of the frame looks along, as the camera stands now: from the eye, or for an orthographic
+   * camera from the pixel's place on the plane through the target, in a unit direction.
+   * @param[in]  a_x         The pixel's column (frame pixels).
+   * @param[in]  a_y         Its row, from the top.
+   * @param[out] a_origin    Where the ray starts.
+   * @param[out] a_direction Its unit direction.
+   */
+  void
+  ray(float a_x, float a_y, Vec3T<T>& a_origin, Vec3T<T>& a_direction) const noexcept;
+
+  /**
+   * @brief The section plane drawn now, after its preset, its offset and the side kept.
+   * @param[out] a_point  A point on it.
+   * @param[out] a_normal Its unit normal, pointing into the removed side.
+   * @return False when no plane is drawn (a_point and a_normal are then left as they were).
+   */
+  [[nodiscard]] bool
+  sectionPlane(Vec3T<T>& a_point, Vec3T<T>& a_normal) const noexcept;
+
+  /**
    * @brief The camera.
    * @return The camera.
    */

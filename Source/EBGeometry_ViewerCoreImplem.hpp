@@ -2891,6 +2891,77 @@ public:
     m_changed = true;
   }
 
+  // The ray a pixel (frame pixels) looks along, as PixelQuery casts it through the pixel's center: from the eye in
+  // perspective, from the pixel's place on the plane through the target in an orthographic view.
+  void
+  rayThrough(const float a_x, const float a_y, Vec3T<T>& a_origin, Vec3T<T>& a_direction) const
+  {
+    Vec3T<T> forward;
+    Vec3T<T> right;
+    Vec3T<T> up;
+
+    m_camera.frame(forward, right, up);
+
+    const T tanHalf = std::tan(T(0.5) * m_camera.m_fieldOfView * pi<T> / T(180));
+    const T w       = T(Math::max(m_settings.m_width, 1U));
+    const T h       = T(Math::max(m_settings.m_height, 1U));
+    const T x       = (T(2) * T(a_x) - w) / h * tanHalf;
+    const T y       = (h - T(2) * T(a_y)) / h * tanHalf;
+
+    a_origin = m_camera.m_orthographic ? m_camera.eye() + m_camera.m_distance * (x * right + y * up) : m_camera.eye();
+    a_direction = m_camera.m_orthographic ? forward : RenderDetail::unit(forward + x * right + y * up);
+  }
+
+  // Where a point is drawn (frame pixels): rayThrough() undone. False for a point not in front of the eye.
+  bool
+  projectPoint(const Vec3T<T>& a_point, float& a_x, float& a_y) const
+  {
+    Vec3T<T> forward;
+    Vec3T<T> right;
+    Vec3T<T> up;
+
+    m_camera.frame(forward, right, up);
+
+    const Vec3T<T> d     = a_point - m_camera.eye();
+    const T        depth = dot(d, forward);
+
+    if (!m_camera.m_orthographic && !(depth > T(0))) {
+      return false;
+    }
+
+    const T tanHalf = std::tan(T(0.5) * m_camera.m_fieldOfView * pi<T> / T(180));
+    const T scale   = m_camera.m_orthographic ? m_camera.m_distance : depth;
+    const T x       = dot(d, right) / scale;
+    const T y       = dot(d, up) / scale;
+    const T w       = T(Math::max(m_settings.m_width, 1U));
+    const T h       = T(Math::max(m_settings.m_height, 1U));
+
+    a_x = float(T(0.5) * (x / tanHalf * h + w));
+    a_y = float(T(0.5) * (h - y / tanHalf * h));
+
+    return true;
+  }
+
+  // The section plane drawn now: a point on it (its offset applied) and its unit normal, pointing into the removed
+  // side. False when none is.
+  bool
+  drawnPlane(Vec3T<T>& a_point, Vec3T<T>& a_normal) const
+  {
+    if (m_sectionMode == 0) {
+      return false;
+    }
+
+    Vec3T<T> normal;
+    Vec3T<T> point;
+
+    sectionPlane(normal, point);
+
+    a_normal = normal;
+    a_point  = point + m_sectionOffset * normal;
+
+    return true;
+  }
+
   /**
    * @brief See Viewer::writeImage(): the full frame rendered now, written as a PPM image.
    * @param[in] a_file The file.
@@ -4865,7 +4936,7 @@ private:
   // The section plane's normal as the settings, the cut's axis and N's flip set it now (pointing into the removed
   // side), and the point its offset is measured from.
   auto
-  sectionPlane(Vec3T<T>& a_normal, Vec3T<T>& a_point)
+  sectionPlane(Vec3T<T>& a_normal, Vec3T<T>& a_point) const
   {
     a_normal = RenderDetail::unit(m_given.m_sectionNormal);
     a_point  = m_given.m_sectionPoint;
@@ -6296,23 +6367,11 @@ private:
   {
     const Settings<T> frame = stageSettings(2);
 
-    Vec3T<T> forward;
-    Vec3T<T> right;
-    Vec3T<T> up;
+    Vec3T<T> origin;
+    Vec3T<T> along;
 
-    m_camera.frame(forward, right, up);
+    rayThrough(a_x, a_y, origin, along);
 
-    const T tanHalf = std::tan(T(0.5) * m_camera.m_fieldOfView * pi<T> / T(180));
-    const T w       = T(frame.m_width);
-    const T h       = T(frame.m_height);
-    const T column  = T(a_x);
-    const T row     = T(a_y);
-    const T x       = (T(2) * column - w) / h * tanHalf;
-    const T y       = (h - T(2) * row) / h * tanHalf;
-
-    const Vec3T<T> origin =
-      m_camera.m_orthographic ? m_camera.eye() + m_camera.m_distance * (x * right + y * up) : m_camera.eye();
-    const Vec3T<T> along  = m_camera.m_orthographic ? forward : RenderDetail::unit(forward + x * right + y * up);
     const Vec3T<T> normal = RenderDetail::unit(frame.m_sectionNormal);
     const T        rate   = dot(along, normal);
 
@@ -7112,6 +7171,27 @@ inline bool
 Viewer<S>::writeImage(const std::string& a_path)
 {
   return m_core->saveImage(a_path);
+}
+
+template <class S>
+inline bool
+Viewer<S>::project(const Vec3T<T>& a_point, float& a_x, float& a_y) const noexcept
+{
+  return m_core->projectPoint(a_point, a_x, a_y);
+}
+
+template <class S>
+inline void
+Viewer<S>::ray(const float a_x, const float a_y, Vec3T<T>& a_origin, Vec3T<T>& a_direction) const noexcept
+{
+  m_core->rayThrough(a_x, a_y, a_origin, a_direction);
+}
+
+template <class S>
+inline bool
+Viewer<S>::sectionPlane(Vec3T<T>& a_point, Vec3T<T>& a_normal) const noexcept
+{
+  return m_core->drawnPlane(a_point, a_normal);
 }
 
 template <class S>
