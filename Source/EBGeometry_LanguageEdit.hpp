@@ -87,9 +87,10 @@ struct CallArguments
  */
 enum class NameKind : uint8_t
 {
-  Region,      ///< A region of an overlay.
-  Material,    ///< A material.
-  SurfaceGroup ///< A surface group of a domain.
+  Region,       ///< A region of an overlay.
+  Material,     ///< A material.
+  SurfaceGroup, ///< A surface group of a domain.
+  Param         ///< A param: its statement and every expression reading it.
 };
 
 /**
@@ -152,7 +153,8 @@ setArgument(const Model<T>& a_model, uint32_t a_node, std::string_view a_argumen
  * @details Into a combination (a union, an intersection, a difference) the name is a new operand; into an overlay, a
  * new region named after it. Into another node, the nearest combination or overlay holding the node takes it. For
  * NoNode, or when nothing holding the node is one, the object's own top level takes it, and an object that is
- * neither becomes `union(object, name)`.
+ * neither becomes `union(object, name)`. In an empty model (Model::hasObject()), the shape becomes the object:
+ * `name = call` and `object name` at the end of its file, a_into ignored.
  * @tparam T Precision.
  * @param[in] a_model The model.
  * @param[in] a_call  The shape's call, as text (callText()).
@@ -188,8 +190,8 @@ wrap(const Model<T>&                                         a_model,
  * @brief Take a node out of what holds it: an operand out of a combination (the combination replaced by its other
  * operand when one would be left), a region out of its overlay. A node inside a translation or another operation of
  * one shape is taken out with it.
- * @details The values it used stay defined. The object itself, an overlay's last region and a difference's first
- * operand are not taken out.
+ * @details The values it used stay defined. The object itself (node 0) is taken out with its statement, leaving the
+ * model empty; an overlay's last region takes the overlay with it. A difference's first operand is not taken out.
  * @tparam T Precision.
  * @param[in] a_model The model.
  * @param[in] a_node  The node (ExprIndex's numbering).
@@ -201,10 +203,66 @@ std::vector<TextEdit>
 remove(const Model<T>& a_model, uint32_t a_node);
 
 /**
- * @brief Rename a region, a material or a surface group wherever the model's files use it as that.
+ * @brief Where a value or a param is read: every name of it in the expressions of the model's files (values, the
+ * object, label statements, properties, selectors surfaces(name)), its definition left out.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_name  The value's or param's name.
+ * @return The places, in file order.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::vector<Span>
+usesOf(const Model<T>& a_model, std::string_view a_name);
+
+/**
+ * @brief Add a param, `param name = value`, to the model's own file, in a group (see Param::m_group).
+ * @details Into its group's block, after its last param; a group the file has not yet, as a block of its own
+ * (`# group` over it) after the last param; the first param, before the first statement and the comments right above
+ * it. An empty group is the params with no heading.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_name  The param's name.
+ * @param[in] a_value Its value, as text in the language.
+ * @param[in] a_group Its group, "" for none.
+ * @return The edit; nothing when the name is not a name, is reserved or is taken, or the group spans lines.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<TextEdit>
+addParam(const Model<T>& a_model, std::string_view a_name, std::string_view a_value, std::string_view a_group);
+
+/**
+ * @brief Remove a param nothing reads: its statement's line, with the comment ending it.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_name  The param's name.
+ * @return The edit; nothing when no file of the model defines it, or something reads it (usesOf()).
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<TextEdit>
+removeParam(const Model<T>& a_model, std::string_view a_name);
+
+/**
+ * @brief Make the object's top level regions: `object union(a, b, c)` becomes an overlay with a region for each
+ * operand, any other object an overlay with one region. A region is named after the value its operand is (`region a =
+ * a`), else the object's name for a single region, else region1, region2, ...
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @return The edit; nothing for an empty model or an object that is an overlay already.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<TextEdit>
+makeRegions(const Model<T>& a_model);
+
+/**
+ * @brief Rename a region, a material, a surface group or a param wherever the model's files use it as that.
  * @details A region's name in its overlay, the subdomains and the selectors; a material's in its statement, the
- * regions and the selectors; a surface group's in every domain having one of that name, and the couplings. A color in
- * the view block is renamed when no name of another kind is the same. A region and a material of the same name are
+ * regions and the selectors; a surface group's in every domain having one of that name, and the couplings; a param's
+ * in its statement and wherever it is read (usesOf()). A color in the view block is renamed when no name of another
+ * kind is the same. A region and a material of the same name are
  * told apart. Files that include the model are not seen.
  * @tparam T Precision.
  * @param[in] a_model The model.

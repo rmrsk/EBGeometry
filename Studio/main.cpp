@@ -577,7 +577,7 @@ params(const Options& a_options, Pool& a_pool)
       std::cout << (i > 0 ? ",\n " : "\n ") << "{\"name\": " << json(p.m_name) << ", \"value\": " << json(p.m_value)
                 << ", \"type\": " << json(p.m_type) << ", \"file\": " << json(p.m_span.m_file)
                 << ", \"line\": " << p.m_span.m_line << ", \"overridden\": " << (p.m_overridden ? "true" : "false")
-                << "}";
+                << ", \"group\": " << json(p.m_group) << ", \"description\": " << json(p.m_description) << "}";
     }
 
     std::cout << (model.params().empty() ? "]\n" : "\n]\n");
@@ -585,9 +585,27 @@ params(const Options& a_options, Pool& a_pool)
     return 0;
   }
 
+  // By group, in the order the groups first appear; each param with its description.
+  std::vector<std::string> groups;
+
   for (const Language::Param& p : model.params()) {
-    std::cout << p.m_name << " = " << p.m_value << "  (" << p.m_type << ", " << p.m_span.m_file << ":"
-              << p.m_span.m_line << (p.m_overridden ? ", overridden" : "") << ")\n";
+    if (std::find(groups.begin(), groups.end(), p.m_group) == groups.end()) {
+      groups.push_back(p.m_group);
+    }
+  }
+
+  for (const std::string& group : groups) {
+    if (!group.empty()) {
+      std::cout << "# " << group << "\n";
+    }
+
+    for (const Language::Param& p : model.params()) {
+      if (p.m_group == group) {
+        std::cout << p.m_name << " = " << p.m_value << "  (" << p.m_type << ", " << p.m_span.m_file << ":"
+                  << p.m_span.m_line << (p.m_overridden ? ", overridden" : "") << ")"
+                  << (p.m_description.empty() ? "" : "  " + p.m_description) << "\n";
+      }
+    }
   }
 
   return 0;

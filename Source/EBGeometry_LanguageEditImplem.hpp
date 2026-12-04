@@ -564,6 +564,20 @@ public:
 
     const std::string definition = name + " = " + std::string(a_call);
 
+    // An empty model: the shape is its object, at the end of its file.
+    if (!a_model.hasObject()) {
+      if (a_model.m_sources.empty()) {
+        return {};
+      }
+
+      const Syntax::File& f   = a_model.m_sources[0];
+      const auto          end = static_cast<uint32_t>(f.m_text.size());
+      const bool          cut = !f.m_text.empty() && f.m_text.back() != '\n';
+
+      return {
+        TextEdit{f.m_name, end, end, std::string(cut ? "\n" : "") + "\n" + definition + "\n\nobject " + name + "\n"}};
+    }
+
     const ExprIndex<T>& index = a_model.index();
 
     const uint32_t start = (a_into == NoNode) ? 0U : a_into;
@@ -725,10 +739,21 @@ public:
   static Edits
   remove(const Model<T>& a_model, const uint32_t a_node, const size_t a_depth = 0)
   {
+    if (!a_model.hasObject()) {
+      return {};
+    }
+
     const ExprIndex<T>& index = a_model.index();
 
-    if (a_node == 0 || a_node >= index.getNumNodes() || a_depth > 256) {
+    if (a_node >= index.getNumNodes() || a_depth > 256) {
       return {};
+    }
+
+    // The object itself: its statement goes, and the model is empty.
+    if (a_node == 0) {
+      const auto object = objectStatement(a_model);
+
+      return object.has_value() ? Edits{removeLine(*object->first, object->second->m_span)} : Edits{};
     }
 
     const Span* at = callOf(a_model, a_node);
@@ -765,8 +790,10 @@ public:
 
     const auto kk = static_cast<size_t>(k);
 
+    // An overlay's last region goes with the overlay.
     if (holds.m_kind == NK::Overlay) {
-      return holds.m_children.size() > 1 ? Edits{removeLine(f, holds.m_children[kk].m_span)} : Edits{};
+      return holds.m_children.size() > 1 ? Edits{removeLine(f, holds.m_children[kk].m_span)}
+                                         : remove(a_model, parent, a_depth + 1);
     }
     if (!isCombination(holds)) {
       return remove(a_model, parent, a_depth + 1);
@@ -862,6 +889,10 @@ public:
   {
     const std::string from(a_from);
     const std::string to(a_to);
+
+    if (a_kind == NameKind::Param) {
+      return renameParam(a_model, from, to);
+    }
 
     const std::set<std::string> ofKind = namesOf(a_model, a_kind);
 
@@ -968,6 +999,253 @@ public:
   }
 
   /**
+   * @brief Call a function on every expression of the model's files that can read a value: the values', the object's,
+   * the label statements', the properties' (materials, subdomains, surface groups, couplings, the view), and the
+   * selectors surfaces(name).
+   */
+  template <class F>
+  static void
+  everyExpression(const Model<T>& a_model, F&& a_function)
+  {
+    for (const Syntax::File& f : a_model.m_sources) {
+      for (const Syntax::Statement& statement : f.m_statements) {
+        a_function(f, statement.m_expr);
+
+        for (const Syntax::Property& property : statement.m_properties.m_entries) {
+          a_function(f, property.m_value);
+        }
+
+        for (const Syntax::DomainItem& item : statement.m_items) {
+          for (const Syntax::Property& property : item.m_properties.m_entries) {
+            a_function(f, property.m_value);
+          }
+
+          if (!item.m_subdomain) {
+            for (const Node& selector : item.m_list) {
+              if (selector.m_text == "surfaces" && !selector.m_children.empty()) {
+                a_function(f, selector.m_children[0]);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  static std::vector<Span>
+  usesOf(const Model<T>& a_model, std::string_view a_name)
+  {
+    std::vector<Span> uses;
+
+    everyExpression(a_model, [&](const Syntax::File&, const Node& a_expression) {
+      visit(a_expression, [&](const Node& a_node) {
+        if (a_node.m_kind == NK::Name && a_node.m_text == a_name) {
+          uses.push_back(a_node.m_span);
+        }
+      });
+    });
+
+    return uses;
+  }
+
+  /**
+   * @brief A param's statement, by its name, and its file.
+   */
+  static std::optional<std::pair<const Syntax::File*, const Syntax::Statement*>>
+  paramStatement(const Model<T>& a_model, std::string_view a_name)
+  {
+    for (const Syntax::File& f : a_model.m_sources) {
+      for (const Syntax::Statement& statement : f.m_statements) {
+        if (statement.m_kind == SK::Value && statement.m_param && statement.m_name == a_name) {
+          return std::make_pair(&f, &statement);
+        }
+      }
+    }
+
+    return std::nullopt;
+  }
+
+  static Edits
+  renameParam(const Model<T>& a_model, const std::string& a_from, const std::string& a_to)
+  {
+    const auto param = paramStatement(a_model, a_from);
+
+    if (!param.has_value() || a_from == a_to || !isNewName(a_to) || isTaken(a_model, a_to)) {
+      return {};
+    }
+
+    Edits edits{
+      TextEdit{param->first->m_name, param->second->m_nameSpan.m_begin, param->second->m_nameSpan.m_end, a_to}};
+
+    for (const Span& use : usesOf(a_model, a_from)) {
+      edits.push_back(TextEdit{use.m_file, use.m_begin, use.m_end, a_to});
+    }
+
+    return ordered(edits);
+  }
+
+  static std::optional<TextEdit>
+  removeParam(const Model<T>& a_model, std::string_view a_name)
+  {
+    const auto param = paramStatement(a_model, a_name);
+
+    if (!param.has_value() || !usesOf(a_model, a_name).empty()) {
+      return std::nullopt;
+    }
+
+    // Its line, with the comment ending it, when nothing else is on it.
+    const std::string& t     = param->first->m_text;
+    const Span&        span  = param->second->m_span;
+    const size_t       start = LanguageDetail::lineStartOf(t, span.m_begin);
+
+    if (LanguageDetail::firstWordOf(t, start) != span.m_begin) {
+      return TextEdit{param->first->m_name, span.m_begin, span.m_end, ""};
+    }
+
+    size_t end = t.find('\n', span.m_end);
+
+    end = (end == std::string::npos) ? t.size() : end + 1;
+
+    return TextEdit{param->first->m_name, static_cast<uint32_t>(start), static_cast<uint32_t>(end), ""};
+  }
+
+  static std::optional<TextEdit>
+  addParam(const Model<T>& a_model, std::string_view a_name, std::string_view a_value, std::string_view a_group)
+  {
+    const std::string name(a_name);
+    const std::string group(a_group);
+
+    if (a_model.m_sources.empty() || !isNewName(name) || isTaken(a_model, name) ||
+        group.find('\n') != std::string::npos) {
+      return std::nullopt;
+    }
+
+    const Syntax::File& f    = a_model.m_sources[0];
+    const std::string   line = "param " + name + " = " + std::string(a_value);
+    const std::string   head = group.empty() ? std::string() : "# " + group + "\n";
+
+    // The params of the file, and the group of each.
+    const Syntax::Statement* last      = nullptr;
+    const Syntax::Statement* lastOfOwn = nullptr;
+
+    for (const Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_kind != SK::Value || !statement.m_param) {
+        continue;
+      }
+
+      std::string of;
+      std::string description;
+
+      LanguageDetail::paramNotes(f.m_text, statement.m_span, of, description);
+
+      last      = &statement;
+      lastOfOwn = (of == group) ? &statement : lastOfOwn;
+    }
+
+    // Into its group's block, after its last param (and the comment ending that param's line).
+    const auto lineEnd = [&](const Syntax::Statement& a_statement) {
+      const size_t end = f.m_text.find('\n', a_statement.m_span.m_end);
+
+      return static_cast<uint32_t>(end == std::string::npos ? f.m_text.size() : end);
+    };
+
+    if (lastOfOwn != nullptr) {
+      const uint32_t at = lineEnd(*lastOfOwn);
+
+      return TextEdit{f.m_name, at, at, "\n" + line};
+    }
+
+    // A block of its own after the last param.
+    if (last != nullptr) {
+      const uint32_t at = lineEnd(*last);
+
+      return TextEdit{f.m_name, at, at, "\n\n" + head + line};
+    }
+
+    // The first params: before the first statement, and the comments right above it.
+    if (!f.m_statements.empty()) {
+      size_t at = LanguageDetail::lineStartOf(f.m_text, f.m_statements.front().m_span.m_begin);
+
+      while (at > 0) {
+        const size_t above = LanguageDetail::lineStartOf(f.m_text, at - 1);
+        const size_t word  = LanguageDetail::firstWordOf(f.m_text, above);
+
+        if (word >= f.m_text.size() || f.m_text[word] != '#') {
+          break;
+        }
+
+        at = above;
+      }
+
+      return TextEdit{f.m_name, static_cast<uint32_t>(at), static_cast<uint32_t>(at), head + line + "\n\n"};
+    }
+
+    // A file with no statement: at its end.
+    const auto end = static_cast<uint32_t>(f.m_text.size());
+    const bool cut = !f.m_text.empty() && f.m_text.back() != '\n';
+
+    return TextEdit{f.m_name, end, end, std::string(cut ? "\n" : "") + "\n" + head + line + "\n"};
+  }
+
+  static std::optional<TextEdit>
+  makeRegions(const Model<T>& a_model)
+  {
+    const auto object = objectStatement(a_model);
+
+    if (!object.has_value() || object->second->m_expr.m_kind == NK::Overlay) {
+      return std::nullopt;
+    }
+
+    const Syntax::File&      f         = *object->first;
+    const Syntax::Statement& statement = *object->second;
+    const Node&              expr      = statement.m_expr;
+
+    // A union's operands, each a region; else the whole object one.
+    std::vector<const Node*> operands;
+
+    const bool plainUnion = expr.m_kind == NK::Call && expr.m_text == "union";
+
+    for (size_t k = 0; plainUnion && k < expr.m_children.size(); k++) {
+      if (k < expr.m_keys.size() && !expr.m_keys[k].empty()) {
+        operands.clear();
+
+        break;
+      }
+
+      operands.push_back(&expr.m_children[k]);
+    }
+
+    if (operands.empty()) {
+      operands.push_back(&expr);
+    }
+
+    // Each region named after the value it is, else region1, region2, ... (names not taken).
+    std::set<std::string> used;
+    std::string           regions;
+    int                   next = 1;
+
+    const size_t column = 2;
+
+    for (const Node* operand : operands) {
+      std::string name = (operand->m_kind == NK::Name)                         ? operand->m_text
+                         : (operands.size() == 1 && !statement.m_name.empty()) ? statement.m_name
+                                                                               : std::string();
+
+      while (name.empty() || used.count(name) > 0) {
+        name = "region" + std::to_string(next++);
+
+        name = isTaken(a_model, name) ? std::string() : name;
+      }
+
+      used.insert(name);
+
+      regions += std::string(column, ' ') + "region " + name + " = " + text(f, operand->m_span) + "\n";
+    }
+
+    return TextEdit{f.m_name, expr.m_span.m_begin, expr.m_span.m_end, "overlay {\n" + regions + "}"};
+  }
+
+  /**
    * @brief Whether a domain of the model's files has a surface group of a name.
    */
   static bool
@@ -1055,6 +1333,34 @@ std::vector<TextEdit>
 rename(const Model<T>& a_model, const NameKind a_kind, std::string_view a_from, std::string_view a_to)
 {
   return LanguageDetail::Editor<T>::rename(a_model, a_kind, a_from, a_to);
+}
+
+template <class T>
+std::vector<Span>
+usesOf(const Model<T>& a_model, std::string_view a_name)
+{
+  return LanguageDetail::Editor<T>::usesOf(a_model, a_name);
+}
+
+template <class T>
+std::optional<TextEdit>
+addParam(const Model<T>& a_model, std::string_view a_name, std::string_view a_value, std::string_view a_group)
+{
+  return LanguageDetail::Editor<T>::addParam(a_model, a_name, a_value, a_group);
+}
+
+template <class T>
+std::optional<TextEdit>
+removeParam(const Model<T>& a_model, std::string_view a_name)
+{
+  return LanguageDetail::Editor<T>::removeParam(a_model, a_name);
+}
+
+template <class T>
+std::optional<TextEdit>
+makeRegions(const Model<T>& a_model)
+{
+  return LanguageDetail::Editor<T>::makeRegions(a_model);
 }
 
 } // namespace Language

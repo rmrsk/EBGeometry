@@ -481,6 +481,17 @@ struct Param
    * @brief Whether an override set its value.
    */
   bool m_overridden = false;
+
+  /**
+   * @brief Its group: the comment heading the block of lines it is written in (a comment line, then the params under
+   * it up to a blank line), without the `#`; "" when the block starts with no comment.
+   */
+  std::string m_group;
+
+  /**
+   * @brief Its description: the comment ending the line it is written on, without the `#`; "" for none.
+   */
+  std::string m_description;
 };
 
 /**
@@ -974,13 +985,29 @@ class Model
 {
 public:
   /**
+   * @brief Whether the model has an object: a file with no object statement is an empty model, as a modeler starts one
+   * (its params, materials and view are read; it has no domains).
+   * @return Whether.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  bool
+  hasObject() const noexcept
+  {
+    return m_object.has_value();
+  }
+
+  /**
    * @brief The object, to compile into a tape.
-   * @return The expression.
+   * @return The expression; an Error for an empty model (see hasObject()).
    */
   [[nodiscard]] EBGEOMETRY_HOST
   const Expr<T>&
-  object() const noexcept
+  object() const
   {
+    if (!m_object.has_value()) {
+      throw this->noObject();
+    }
+
     return *m_object;
   }
 
@@ -1003,12 +1030,16 @@ public:
 
   /**
    * @brief The object's index: its regions, region groups, materials and surface labels by name.
-   * @return The index.
+   * @return The index; an Error for an empty model (see hasObject()).
    */
   [[nodiscard]] EBGEOMETRY_HOST
   const ExprIndex<T>&
-  index() const noexcept
+  index() const
   {
+    if (m_index == nullptr) {
+      throw this->noObject();
+    }
+
     return *m_index;
   }
 
@@ -1182,7 +1213,7 @@ public:
   /**
    * @brief The model's names for a viewer: regions, materials and labels, every domain's setup with the names of its
    * subdomains and surface groups, and the colors of the view block.
-   * @return The names.
+   * @return The names; an Error for an empty model (see hasObject()).
    */
   [[nodiscard]] EBGEOMETRY_HOST
   RegionNames
@@ -1238,6 +1269,18 @@ private:
    * @brief An empty model, which only the reader makes and fills.
    */
   Model() = default;
+
+  /**
+   * @brief The error of asking an empty model for its object, at its file.
+   * @return The error.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  Error
+  noObject() const
+  {
+    return Error(Span{m_sources.empty() ? std::string() : m_sources[0].m_name, 0, 0, 0, 0},
+                 "the model has no object: write 'object <shape>'");
+  }
 
   /**
    * @brief Names for a viewer, of the object or of a smaller one made from it.
