@@ -31,6 +31,7 @@ command uses are compiled. A change of the settings or of the library's headers 
 ## Running
 
 ```bash
+./ebgstudio                                                       # the window, on a new model (File > Open opens one)
 ./ebgstudio Models/cooling_block/setup.ebg                        # the window
 ./ebgstudio check Models/cooling_block/setup.ebg --all-domains    # errors, warnings, and whether every domain is complete
 ./ebgstudio print Models/cooling_block/setup.ebg --flatten        # the model as one text, in canonical form
