@@ -1050,9 +1050,12 @@ view(const Options& a_options)
     return all;
   };
 
-  // A read of a document, timed in the terminal.
+  // A read of a document, timed in the terminal; a read the user's own edit makes (a_what null: a param or a color
+  // dragged, the text edited) says only when it fails.
   const auto timed = [&](const char* a_what, const Studio::Document& a_document, const Stamps& a_before) {
-    std::cout << "ebgstudio: " << a_what << " " << a_document.path() << " ..." << std::flush;
+    if (a_what != nullptr) {
+      std::cout << "ebgstudio: " << a_what << " " << a_document.path() << " ..." << std::flush;
+    }
 
     const auto start = std::chrono::steady_clock::now();
 
@@ -1061,9 +1064,17 @@ view(const Options& a_options)
     try {
       loaded = load(a_document.path(), a_document.text(), overrides(), session.m_liveColors, a_before);
     } catch (...) {
-      std::cout << " failed" << std::endl;
+      std::cout << (a_what != nullptr ? " failed" : "") << std::flush;
+
+      if (a_what != nullptr) {
+        std::cout << std::endl;
+      }
 
       throw;
+    }
+
+    if (a_what == nullptr) {
+      return loaded;
     }
 
     std::cout << " done in " << std::fixed << std::setprecision(2)
@@ -1347,9 +1358,13 @@ view(const Options& a_options)
     lastPoll = now;
 
     // The document's file changed on disk: taken when nothing is unsaved, else the window asks which to keep.
+    bool fromDisk = othersChanged();
+
     if (document.changedOnDisk()) {
       if (!document.modified()) {
         document.revert();
+
+        fromDisk = true;
       }
       else {
         session.m_conflict = true;
@@ -1369,7 +1384,7 @@ view(const Options& a_options)
       files.push_back(file);
     }
 
-    return readInto(document, "reloading", files);
+    return readInto(document, fromDisk ? "reloading" : nullptr, files);
   };
 
   Render::Camera<T>   camera;
