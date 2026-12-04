@@ -344,12 +344,13 @@ private:
   std::chrono::steady_clock::time_point m_changed    = std::chrono::steady_clock::now();
 };
 
-// What the window asks of the program besides the viewer: a file opened or a new model.
+// What the window asks of the program besides the viewer: a file opened, a new model, or the model closed.
 enum class Request
 {
   None,
   Open,
-  New
+  New,
+  Close
 };
 
 // What the window and the program share: the document, what is changed live while a control is dragged (params, by
