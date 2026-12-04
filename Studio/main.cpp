@@ -621,11 +621,18 @@ viewOf(const Language::Model<T>& a_model,
 
   // The look of the backdrop and the floor, then a plain background over it, and the floor under the object or not.
   if (view.has("look")) {
-    Render::setLook(
-      a_settings,
-      Render::Look(view.code(
-        "look",
-        {"sky", "dark", "gradient", "shadow_only", "light_grid", "studio", "mirror", "dark_grid", "blueprint"})));
+    Render::setLook(a_settings,
+                    Render::Look(view.code("look",
+                                           {"sky",
+                                            "dark",
+                                            "gradient",
+                                            "shadow_only",
+                                            "light_grid",
+                                            "studio",
+                                            "mirror",
+                                            "dark_grid",
+                                            "blueprint",
+                                            "light_mirror"})));
   }
   if (view.has("background")) {
     a_settings.m_backdrop   = Render::Backdrop::Plain;

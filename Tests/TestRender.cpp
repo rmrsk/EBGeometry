@@ -549,7 +549,7 @@ TEST_CASE("Render: rejects an image without pixels, bad supersampling, a degener
     {[](auto& a_settings, auto&) { a_settings.m_floorReflectance = T(1.5); },
      "Render::Renderer: the floor's fade must be positive and its reflectance from 0 to 1 (6, 1.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_floorFade = T(0); },
-     "Render::Renderer: the floor's fade must be positive and its reflectance from 0 to 1 (0, 0.5)"},
+     "Render::Renderer: the floor's fade must be positive and its reflectance from 0 to 1 (0, 0.2)"},
     {[](auto& a_settings, auto&) { a_settings.m_sheetOpacity = T(2); },
      "Render::Renderer: the contour width must not be negative, and the sheet's opacity must be from 0 to 1 (3.5, 2)"},
     {[](auto& a_settings, auto&) { a_settings.m_seenThroughOpacity = T(-0.5); },

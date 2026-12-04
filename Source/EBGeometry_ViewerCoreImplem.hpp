@@ -522,7 +522,7 @@ keys(const bool a_device, const bool a_regions = false)
       {"U", "Axis planes through the origin: all three, the one facing you most, or none"},
       {"B, Shift + B",
        "The next or previous look of the backdrop and the floor (sky, dark, gradient, shadow only, light grid, "
-       "studio, mirror, dark grid, blueprint)"},
+       "studio, mirror, dark grid, blueprint, light mirror)"},
       {"Ctrl + Up, Down", "More or fewer rays per pixel (1 to 64)"}}},
     {"Section and contours",
      "Section",
