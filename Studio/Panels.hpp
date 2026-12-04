@@ -101,6 +101,22 @@ drag(const char* a_label, T& a_value, const float a_speed, const char* a_format 
   return false;
 }
 
+// Three values of the build's precision (a point, a direction), dragged or typed (Ctrl + click), in double precision.
+template <class T>
+bool
+vector(const char* a_label, EBGeometry::Vec3T<T>& a_value, const float a_speed = 0.01F)
+{
+  double value[3] = {double(a_value[0]), double(a_value[1]), double(a_value[2])};
+
+  if (ImGui::DragScalarN(a_label, ImGuiDataType_Double, value, 3, a_speed, nullptr, nullptr, "%.4g")) {
+    a_value = EBGeometry::Vec3T<T>(T(value[0]), T(value[1]), T(value[2]));
+
+    return true;
+  }
+
+  return false;
+}
+
 // A combo over a list of names; true when another was chosen.
 inline bool
 combo(const char* a_label, int& a_index, const std::vector<std::string>& a_names)
@@ -270,13 +286,45 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   }
 
   if (PanelsDetail::section("Camera")) {
-    bool moved = ImGui::Checkbox("Orthographic", &camera.m_orthographic);
+    // Where it is and what it looks at, typed or dragged: the eye and the target (the camera looking from one to the
+    // other), or the angles and the distance around the target.
+    Vec3T<T> eye    = camera.eye();
+    Vec3T<T> target = camera.m_target;
 
+    const bool placed = PanelsDetail::vector("Eye", eye) | PanelsDetail::vector("Target", target);
+
+    if (placed && (eye - target).length() > T(0)) {
+      Render::Camera<T> looking = Render::Camera<T>::lookAt(eye, target, camera.m_up, camera.m_fieldOfView);
+
+      looking.m_orthographic = camera.m_orthographic;
+      looking.m_nearClip     = camera.m_nearClip;
+
+      camera = looking;
+
+      a_viewer.setCamera(camera);
+    }
+
+    bool moved = PanelsDetail::drag("Yaw", camera.m_yaw, 0.5F, "%.2f deg");
+
+    moved = PanelsDetail::drag("Pitch", camera.m_pitch, 0.5F, "%.2f deg") || moved;
+    moved = PanelsDetail::drag("Distance", camera.m_distance, 0.01F, "%.4g") || moved;
+
+    // Which axis is up.
+    int up = (camera.m_up[2] > T(0.5)) ? 2 : (camera.m_up[0] > T(0.5)) ? 0 : 1;
+
+    if (PanelsDetail::combo("Up", up, {"x", "y", "z"})) {
+      camera.m_up = Vec3T<T>(T(up == 0), T(up == 1), T(up == 2));
+      moved       = true;
+    }
+
+    moved = ImGui::Checkbox("Orthographic", &camera.m_orthographic) || moved;
     moved = PanelsDetail::slider("Field of view", camera.m_fieldOfView, 10.0F, 120.0F, "%.0f deg") || moved;
     moved = PanelsDetail::drag("Near clip", camera.m_nearClip, 0.01F) || moved;
 
     if (moved) {
       camera.m_nearClip = Math::max(camera.m_nearClip, T(0));
+      camera.m_distance = Math::max(camera.m_distance, T(1e-6));
+      camera.m_pitch    = Math::clamp(camera.m_pitch, T(-90), T(90));
 
       a_viewer.setCamera(camera);
     }
