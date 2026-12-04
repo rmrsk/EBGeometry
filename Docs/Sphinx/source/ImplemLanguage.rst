@@ -52,7 +52,8 @@ What a model holds
   (`Coupling <doxygen/html/structEBGeometry_1_1Language_1_1Coupling.html>`__: their kind, the two domains
   and parts they join, their properties).
 * ``params()``: the params (`Param <doxygen/html/structEBGeometry_1_1Language_1_1Param.html>`__: name, value
-  after the overrides, type, where it is written), so that a program can show what it may change.
+  after the overrides, type, where it is written, its group and description from the comments around it), so that a
+  program can show what it may change.
 * ``files()``: every file the model read, and ``sources()``: their parsed text, for a program that watches
   them or edits them.
 * ``view()``: the view block's properties, for a program that opens a window.
@@ -167,8 +168,16 @@ which reports an edit that makes the model wrong as any error.
 * ``wrap(model, node, operation, arguments)``: a node wrapped in an operation, ``translate(node, (1, 0, 0))`` or
   ``difference(node, holes)``.
 * ``remove(model, node)``: a node taken out of its combination or its overlay.
-* ``rename(model, NameKind::Region, from, to)``: a region, a material or a surface group renamed wherever the model's
-  own files use it as that.
+* ``rename(model, NameKind::Region, from, to)``: a region, a material, a surface group or a param renamed wherever the
+  model's own files use it as that.
+* ``makeRegions(model)``: the object's top level made regions, an overlay with a region for each operand of its union.
+* ``addParam(model, name, value, group)``: a param, put into its group (see :ref:`Chap:LanguageModels`);
+  ``usesOf(model, name)`` lists where a value or a param is read, and ``removeParam(model, name)`` removes a param
+  nothing reads.
+
+A model may be empty, a file with no ``object`` as a modeler starts one: ``hasObject()`` tells, and ``object()``,
+``index()`` and ``names()`` throw a ``Language::Error`` for it. Its first ``addShape()`` makes the shape its object,
+and taking the object out with ``remove(model, 0)`` leaves it empty again.
 
 A node of a named value is edited where the value is defined, so every use of it changes. The edits see the files the
 model reads, not the files that include it (a setup naming the model's regions).

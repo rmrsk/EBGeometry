@@ -8,6 +8,7 @@
 #include "Source/EBGeometry_LanguageEdit.hpp"
 #include "TestFloatingPointUtils.hpp"
 
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -32,6 +33,15 @@ applied(std::string a_text, const std::vector<Language::TextEdit>& a_edits)
   }
 
   return a_text;
+}
+
+// One edit, as a list.
+std::vector<Language::TextEdit>
+one(const std::optional<Language::TextEdit>& a_edit)
+{
+  REQUIRE(a_edit.has_value());
+
+  return {*a_edit};
 }
 
 // The text after the edits, read again to check that it is a model.
@@ -277,8 +287,8 @@ TEMPLATE_TEST_CASE("LanguageEdit: a node taken out of its combination or its ove
     CHECK(appliedAndRead<T>(text, Language::remove(model, leafNode(model, 0))) ==
           "ebg 1\nobject union(translate(box((0, 0, 0), (1, 1, 1)), (2, 0, 0)), sphere((5, 0, 0), 1))\n");
 
-    // Not the object.
-    CHECK(Language::remove(model, 0).empty());
+    // The object itself: its statement, and the model is empty.
+    CHECK(appliedAndRead<T>(text, Language::remove(model, 0)) == "ebg 1\n");
   }
   {
     const std::string text  = "ebg 1\nb = box((0, 0, 0), (1, 1, 1))\nobject union(b, sphere((5, 0, 0), 1))\n";
@@ -309,7 +319,8 @@ TEMPLATE_TEST_CASE("LanguageEdit: a node taken out of its combination or its ove
     const std::string one   = "ebg 1\nobject overlay {\n  region b = sphere((3, 0, 0), 1)\n}\n";
     const auto        alone = Language::parse<T>(one, "test.ebg", pool);
 
-    CHECK(Language::remove(alone, leafNode(alone, 0)).empty());
+    // An overlay's last region takes the overlay, here the object, with it.
+    CHECK(appliedAndRead<T>(one, Language::remove(alone, leafNode(alone, 0))) == "ebg 1\n");
   }
 }
 
@@ -381,4 +392,124 @@ view { color.steel = (1, 0, 0), color.water = (0, 0, 1), color.wall = (0, 1, 0) 
   CHECK(Language::rename(model, Language::NameKind::Region, "iron", "hull").empty());
   CHECK(Language::rename(model, Language::NameKind::Region, "outside", "hull").empty());
   CHECK(Language::rename(model, Language::NameKind::Region, "steel", "region").empty());
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: an empty model's first shape becomes its object, and taking it out empties it again",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string empty = "ebg 1\n\n# A new model.\n";
+  const auto        model = Language::parse<T>(empty, "test.ebg", pool);
+
+  REQUIRE_FALSE(model.hasObject());
+
+  const std::string first =
+    appliedAndRead<T>(empty, Language::addShape(model, "sphere((0, 0, 0), 1)", "ball", Language::NoNode));
+
+  CHECK(first == "ebg 1\n\n# A new model.\n\nball = sphere((0, 0, 0), 1)\n\nobject ball\n");
+
+  // The second goes with it into a union, not an overlay.
+  const auto withBall = Language::parse<T>(first, "test.ebg", pool);
+
+  CHECK(
+    appliedAndRead<T>(first, Language::addShape(withBall, "box((2, 0, 0), (3, 1, 1))", "block", Language::NoNode)) ==
+    "ebg 1\n\n# A new model.\n\nball = sphere((0, 0, 0), 1)\nblock = box((2, 0, 0), (3, 1, 1))\n\nobject "
+    "union(ball, block)\n");
+
+  CHECK(appliedAndRead<T>(first, Language::remove(withBall, 0)) ==
+        "ebg 1\n\n# A new model.\n\nball = sphere((0, 0, 0), 1)\n\n");
+  CHECK(Language::remove(model, 0).empty());
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: regions made of the object's top level", "[LanguageEdit]", EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  {
+    const std::string text =
+      "ebg 1\nball = sphere((0, 0, 0), 1)\nobject union(ball, box((2, 0, 0), (3, 1, 1)), sphere((5, 0, 0), 1))\n";
+    const auto model = Language::parse<T>(text, "test.ebg", pool);
+
+    const std::string regions = appliedAndRead<T>(text, one(Language::makeRegions(model)));
+
+    CHECK(regions ==
+          "ebg 1\nball = sphere((0, 0, 0), 1)\nobject overlay {\n  region ball = ball\n  region region1 = box((2, "
+          "0, 0), (3, 1, 1))\n  region region2 = sphere((5, 0, 0), 1)\n}\n");
+
+    Pool again(hostMemoryResource());
+
+    CHECK(Language::parse<T>(regions, "test.ebg", again).index().getNumRegions() == 4U);
+    CHECK_FALSE(Language::makeRegions(Language::parse<T>(regions, "test.ebg", again)).has_value());
+  }
+  {
+    const std::string text  = "ebg 1\nobject part = translate(sphere((0, 0, 0), 1), (1, 0, 0))\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, one(Language::makeRegions(model))) ==
+          "ebg 1\nobject part = overlay {\n  region part = translate(sphere((0, 0, 0), 1), (1, 0, 0))\n}\n");
+  }
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: params added into their groups, read where used, renamed and removed",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string text  = R"(ebg 1
+
+# Flange
+param flange_r = 1.2   # outer radius
+param flange_t = 0.3
+
+param loose = 2
+
+object cylinder((0, 0, 0), (0, flange_t, 0), flange_r).translate((0, flange_t, 0))
+)";
+  const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+  // The groups and descriptions the comments give.
+  REQUIRE(model.params().size() == 3U);
+  CHECK(model.params()[0].m_group == "Flange");
+  CHECK(model.params()[0].m_description == "outer radius");
+  CHECK(model.params()[1].m_group == "Flange");
+  CHECK(model.params()[1].m_description.empty());
+  CHECK(model.params()[2].m_group.empty());
+
+  // Into a group, a new group, and the params with none.
+  CHECK_THAT(appliedAndRead<T>(text, one(Language::addParam(model, "flange_h", "0.1", "Flange"))),
+             Catch::Matchers::ContainsSubstring("param flange_t = 0.3\nparam flange_h = 0.1\n\nparam loose"));
+  CHECK_THAT(appliedAndRead<T>(text, one(Language::addParam(model, "bolt_r", "0.9", "Bolts"))),
+             Catch::Matchers::ContainsSubstring("param loose = 2\n\n# Bolts\nparam bolt_r = 0.9\n\nobject"));
+  CHECK_THAT(appliedAndRead<T>(text, one(Language::addParam(model, "free", "1", ""))),
+             Catch::Matchers::ContainsSubstring("param loose = 2\nparam free = 1\n"));
+  CHECK_FALSE(Language::addParam(model, "loose", "1", "").has_value());
+  CHECK_FALSE(Language::addParam(model, "2r", "1", "").has_value());
+
+  // The first param of a model: before its first statement.
+  {
+    const std::string bare  = "ebg 1\n\n# A ball.\nobject sphere((0, 0, 0), 1)\n";
+    const auto        plain = Language::parse<T>(bare, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(bare, one(Language::addParam(plain, "r", "1", "Sizes"))) ==
+          "ebg 1\n\n# Sizes\nparam r = 1\n\n# A ball.\nobject sphere((0, 0, 0), 1)\n");
+  }
+
+  // Where they are read; renamed there too; removed only when unread.
+  CHECK(Language::usesOf(model, "flange_t").size() == 2U);
+  CHECK(Language::usesOf(model, "loose").empty());
+  CHECK_THAT(appliedAndRead<T>(text, Language::rename(model, Language::NameKind::Param, "flange_t", "thickness")),
+             Catch::Matchers::ContainsSubstring("param thickness = 0.3") &&
+               Catch::Matchers::ContainsSubstring("(0, thickness, 0), flange_r).translate((0, thickness, 0))"));
+  CHECK(Language::rename(model, Language::NameKind::Param, "flange_t", "loose").empty());
+  CHECK_FALSE(Language::removeParam(model, "flange_t").has_value());
+  CHECK(appliedAndRead<T>(text, one(Language::removeParam(model, "loose"))).find("loose") == std::string::npos);
 }
