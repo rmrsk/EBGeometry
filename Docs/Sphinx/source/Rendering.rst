@@ -43,7 +43,8 @@ box. So a slice shows both the object's cross-section and, in front of the cut, 
 removed side can also be drawn translucent ("ghosted") in front of the cut, so that the section is seen in
 place, within the whole object.
 Lines of equal distance can be drawn as well, inside and outside: spaced like a simulation's grid, they
-show which features the grid resolves.
+show which features the grid resolves. Grid lines can be drawn on the plane too, at whole multiples of a spacing in the
+plane's own coordinates, to read off where things are.
 Reversing the plane's normal removes the other side.
 
 What a pixel shows
