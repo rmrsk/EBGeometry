@@ -928,6 +928,8 @@ panesOf(const Language::Model<T>& a_model, const uint32_t a_numRegions)
   Studio::ModelPanes panes;
 
   panes.m_tree.resize(index.getNumNodes());
+  panes.m_name =
+    a_model.files().empty() ? std::string() : std::filesystem::path(a_model.files().front()).filename().string();
   panes.m_files      = a_model.files();
   panes.m_numRegions = a_numRegions;
 
@@ -1086,11 +1088,7 @@ view(const Options& a_options)
 
   Render::ViewerDetail::Hooks<T> hooks;
 
-  hooks.m_note = [&note, &writer, &model]() {
-    const std::string extra = note.empty() ? writer.note() : note;
-
-    return model + (extra.empty() ? "" : " | " + extra);
-  };
+  hooks.m_note   = [&note, &writer]() { return note.empty() ? writer.note() : note; };
   hooks.m_edited = [&writer](const RegionNames& a_names, const DomainSetup& a_setup) {
     return writer.edited(a_names, a_setup);
   };
