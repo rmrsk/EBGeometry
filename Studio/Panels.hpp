@@ -266,6 +266,11 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   ImGui::SameLine();
   changed = ImGui::Checkbox("Floor", &settings.m_floor) || changed;
 
+  // How much a mirror floor (the mirror look) reflects.
+  if (settings.m_floor && settings.m_floorStyle == Render::FloorStyle::Mirror) {
+    changed = PanelsDetail::slider("Floor reflection", settings.m_floorReflectance, 0.0F, 1.0F) || changed;
+  }
+
   int rays = static_cast<int>(settings.m_supersampling);
 
   if (ImGui::SliderInt("Rays per pixel (side)", &rays, 1, 8)) {
