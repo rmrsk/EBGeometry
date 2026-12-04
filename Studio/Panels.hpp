@@ -258,7 +258,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
   if (PanelsDetail::section("Light")) {
     changed = ImGui::Checkbox("Light follows the camera", &settings.m_lightFromCamera) || changed;
-    changed = PanelsDetail::slider("Light", settings.m_lightIntensity, 0.0F, 3.0F) || changed;
+    changed = PanelsDetail::slider("Key light", settings.m_lightIntensity, 0.0F, 3.0F) || changed;
     changed = PanelsDetail::slider("Ambient", settings.m_ambient, 0.0F, 1.5F) || changed;
     changed = PanelsDetail::slider("Fill light", settings.m_fillIntensity, 0.0F, 1.5F) || changed;
     changed = PanelsDetail::slider("Highlights", settings.m_specular, 0.0F, 1.5F) || changed;
