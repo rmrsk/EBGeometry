@@ -256,8 +256,22 @@ public:
         case SDL_KEYDOWN: {
           Render::Key key = Render::Key::A;
 
-          if (!io.WantCaptureKeyboard && Render::ViewerDetail::keyOf(event.key.keysym, key)) {
-            a_viewer.key(key, Render::ViewerDetail::modifiersOf(event.key.keysym.mod));
+          if (io.WantCaptureKeyboard || !Render::ViewerDetail::keyOf(event.key.keysym, key)) {
+            break;
+          }
+
+          const Render::Modifiers held = Render::ViewerDetail::modifiersOf(event.key.keysym.mod);
+
+          // The studio closes only from File > Quit, Ctrl + Q or the window's own close: the viewer's Q and Escape
+          // do not close it (Escape still leaves a question the viewer asks).
+          if (key == Render::Key::Q && held.m_ctrl) {
+            m_quit = true;
+          }
+          else if (key == Render::Key::Q || (key == Render::Key::Escape && !a_viewer.wantsText())) {
+            break;
+          }
+          else {
+            a_viewer.key(key, held);
           }
 
           break;
@@ -657,7 +671,7 @@ private:
 
       ImGui::Separator();
 
-      if (ImGui::MenuItem("Quit")) {
+      if (ImGui::MenuItem("Quit", "Ctrl+Q")) {
         m_quit = true;
       }
 
