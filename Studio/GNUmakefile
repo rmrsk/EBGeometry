@@ -65,6 +65,13 @@ IMGUI_TAG ?= v1.93.0
 IMGUI_DIR ?= _deps/imgui
 HOSTCXX   ?= g++
 
+# The window's fonts (SIL Open Font License 1.1), fetched at their tags into _deps/fonts on the first build, checked
+# against their SHA-256, and compiled into the binary: Inter for the panes, JetBrains Mono for the model's text.
+FONT_SANS_URL := https://raw.githubusercontent.com/rsms/inter/v4.1/docs/font-files/InterVariable.ttf
+FONT_SANS_SHA := 4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf
+FONT_MONO_URL := https://raw.githubusercontent.com/JetBrains/JetBrainsMono/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf
+FONT_MONO_SHA := a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f
+
 ifeq ($(VIEWER),SDL2)
   CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends
   LDLIBS   += $(shell sdl2-config --libs)
@@ -72,7 +79,7 @@ ifeq ($(VIEWER),SDL2)
     CXXFLAGS += -DSDL_DISABLE_IMMINTRIN_H
   endif
   IMGUI_SOURCES := imgui imgui_draw imgui_tables imgui_widgets backends/imgui_impl_sdl2 backends/imgui_impl_sdlrenderer2
-  IMGUI_OBJECTS := $(foreach s,$(IMGUI_SOURCES),_deps/imgui-$(notdir $(s)).o)
+  IMGUI_OBJECTS := $(foreach s,$(IMGUI_SOURCES),_deps/imgui-$(notdir $(s)).o) _deps/studio-fonts.o
 else ifneq ($(VIEWER),OFF)
   $(error VIEWER must be OFF or SDL2)
 endif
@@ -86,7 +93,7 @@ JOBS    ?= 7
 LIBRARY  := $(wildcard $(EBGEOMETRY_HOME)/EBGeometry.hpp $(EBGEOMETRY_HOME)/Source/*.hpp)
 SETTINGS := $(CXX) $(CXXFLAGS) $(DEFINES) $(LDLIBS)
 $(shell printf '%s\n' '$(SETTINGS)' | cmp -s - .build-flags || printf '%s\n' '$(SETTINGS)' > .build-flags)
-DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp) $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h)
+DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Theme.hpp) $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h)
 
 ifeq ($(GPU),CUDA)
 # The render kernels, one translation unit each (see Kernels.hpp, which gives both counts); without the window, only
@@ -120,6 +127,26 @@ _deps/imgui-%.o: $(IMGUI_DIR)/imgui.h
 	$(HOSTCXX) -std=c++17 -O2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -c \
 	  $(firstword $(wildcard $(IMGUI_DIR)/$*.cpp $(IMGUI_DIR)/backends/$*.cpp)) -o $@
 
+# The fonts: fetched once and checked, then turned into C arrays by ImGui's own tool (made extern: a const array at
+# namespace scope is local to its file in C++).
+_deps/fonts/sans.ttf:
+	mkdir -p _deps/fonts && curl -fsSL -o $@.part $(FONT_SANS_URL)
+	echo "$(FONT_SANS_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
+
+_deps/fonts/mono.ttf:
+	mkdir -p _deps/fonts && curl -fsSL -o $@.part $(FONT_MONO_URL)
+	echo "$(FONT_MONO_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
+
+_deps/binary_to_compressed_c: $(IMGUI_DIR)/imgui.h
+	$(HOSTCXX) -O2 $(IMGUI_DIR)/misc/fonts/binary_to_compressed_c.cpp -o $@
+
+_deps/studio-fonts.cpp: _deps/binary_to_compressed_c _deps/fonts/sans.ttf _deps/fonts/mono.ttf
+	(./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/sans.ttf StudioInter && \
+	 ./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/mono.ttf StudioMono) | sed 's/^const /extern const /' > $@.part && mv $@.part $@
+
+_deps/studio-fonts.o: _deps/studio-fonts.cpp
+	$(HOSTCXX) -std=c++17 -O0 -c $< -o $@
+
 .PHONY: clean
 clean:
-	$(RM) $(TARGET) main.o kernel*.o .build-flags _deps/imgui-*.o
+	$(RM) $(TARGET) main.o kernel*.o .build-flags _deps/imgui-*.o _deps/studio-fonts.*
