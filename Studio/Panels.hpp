@@ -353,6 +353,46 @@ colorEditor(float a_color[3])
   return changed;
 }
 
+// A color of the renderer's settings (linear RGB) as a swatch with its name, which opens the color editor; shown and
+// edited in display RGB. True when it changed.
+template <class T>
+bool
+colorSetting(const char* a_label, EBGeometry::Vec3T<T>& a_linear)
+{
+  float shown[3];
+
+  for (int c = 0; c < 3; c++) {
+    shown[c] = float(displayOf(double(a_linear[c])));
+  }
+
+  ImGui::PushID(a_label);
+
+  if (ImGui::ColorButton(a_label, ImVec4(shown[0], shown[1], shown[2], 1.0F))) {
+    ImGui::OpenPopup("color");
+  }
+
+  ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
+  ImGui::TextUnformatted(a_label);
+
+  bool changed = false;
+
+  if (ImGui::BeginPopup("color")) {
+    ImGui::TextUnformatted(a_label);
+
+    if (colorEditor(shown)) {
+      a_linear = EBGeometry::Vec3T<T>(
+        T(linearOf(double(shown[0]))), T(linearOf(double(shown[1]))), T(linearOf(double(shown[2]))));
+      changed = true;
+    }
+
+    ImGui::EndPopup();
+  }
+
+  ImGui::PopID();
+
+  return changed;
+}
+
 } // namespace PanelsDetail
 
 // The render settings: the view, the coloring, the look, the light and the camera's projection.
@@ -566,6 +606,14 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed = PanelsDetail::slider("Fill", settings.m_sectionFill, 0.0F, 1.0F) || changed;
     changed = PanelsDetail::slider("Contour width", settings.m_contourWidth, 0.0F, 10.0F, "%.1f px") || changed;
     changed = ImGui::Checkbox("Fill outside the shape", &settings.m_sectionFillOutside) || changed;
+
+    // The section's colors: the sheet, the cut face, the contour and the lines of equal distance.
+    changed = PanelsDetail::colorSetting("Sheet", settings.m_sheetColor) || changed;
+    ImGui::SameLine();
+    changed = PanelsDetail::colorSetting("Cut face", settings.m_cutColor) || changed;
+    changed = PanelsDetail::colorSetting("Contour", settings.m_contourColor) || changed;
+    ImGui::SameLine();
+    changed = PanelsDetail::colorSetting("Lines of equal distance", settings.m_isoColor) || changed;
 
     if (changed) {
       a_viewer.setSettings(settings);
