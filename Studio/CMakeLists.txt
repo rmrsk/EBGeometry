@@ -193,6 +193,29 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
 
   target_sources(ebgstudio PRIVATE $<TARGET_OBJECTS:ebgstudio_fonts>)
   target_link_libraries(ebgstudio PRIVATE ebgstudio_imgui)
+
+  # The file dialogs (portable-file-dialogs, one header, WTFPL), downloaded at a commit and checked, as the
+  # GNUmakefile does.
+  set(_pfd "${CMAKE_CURRENT_BINARY_DIR}/pfd/portable-file-dialogs.h")
+
+  if(NOT EXISTS "${_pfd}")
+    file(DOWNLOAD
+         "https://raw.githubusercontent.com/samhocevar/portable-file-dialogs/c12ea8c9a727f5320a2b4570aee863bbede2a204/portable-file-dialogs.h"
+         "${_pfd}"
+         EXPECTED_HASH SHA256=5cb1e6e63af588a274c676519be4cd763ce77904632c58a5b1393b438d1c7c6a
+         STATUS _status)
+    list(GET _status 0 _code)
+
+    if(NOT _code EQUAL 0)
+      file(REMOVE "${_pfd}")
+      message(FATAL_ERROR "ebgstudio: could not download portable-file-dialogs: ${_status}")
+    endif()
+  endif()
+
+  target_include_directories(ebgstudio SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/pfd")
+
+  # The gallery of models the empty window offers, where the binary is not beside it (a build in the project's tree).
+  target_compile_definitions(ebgstudio PRIVATE EBGEOMETRY_STUDIO_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/Models")
 endif()
 
 # A CUDA build compiles the render kernels in translation units of their own, so that they compile in parallel (see
