@@ -786,6 +786,7 @@ instantiateFunctionTemplates()
     (void)Language::print(model, true);
     (void)Language::setParam(model, "r", "1");
     (void)Language::setArgument(model, 0, "radius", "2");
+    (void)Language::argumentsOf(model, 0);
     (void)Language::addShape(model, "sphere((0, 0, 0), 1)", "ball", Language::NoNode);
     (void)Language::wrap(model, 0, "translate", {{"", "(1, 0, 0)"}});
     (void)Language::remove(model, 0);
