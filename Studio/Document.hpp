@@ -71,9 +71,9 @@ public:
     m_path     = Untitled;
     m_untitled = true;
     m_text     = NewModel;
-    m_saved.clear();
-    m_backedUp.clear();
-    m_stamp = {};
+    m_saved    = NewModel;
+    m_backedUp = NewModel;
+    m_stamp    = {};
 
     m_generation++;
     m_changed = std::chrono::steady_clock::now();
@@ -100,11 +100,11 @@ public:
     return m_untitled;
   }
 
-  // Whether the text differs from the file's (a new model always does).
+  // Whether the text differs from the file's (a new model's: from the text it started from).
   bool
   modified() const noexcept
   {
-    return m_untitled || m_text != m_saved;
+    return m_text != m_saved;
   }
 
   // The text.

@@ -65,7 +65,9 @@ using StudioTape = Tape<T, TapeFeature::Weld>;
 static_assert(std::is_same_v<StudioTape, StudioKernels::Object>, "ebgstudio: its tape is the one its kernels are for");
 #endif
 
-const char* const usage = R"(usage: ebgstudio MODEL [options]             open the model in the viewer
+const char* const usage =
+  R"(usage: ebgstudio [MODEL] [options]           open the model in the viewer (without one, a new
+                                                   model; File > Open opens another)
        ebgstudio <command> MODEL [options]
 
 MODEL is a .ebg file, read with the files it includes (a setup file that includes its model.ebg, say).
@@ -125,8 +127,11 @@ parseArguments(const int a_argc, char** a_argv)
 {
   Options options;
 
+  // No model: the window, on a new one.
   if (a_argc < 2) {
-    fail("no model");
+    options.m_command = "view";
+
+    return options;
   }
 
   // A first word that is no command is the model, opened in the viewer.
@@ -1076,7 +1081,10 @@ view(const Options& a_options)
   {
     std::string error;
 
-    if (!session.m_document.open(a_options.m_model, error)) {
+    if (a_options.m_model.empty()) {
+      session.m_document.blank();
+    }
+    else if (!session.m_document.open(a_options.m_model, error)) {
       std::cerr << "ebgstudio: " << error << "\n";
 
       return 1;
