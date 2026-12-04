@@ -147,6 +147,48 @@ The namespace ``Language::Syntax`` holds the language's text as a tool sees it: 
 into a syntax tree (``Syntax::File``) with every position, and ``isReserved()``. It is what a program that
 edits ``.ebg`` files, rather than reading models, builds on.
 
+Editing a model's text
+----------------------
+
+``Source/EBGeometry_LanguageEdit.hpp`` (not included by ``EBGeometry_Language.hpp``) computes edits of a model's
+text, for a program that builds models rather than only reading them, as ebgstudio's Create menu does. Each
+function takes the model as read and returns
+`TextEdit <doxygen/html/structEBGeometry_1_1Language_1_1TextEdit.html>`__\ s: bytes of a file to replace. Nothing is
+written to disk: the program applies the edits, in the order given, to the text it holds, and reads the model again,
+which reports an edit that makes the model wrong as any error.
+
+* ``setParam(model, name, value)``: a param's value.
+* ``setArgument(model, node, argument, value)``: an argument of the call making a node of the object (numbered as
+  ``index()`` numbers them), by its name, added as ``name = value`` when it was left out. When the call does not
+  take it (a translation asked for a radius), the shape it moves is looked in.
+* ``addShape(model, call, name, node)``: a new value, ``name = call``, and the name added into a node: an operand of
+  a combination, or a region of an overlay named after it. ``Language::NoNode`` adds it to the object's top level.
+* ``wrap(model, node, operation, arguments)``: a node wrapped in an operation, ``translate(node, (1, 0, 0))`` or
+  ``difference(node, holes)``.
+* ``remove(model, node)``: a node taken out of its combination or its overlay.
+* ``rename(model, NameKind::Region, from, to)``: a region, a material or a surface group renamed wherever the model's
+  own files use it as that.
+
+A node of a named value is edited where the value is defined, so every use of it changes. The edits see the files the
+model reads, not the files that include it (a setup naming the model's regions).
+
+.. code-block:: c++
+
+   #include <Source/EBGeometry_LanguageEdit.hpp>
+
+   const auto& spec = *Language::builtin("sphere");
+   const auto  call = Language::callText(spec, {{"", "(0, 0, 2)"}, {"", "0.5"}});
+
+   for (const Language::TextEdit& edit : Language::addShape(model, call, "ball", Language::NoNode)) {
+     text.replace(edit.m_begin, edit.m_end - edit.m_begin, edit.m_text);   // the model's file: edit.m_file
+   }
+
+``Language::builtins()`` lists every built-in shape and operation with its arguments
+(`BuiltinSpec <doxygen/html/structEBGeometry_1_1Language_1_1BuiltinSpec.html>`__: the name, what it makes, and each
+argument's name, kind and whether it may be left out), in the order the language reference lists them;
+``Language::builtin(name)`` finds one. It is the table the reader checks every call against, so a form built from it
+asks for what the reader accepts.
+
 Reading a model reports errors instead of ending the program. The checks the library makes of the values it is
 given (a negative radius, say) abort a program built in C++, where a value is the program's own; the reader
 turns them into errors at their call by building inside a
