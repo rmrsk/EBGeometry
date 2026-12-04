@@ -1525,10 +1525,15 @@ view(const Options& a_options)
     if (viewRead && (another || backgroundOf(fresh) != viewBackground)) {
       Render::Settings<T> shown = viewer.settings();
 
+      viewBackground = backgroundOf(fresh);
+
+      // Another file's model without a look of its own takes the theme's.
+      if (another && !ownLook(*current->m_model)) {
+        Render::setLook(fresh, window.themeLook());
+      }
+
       copyBackdrop(fresh, shown);
       viewer.setSettings(shown);
-
-      viewBackground = backgroundOf(fresh);
     }
   }
 #endif
