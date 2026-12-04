@@ -61,6 +61,28 @@ struct TextEdit
 };
 
 /**
+ * @brief The call making a node, as the model's text writes it: what setArgument() changes.
+ */
+struct CallArguments
+{
+  /**
+   * @brief The built-in called.
+   */
+  std::string m_builtin;
+
+  /**
+   * @brief Where the call is written.
+   */
+  Span m_span;
+
+  /**
+   * @brief Each of the built-in's arguments (BuiltinSpec::m_args), in order, as its text gives it; "" for one left out
+   * and for a Shapes argument.
+   */
+  std::vector<std::string> m_values;
+};
+
+/**
  * @brief The kinds of name rename() changes.
  */
 enum class NameKind : uint8_t
@@ -92,6 +114,19 @@ template <class T>
 [[nodiscard]] EBGEOMETRY_HOST
 std::optional<TextEdit>
 setParam(const Model<T>& a_model, std::string_view a_name, std::string_view a_value);
+
+/**
+ * @brief The call making a node and its arguments: the first call of a built-in found from the node's text, through
+ * the values it names and the labels put on it (what setArgument() looks in first).
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_node  The node (ExprIndex's numbering).
+ * @return The call; nothing when no call of a built-in makes the node.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<CallArguments>
+argumentsOf(const Model<T>& a_model, uint32_t a_node);
 
 /**
  * @brief Change an argument of the call making a node, by its name: replaced where it is given (by position or by

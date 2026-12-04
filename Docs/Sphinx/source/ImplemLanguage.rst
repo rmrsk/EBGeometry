@@ -160,7 +160,8 @@ which reports an edit that makes the model wrong as any error.
 * ``setParam(model, name, value)``: a param's value.
 * ``setArgument(model, node, argument, value)``: an argument of the call making a node of the object (numbered as
   ``index()`` numbers them), by its name, added as ``name = value`` when it was left out. When the call does not
-  take it (a translation asked for a radius), the shape it moves is looked in.
+  take it (a translation asked for a radius), the shape it moves is looked in. ``argumentsOf(model, node)`` gives the
+  call's built-in and its arguments as written, for a form to show.
 * ``addShape(model, call, name, node)``: a new value, ``name = call``, and the name added into a node: an operand of
   a combination, or a region of an overlay named after it. ``Language::NoNode`` adds it to the object's top level.
 * ``wrap(model, node, operation, arguments)``: a node wrapped in an operation, ``translate(node, (1, 0, 0))`` or
