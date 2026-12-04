@@ -658,12 +658,16 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
       // Clicked, a color editor for the region's own color if it has one, else its material's (else its own): shown
       // live while picked, written into the view block when the editor closes.
+      // A region's color falls back to its material's, so the region has one of its own only where the two differ.
       Vec3T<double> own;
+      Vec3T<double> ofMaterial;
 
-      const uint32_t    material = names.materialOf(k);
-      const bool        ofRegion = names.colorOf(RegionColoring::Region, k, own) || material == RegionNames::None;
-      const std::string name     = ofRegion ? names.region(k) : names.material(material, false);
-      const auto        live     = a_session.m_liveColors.find(name);
+      const uint32_t material = names.materialOf(k);
+      const bool     ofRegion = material == RegionNames::None ||
+                            (names.colorOf(RegionColoring::Region, k, own) &&
+                             !(names.colorOf(RegionColoring::Material, material, ofMaterial) && own == ofMaterial));
+      const std::string name = ofRegion ? names.region(k) : names.material(material, false);
+      const auto        live = a_session.m_liveColors.find(name);
 
       float swatch[3];
 
