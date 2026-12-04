@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -63,8 +64,8 @@ struct TreeNode
 };
 
 // A param of the model, as the Parameters pane shows it: its name, its value as text, its type ("number", "vector",
-// "string", "bool", "shape"), the file it is written in, and whether the pane can change it (it is written in the
-// document's own file, and the command line does not set it).
+// "string", "bool", "shape"), the file it is written in, whether the pane can change it (it is written in the
+// document's own file, and the command line does not set it), its group and description, and where it is read.
 struct ParamItem
 {
   std::string m_name;
@@ -72,6 +73,11 @@ struct ParamItem
   std::string m_type;
   std::string m_file;
   bool        m_editable = false;
+
+  // Its group and description, from the comments around it, and where it is read (each file and line).
+  std::string                                   m_group;
+  std::string                                   m_description;
+  std::vector<std::pair<std::string, uint32_t>> m_uses;
 };
 
 // What the window shows of a model besides the viewer: its file's name (the window's title), its CSG tree, the files it
@@ -86,6 +92,9 @@ struct ModelPanes
   uint32_t                 m_numRegions = 0;
   std::vector<ParamItem>   m_params;
   std::string              m_units;
+
+  // Whether the model is empty (no object yet): the frame shows how to begin.
+  bool m_empty = false;
 
   // The scene's box, which the grid lines on the section plane stay inside.
   EBGeometry::Vec3T<double> m_boxLow  = EBGeometry::Vec3T<double>::zeros();
@@ -1059,17 +1068,22 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
   }
 }
 
-// The model's params: a number or a vector dragged (or typed, with Ctrl + click), true or false ticked, anything else
-// typed and written with Enter. While a value is dragged, the model is read with it (the session's live params); once
-// let go, it is written into the text, as one step undo takes back. A param written in another file than the document's
-// own, or set on the command line, is shown but not changed. A_note gets why a write failed.
-inline void
+// The model's params, by group (the comment heading their block in the text), each row its name (its description as a
+// tooltip; double-clicked, renamed wherever it is read), its value and where it is read. A number or a vector is
+// dragged (or typed, with Ctrl + click), true or false ticked, anything else typed and written with Enter. While a
+// value is dragged, the model is read with it (the session's live params); once let go, it is written into the text, as
+// one step undo takes back. A param read nowhere can be removed. A param written in another file than the document's
+// own, or set on the command line, is shown but not changed. Returns whether a new param is asked for; a_note gets why a
+// write failed.
+inline bool
 paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::string& a_note)
 {
+  const bool asked = ImGui::SmallButton("+ New parameter");
+
   if (a_params.empty()) {
     ImGui::TextDisabled("The model has no params");
 
-    return;
+    return asked;
   }
 
   // Write a param's value into the text, and stop reading it live.
@@ -1084,65 +1098,171 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
     }
   };
 
+  const auto build = [&](const Build& a_build) {
+    const std::string error = a_session.m_build ? a_session.m_build(a_build) : std::string("no model to change");
+
+    if (!error.empty()) {
+      a_note = error;
+    }
+  };
+
+  // The groups, in the order they first appear.
+  std::vector<std::string> groups;
+
   for (const ParamItem& param : a_params) {
-    ImGui::PushID(param.m_name.c_str());
-    ImGui::BeginDisabled(!param.m_editable);
+    if (std::find(groups.begin(), groups.end(), param.m_group) == groups.end()) {
+      groups.push_back(param.m_group);
+    }
+  }
 
-    const auto        live  = a_session.m_liveParams.find(param.m_name);
-    const std::string value = (live != a_session.m_liveParams.end()) ? live->second : param.m_value;
+  for (const std::string& group : groups) {
+    ImGui::PushID(group.c_str());
 
-    double number = 0.0;
-    double vector[3];
+    if (!group.empty() && !ImGui::CollapsingHeader(group.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+      ImGui::PopID();
 
-    std::string dragged;
+      continue;
+    }
 
-    if (param.m_type == "number" && PanelsDetail::numberOf(value, number)) {
-      const float speed = float(std::max(std::abs(number) * 0.005, 1e-3));
+    if (!ImGui::BeginTable("params", 3, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::PopID();
 
-      if (ImGui::DragScalar(param.m_name.c_str(), ImGuiDataType_Double, &number, speed, nullptr, nullptr, "%.6g")) {
-        dragged = PanelsDetail::numberText(number);
+      continue;
+    }
+
+    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("uses", ImGuiTableColumnFlags_WidthFixed);
+
+    for (const ParamItem& param : a_params) {
+      if (param.m_group != group) {
+        continue;
       }
-    }
-    else if (param.m_type == "vector" && PanelsDetail::vectorOf(value, vector)) {
-      if (ImGui::DragScalarN(param.m_name.c_str(), ImGuiDataType_Double, vector, 3, 0.01F, nullptr, nullptr, "%.6g")) {
-        dragged = "(" + PanelsDetail::numberText(vector[0]) + ", " + PanelsDetail::numberText(vector[1]) + ", " +
-                  PanelsDetail::numberText(vector[2]) + ")";
+
+      ImGui::PushID(param.m_name.c_str());
+      ImGui::TableNextRow();
+
+      // The name, renamed by a double-click.
+      ImGui::TableNextColumn();
+
+      bool clicked = false;
+
+      if (param.m_editable) {
+        if (const auto to = PanelsDetail::renamable(param.m_name, "param " + param.m_name, false, clicked)) {
+          Build rename;
+
+          rename.m_action = Build::Action::Rename;
+          rename.m_rename = Build::Renamed::Param;
+          rename.m_name   = param.m_name;
+          rename.m_value  = *to;
+
+          build(rename);
+        }
       }
-    }
-    else if (param.m_type == "bool" && (value == "true" || value == "false")) {
-      bool on = value == "true";
-
-      if (ImGui::Checkbox(param.m_name.c_str(), &on)) {
-        write(param.m_name, on ? "true" : "false");
+      else {
+        ImGui::TextUnformatted(param.m_name.c_str());
       }
-    }
-    else {
-      char text[512];
 
-      std::snprintf(text, sizeof(text), "%s", value.c_str());
-
-      if (ImGui::InputText(param.m_name.c_str(), text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue)) {
-        write(param.m_name, text);
+      if (!param.m_description.empty() && ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", param.m_description.c_str());
       }
+
+      // The value.
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-1.0F);
+      ImGui::BeginDisabled(!param.m_editable);
+
+      const auto        live  = a_session.m_liveParams.find(param.m_name);
+      const std::string value = (live != a_session.m_liveParams.end()) ? live->second : param.m_value;
+
+      double number = 0.0;
+      double vector[3];
+
+      std::string dragged;
+
+      if (param.m_type == "number" && PanelsDetail::numberOf(value, number)) {
+        const float speed = float(std::max(std::abs(number) * 0.005, 1e-3));
+
+        if (ImGui::DragScalar("##value", ImGuiDataType_Double, &number, speed, nullptr, nullptr, "%.6g")) {
+          dragged = PanelsDetail::numberText(number);
+        }
+      }
+      else if (param.m_type == "vector" && PanelsDetail::vectorOf(value, vector)) {
+        if (ImGui::DragScalarN("##value", ImGuiDataType_Double, vector, 3, 0.01F, nullptr, nullptr, "%.6g")) {
+          dragged = "(" + PanelsDetail::numberText(vector[0]) + ", " + PanelsDetail::numberText(vector[1]) + ", " +
+                    PanelsDetail::numberText(vector[2]) + ")";
+        }
+      }
+      else if (param.m_type == "bool" && (value == "true" || value == "false")) {
+        bool on = value == "true";
+
+        if (ImGui::Checkbox("##value", &on)) {
+          write(param.m_name, on ? "true" : "false");
+        }
+      }
+      else {
+        std::string text = value;
+
+        if (PanelsDetail::inputString("##value", text, ImGuiInputTextFlags_EnterReturnsTrue)) {
+          write(param.m_name, text);
+        }
+      }
+
+      if (!dragged.empty()) {
+        a_session.m_liveParams[param.m_name] = dragged;
+        a_session.m_live++;
+      }
+
+      if (ImGui::IsItemDeactivatedAfterEdit() && a_session.m_liveParams.count(param.m_name) > 0) {
+        write(param.m_name, a_session.m_liveParams[param.m_name]);
+      }
+
+      ImGui::EndDisabled();
+
+      if (!param.m_editable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Set in %s, or on the command line: not changed here", param.m_file.c_str());
+      }
+
+      // Where it is read; read nowhere, a button to remove it.
+      ImGui::TableNextColumn();
+
+      if (param.m_uses.empty()) {
+        if (param.m_editable && ImGui::SmallButton("x")) {
+          Build remove;
+
+          remove.m_action = Build::Action::RemoveParam;
+          remove.m_name   = param.m_name;
+
+          build(remove);
+        }
+
+        if (ImGui::IsItemHovered()) {
+          ImGui::SetTooltip("Read nowhere%s", param.m_editable ? ": remove it" : "");
+        }
+      }
+      else {
+        ImGui::TextDisabled("%zu use%s", param.m_uses.size(), param.m_uses.size() == 1U ? "" : "s");
+
+        if (ImGui::IsItemHovered()) {
+          std::string where;
+
+          for (const auto& [file, line] : param.m_uses) {
+            where += (where.empty() ? "" : "\n") + std::filesystem::path(file).filename().string() + ":" +
+                     std::to_string(line);
+          }
+
+          ImGui::SetTooltip("Read at\n%s", where.c_str());
+        }
+      }
+
+      ImGui::PopID();
     }
 
-    if (!dragged.empty()) {
-      a_session.m_liveParams[param.m_name] = dragged;
-      a_session.m_live++;
-    }
-
-    if (ImGui::IsItemDeactivatedAfterEdit() && a_session.m_liveParams.count(param.m_name) > 0) {
-      write(param.m_name, a_session.m_liveParams[param.m_name]);
-    }
-
-    ImGui::EndDisabled();
-
-    if (!param.m_editable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ImGui::SetTooltip("Set in %s, or on the command line: not changed here", param.m_file.c_str());
-    }
-
+    ImGui::EndTable();
     ImGui::PopID();
   }
+
+  return asked;
 }
 
 // The model's CSG tree: each node of the object, what it does, the names its text gives it and where it is written. The

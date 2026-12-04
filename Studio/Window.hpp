@@ -626,6 +626,7 @@ public:
       question(a_viewer);
       dialogs();
       createDialog();
+      paramDialog();
 
       if (m_showKeys) {
         ImGui::SetNextWindowSize(ImVec2(460.0F, 500.0F), ImGuiCond_FirstUseEver);
@@ -1283,6 +1284,10 @@ private:
       }
     }
 
+    if (ImGui::MenuItem("Parameter...")) {
+      this->startParamForm(NoNode, "", "1");
+    }
+
     ImGui::SeparatorText("On the selected node");
 
     this->operationMenus(selected);
@@ -1328,6 +1333,182 @@ private:
     if (!error.empty()) {
       this->note(error);
     }
+  }
+
+  // A name no param, value or node of the tree has: the base, or the base with the first free number.
+  std::string
+  freeParamName(const std::string& a_base) const
+  {
+    const auto taken = [&](const std::string& a_name) {
+      if (m_panes == nullptr) {
+        return false;
+      }
+
+      for (const ParamItem& param : m_panes->m_params) {
+        if (param.m_name == a_name) {
+          return true;
+        }
+      }
+
+      for (const TreeNode& node : m_panes->m_tree) {
+        if ((", " + node.m_names + ",").find(", " + a_name + ",") != std::string::npos) {
+          return true;
+        }
+      }
+
+      return false;
+    };
+
+    if (!taken(a_base)) {
+      return a_base;
+    }
+
+    for (int k = 2;; k++) {
+      if (!taken(a_base + std::to_string(k))) {
+        return a_base + std::to_string(k);
+      }
+    }
+  }
+
+  // Open the Parameter dialog: a new param, or (a_node and a_argument given) one made of an argument's value.
+  void
+  startParamForm(const uint32_t a_node, const std::string& a_argument, const std::string& a_value)
+  {
+    m_paramForm            = ParamForm();
+    m_paramForm.m_node     = a_node;
+    m_paramForm.m_argument = a_argument;
+    m_paramForm.m_value    = a_value;
+    m_paramForm.m_open     = true;
+
+    // Named after the value the node is, and the argument: ball_radius; else the argument; else param.
+    std::string base = a_argument.empty() ? "param" : a_argument;
+
+    if (m_panes != nullptr && a_node < m_panes->m_tree.size() && !m_panes->m_tree[a_node].m_names.empty()) {
+      const std::string& names = m_panes->m_tree[a_node].m_names;
+
+      base = names.substr(0, names.find(',')) + "_" + base;
+    }
+
+    m_paramForm.m_name = this->freeParamName(base);
+  }
+
+  // The Parameter dialog: the param's name, value and group (one of the model's, or a new one), and Add or Cancel.
+  void
+  paramDialog()
+  {
+    const char* id = "Parameter##param";
+
+    if (m_paramForm.m_open && !ImGui::IsPopupOpen(id)) {
+      ImGui::OpenPopup(id);
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(26.0F * ImGui::GetFontSize(), 0.0F));
+
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+      return;
+    }
+
+    const bool made = m_paramForm.m_node != NoNode;
+
+    if (made) {
+      ImGui::TextWrapped("A param of the value of '%s', which the argument then reads", m_paramForm.m_argument.c_str());
+    }
+    else {
+      ImGui::TextUnformatted("A new param");
+    }
+
+    bool entered = false;
+
+    if (ImGui::BeginTable("param", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed);
+      ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthStretch);
+
+      const auto row = [&](const char* a_label, std::string& a_text, const bool a_focus) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(a_label);
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-1.0F);
+
+        if (a_focus && ImGui::IsWindowAppearing()) {
+          ImGui::SetKeyboardFocusHere();
+        }
+
+        ImGui::PushID(a_label);
+
+        entered = PanelsDetail::inputString("##field", a_text, ImGuiInputTextFlags_EnterReturnsTrue) || entered;
+
+        ImGui::PopID();
+      };
+
+      row("name", m_paramForm.m_name, true);
+      row("value", m_paramForm.m_value, false);
+      row("group", m_paramForm.m_group, false);
+
+      ImGui::EndTable();
+    }
+
+    // The model's groups, to pick one.
+    std::vector<std::string> groups;
+
+    if (m_panes != nullptr) {
+      for (const ParamItem& param : m_panes->m_params) {
+        if (!param.m_group.empty() && std::find(groups.begin(), groups.end(), param.m_group) == groups.end()) {
+          groups.push_back(param.m_group);
+        }
+      }
+    }
+
+    if (!groups.empty()) {
+      ImGui::TextDisabled("Groups:");
+
+      for (const std::string& group : groups) {
+        ImGui::SameLine();
+
+        if (ImGui::SmallButton(group.c_str())) {
+          m_paramForm.m_group = group;
+        }
+      }
+    }
+
+    if (!m_paramForm.m_error.empty()) {
+      ImGui::TextWrapped("%s", m_paramForm.m_error.c_str());
+    }
+
+    const bool add = ImGui::Button("Add") || entered;
+
+    ImGui::SameLine();
+
+    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+
+    if (add) {
+      Build build;
+
+      build.m_action = made ? Build::Action::MakeParam : Build::Action::AddParam;
+      build.m_node   = m_paramForm.m_node;
+      build.m_name   = made ? m_paramForm.m_argument : m_paramForm.m_name;
+      build.m_param  = m_paramForm.m_name;
+      build.m_value  = m_paramForm.m_value;
+      build.m_group  = m_paramForm.m_group;
+
+      const std::string error = m_session->m_build ? m_session->m_build(build) : std::string("no model to change");
+
+      if (error.empty()) {
+        m_paramForm.m_open = false;
+
+        ImGui::CloseCurrentPopup();
+      }
+      else {
+        m_paramForm.m_error = error;
+      }
+    }
+    else if (cancel) {
+      m_paramForm.m_open = false;
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
   }
 
   // The Create dialog: the call's name, each argument's field (filled for the scene), and Create or Cancel. Shapes go
@@ -1620,6 +1801,23 @@ private:
 
     if constexpr (hasRegionVisibility<S>) {
       if (ImGui::BeginMenu("Model")) {
+        const bool regions = m_panes != nullptr && !m_panes->m_empty && !m_panes->m_tree.empty() &&
+                             m_panes->m_tree[0].m_operation != "Overlay";
+
+        if (ImGui::MenuItem("Make regions", nullptr, false, regions)) {
+          Build build;
+
+          build.m_action = Build::Action::MakeRegions;
+
+          this->build(build);
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("The object's top level as regions of an overlay, one for each shape of its union");
+        }
+
+        ImGui::Separator();
+
         if (ImGui::MenuItem("Pick surfaces")) {
           a_viewer.act(Render::PanelAction::PickMode, 0U);
         }
@@ -1796,7 +1994,9 @@ private:
         if (ImGui::BeginTabItem("Parameters")) {
           ImGui::BeginChild("params");
           ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          paramsPane(a_model.m_params, *m_session, m_fileNote);
+          if (paramsPane(a_model.m_params, *m_session, m_fileNote)) {
+            this->startParamForm(NoNode, "", "1");
+          }
           ImGui::PopItemWidth();
           ImGui::EndChild();
           ImGui::EndTabItem();
@@ -1877,6 +2077,16 @@ private:
       else {
         draw->AddLine(from, to, color, side);
       }
+    }
+
+    // An empty model: how to begin, in the middle of the frame.
+    if (a_model.m_empty) {
+      const char*  hint = "An empty model: Create > Shape adds its first shape";
+      const ImVec2 wide = ImGui::CalcTextSize(hint);
+
+      draw->AddText(ImVec2(m_frameAt.x + 0.5F * (a_size.x - wide.x), m_frameAt.y + 0.45F * a_size.y),
+                    ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                    hint);
     }
 
     // The grid lines on the section plane's cut, and the rulers, which the frame's buttons and axes stay clear of.
@@ -2567,6 +2777,15 @@ private:
         m_argText    = shown;
       }
 
+      // Right-clicked, its value made a param that the argument reads.
+      if (ImGui::BeginPopupContextItem("argument")) {
+        if (ImGui::MenuItem("Make a parameter...", nullptr, false, !arg.m_value.empty())) {
+          this->startParamForm(m_node, arg.m_name, arg.m_value);
+        }
+
+        ImGui::EndPopup();
+      }
+
       if (ImGui::IsItemDeactivatedAfterEdit() && m_argEditing == key) {
         m_argEditing.clear();
 
@@ -3188,6 +3407,21 @@ private:
   };
 
   Form m_form;
+
+  // A param being made in the Parameter dialog: its name, value and group; for one made of an argument's value, the node
+  // and the argument that read it.
+  struct ParamForm
+  {
+    std::string m_name;
+    std::string m_value;
+    std::string m_group;
+    uint32_t    m_node = NoNode;
+    std::string m_argument;
+    std::string m_error;
+    bool        m_open = false;
+  };
+
+  ParamForm m_paramForm;
 
   // The inspector's argument being typed in (its node and name), and its text.
   std::string m_argEditing;
