@@ -52,6 +52,19 @@ override passed to the reader (see :ref:`Chap:ImplemLanguage`), written as it wo
 Overriding a name that is not a param is an error naming the params there are. Numbers are read as
 ``double``, and the shapes are built in the precision of the program that reads the model.
 
+Params are grouped by the comments around them, for a program that lists them (ebgstudio's Parameters tab, or
+``ebgstudio params``): a comment line heading a run of lines names the group of the params in it, up to a blank line,
+and a comment ending a param's line describes it. Comments change nothing else.
+
+.. code-block:: text
+
+   # Flange
+   param flange_r = 1.2   # outer radius
+   param flange_t = 0.3
+
+   # Bolts
+   param bolt_r = 0.9
+
 There are no loops and no functions of your own: a model reuses by name. Every option is an argument of the
 call it affects; nothing is set globally. The one value that holds several shapes is a list of meshes, read from
 the files of an assembly (see :ref:`Sec:LanguageLists`).
@@ -87,7 +100,9 @@ The object
 
 The model's geometry is its object, one shape: ``object <shape>``, or ``object <name> = <shape>``, which also
 defines the name. There is no implicit union of everything defined: a shape the object does not use is left
-out, which makes it easy to keep a part aside while trying another.
+out, which makes it easy to keep a part aside while trying another. A file with no ``object`` is an empty model, as a
+modeler starts one: its params, materials and view are read, and a program asking for its object (or a domain, which
+names the object's regions) gets an error.
 
 .. code-block:: text
 
