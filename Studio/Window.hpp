@@ -1525,6 +1525,40 @@ private:
     ImGui::EndChild();
   }
 
+  // Give the renderer the grid: its spacing (0 for none), and its color, opacity and width as chosen; only when they
+  // changed, since a change renders the frame again.
+  template <class S>
+  void
+  gridToRenderer(EBGeometry::Render::Viewer<S>& a_viewer, const double a_spacing)
+  {
+    using namespace EBGeometry;
+    using T = ShapePrecision<S>;
+
+    Render::Settings<T> settings = a_viewer.settings();
+
+    const Vec3T<T> color(T(PanelsDetail::linearOf(double(m_grid.m_color[0]))),
+                         T(PanelsDetail::linearOf(double(m_grid.m_color[1]))),
+                         T(PanelsDetail::linearOf(double(m_grid.m_color[2]))));
+    const T        spacing = T(a_spacing);
+    const T        opacity = T(m_grid.m_color[3]);
+    const T        width   = T(m_grid.m_width * m_scale);
+
+    const bool same = settings.m_gridSpacing == spacing &&
+                      (spacing == T(0) || (settings.m_gridColor == color && settings.m_gridOpacity == opacity &&
+                                           settings.m_gridWidth == width));
+
+    if (same) {
+      return;
+    }
+
+    settings.m_gridSpacing = spacing;
+    settings.m_gridColor   = color;
+    settings.m_gridOpacity = opacity;
+    settings.m_gridWidth   = width;
+
+    a_viewer.setSettings(settings);
+  }
+
   // A number on a ruler or in the readout: as short as reads well.
   static std::string
   shortNumber(const double a_value)
@@ -1550,7 +1584,7 @@ private:
     return "";
   }
 
-  // Grid lines on the section plane's cut: lines every step (a power of ten, the finest at least a few screen units
+  // Grid lines on the section plane, drawn by the renderer: lines every step (a power of ten, the finest at least a few screen units
   // apart), every fifth one darker and every tenth darker still, at whole multiples of the step in the plane's own
   // coordinates. Those are the scene's coordinates along the plane's two directions, which are the scene's axes for a
   // plane across one (a plane at an angle takes two directions square to its normal, from the axes). Rulers along the
@@ -1572,23 +1606,23 @@ private:
     Vec3T<T> normal;
 
     if (!m_grid.m_on || !a_viewer.sectionPlane(point, normal)) {
+      this->gridToRenderer(a_viewer, 0.0);
+
       return ImVec2(0.0F, 0.0F);
     }
 
-    // The plane's directions: from the axes, then turned to read left to right and bottom to top on screen.
+    // The plane's directions: the renderer's (sectionAxes()), so that the rulers number the lines it draws, turned to
+    // read left to right and bottom to top on screen.
     Vec3T<T> forward;
     Vec3T<T> right;
     Vec3T<T> up;
 
     a_viewer.camera().frame(forward, right, up);
 
-    const Vec3T<T> helper = (std::abs(normal[1]) < T(0.9)) ? Vec3T<T>(T(0), T(1), T(0)) : Vec3T<T>(T(0), T(0), T(1));
+    Vec3T<T> u;
+    Vec3T<T> v;
 
-    Vec3T<T> u = cross(helper, normal);
-
-    u = u / u.length();
-
-    Vec3T<T> v = cross(normal, u);
+    Render::sectionAxes(normal, u, v);
 
     u = (dot(u, right) < T(0)) ? -u : u;
     v = (dot(v, up) < T(0)) ? -v : v;
@@ -1709,14 +1743,10 @@ private:
 
     m_grid.m_used = m_grid.m_auto ? step : m_grid.m_spacing;
 
-    // The lines in the chosen color, the finest fainter, every fifth and tenth one stronger.
-    const float width = m_grid.m_width * ImGui::GetStyle().FontScaleDpi;
+    // The renderer draws the lines, on the plane where it is drawn and hidden where the scene is in front of it.
+    this->gridToRenderer(a_viewer, step);
 
-    const auto colorOf = [this](const int a_class) {
-      const float alpha = m_grid.m_color[3] * ((a_class == 2) ? 1.0F : (a_class == 1) ? 0.65F : 0.35F);
-
-      return ImGui::ColorConvertFloat4ToU32(ImVec4(m_grid.m_color[0], m_grid.m_color[1], m_grid.m_color[2], alpha));
-    };
+    const float width = ImGui::GetStyle().FontScaleDpi;
 
     const auto classOf = [](const long a_index) { return (a_index % 10 == 0) ? 2 : (a_index % 5 == 0) ? 1 : 0; };
 
@@ -1750,56 +1780,6 @@ private:
 
       if (onScreen(aLow, line.m_value, line.m_from) && onScreen(aHigh, line.m_value, line.m_to)) {
         along.push_back(line);
-      }
-    }
-
-    // The lines inside the scene's box: each clipped to where the plane is in it, so that the grid covers the cut plane
-    // as far as the scene goes and no farther.
-
-    // A line through a point of the plane along one of its directions, from s0 to s1 along it: the part in the box.
-    const auto clip = [&](const Vec3T<T>& a_through, const Vec3T<T>& a_along, double& a_s0, double& a_s1) {
-      for (int k = 0; k < 3; k++) {
-        if (std::abs(double(a_along[k])) < 1e-12) {
-          if (a_through[k] < boxLow[k] || a_through[k] > boxHigh[k]) {
-            return false;
-          }
-
-          continue;
-        }
-
-        const double first  = double((boxLow[k] - a_through[k]) / a_along[k]);
-        const double second = double((boxHigh[k] - a_through[k]) / a_along[k]);
-
-        a_s0 = std::max(a_s0, std::min(first, second));
-        a_s1 = std::min(a_s1, std::max(first, second));
-      }
-
-      return a_s0 < a_s1;
-    };
-
-    for (int c = 0; c < 3; c++) {
-      for (const Line& line : across) {
-        double s0 = bLow;
-        double s1 = bHigh;
-        ImVec2 from;
-        ImVec2 to;
-
-        if (line.m_class == c && clip(origin + T(line.m_value) * u, v, s0, s1) && onScreen(line.m_value, s0, from) &&
-            onScreen(line.m_value, s1, to)) {
-          a_draw->AddLine(from, to, colorOf(c), width * (1.0F + 0.25F * float(c)));
-        }
-      }
-
-      for (const Line& line : along) {
-        double s0 = aLow;
-        double s1 = aHigh;
-        ImVec2 from;
-        ImVec2 to;
-
-        if (line.m_class == c && clip(origin + T(line.m_value) * v, u, s0, s1) && onScreen(s0, line.m_value, from) &&
-            onScreen(s1, line.m_value, to)) {
-          a_draw->AddLine(from, to, colorOf(c), width * (1.0F + 0.25F * float(c)));
-        }
       }
     }
 
