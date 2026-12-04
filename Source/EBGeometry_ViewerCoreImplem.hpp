@@ -2854,6 +2854,13 @@ public:
     m_sectionSwap   = a_section.m_ghost && a_section.m_swapped;
     m_isoMode       = static_cast<int>(a_section.m_lines);
 
+    // The plane as given: placed anywhere, at any angle.
+    m_given.m_sectionPoint = a_section.m_point;
+
+    if (a_section.m_normal.length() > T(0)) {
+      m_given.m_sectionNormal = a_section.m_normal;
+    }
+
     m_settings.m_isoSpacing = isoSpacing();
 
     m_changed = true;
@@ -2875,6 +2882,8 @@ public:
     section.m_solid    = m_sectionSolid;
     section.m_swapped  = m_sectionSwap;
     section.m_lines    = static_cast<typename SectionState<T>::Lines>(m_isoMode);
+    section.m_point    = m_given.m_sectionPoint;
+    section.m_normal   = m_given.m_sectionNormal;
 
     return section;
   }

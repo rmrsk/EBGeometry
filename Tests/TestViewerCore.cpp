@@ -231,6 +231,27 @@ TEMPLATE_TEST_CASE("Viewer: project() draws a point where ray() looks, and secti
   REQUIRE(viewer.sectionPlane(point, normal));
   CHECK_THAT(std::abs(normal[0]), withinAbsT<T>(T(1), looseMargin<T>()));
   CHECK_THAT(point[0], withinAbsT<T>(T(0), looseMargin<T>()));
+
+  // A plane given at an angle, moved along its normal by the offset.
+  Render::SectionState<T> tilted = viewer.section();
+
+  tilted.m_plane    = Render::SectionState<T>::Plane::AsGiven;
+  tilted.m_point    = Vec3T<T>(T(0.25), T(0), T(0));
+  tilted.m_normal   = Vec3T<T>(T(1), T(1), T(0));
+  tilted.m_offset   = T(0.5);
+  tilted.m_reversed = false;
+
+  viewer.setSection(tilted);
+
+  REQUIRE(viewer.sectionPlane(point, normal));
+
+  const T half = std::sqrt(T(0.5));
+
+  CHECK_THAT(normal[0], withinAbsT<T>(half, looseMargin<T>()));
+  CHECK_THAT(normal[1], withinAbsT<T>(half, looseMargin<T>()));
+  CHECK_THAT(point[0], withinAbsT<T>(T(0.25) + T(0.5) * half, looseMargin<T>()));
+  CHECK_THAT(point[1], withinAbsT<T>(T(0.5) * half, looseMargin<T>()));
+  CHECK(viewer.section().m_point == tilted.m_point);
 }
 
 TEMPLATE_TEST_CASE("Viewer: keys step the section plane, its side and its lines",

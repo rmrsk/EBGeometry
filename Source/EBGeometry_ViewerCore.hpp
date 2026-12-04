@@ -336,6 +336,18 @@ struct SectionState
    * @brief The lines of equal distance.
    */
   Lines m_lines = Lines::Off;
+
+  /**
+   * @brief The plane as given (Plane::AsGiven): a point on it, before the offset. The other planes go through the
+   * middle of the shape's box.
+   */
+  Vec3T<T> m_point = Vec3T<T>::zeros();
+
+  /**
+   * @brief The plane as given (Plane::AsGiven): its normal, any length but zero (a zero one keeps the normal there
+   * was), pointing into the removed side before m_reversed.
+   */
+  Vec3T<T> m_normal = Vec3T<T>(T(0), T(0), T(1));
 };
 
 /**
