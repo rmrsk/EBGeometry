@@ -39,4 +39,3 @@ Studio/ebgstudio
 Studio/*.o
 Studio/.build-flags
 Studio/_deps/
-Studio/ebgstudio-imgui.ini
