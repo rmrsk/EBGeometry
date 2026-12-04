@@ -66,8 +66,8 @@ static_assert(std::is_same_v<StudioTape, StudioKernels::Object>, "ebgstudio: its
 #endif
 
 const char* const usage =
-  R"(usage: ebgstudio [MODEL] [options]           open the model in the viewer (without one, a new
-                                                   model; File > Open opens another)
+  R"(usage: ebgstudio [MODEL] [options]           open the model in the viewer (without one, the
+                                                   window opens empty: File > New or Open)
        ebgstudio <command> MODEL [options]
 
 MODEL is a .ebg file, read with the files it includes (a setup file that includes its model.ebg, say).
@@ -819,6 +819,7 @@ render(const Options& a_options, Pool& a_pool)
   return 0;
 }
 
+#ifdef EBGEOMETRY_VIEWER_SDL2
 // Files and their modification times.
 using Stamps = std::vector<std::pair<std::string, std::filesystem::file_time_type>>;
 
@@ -879,7 +880,6 @@ watched(const std::string& a_model, std::vector<std::string> a_files)
 }
 
 // A model read, with what the viewer shows of it: everything lives in the model's own pool.
-#ifdef EBGEOMETRY_VIEWER_SDL2
 // What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
 // where it is written), its files, its number of regions and its params.
 Studio::ModelPanes
@@ -936,7 +936,6 @@ panesOf(const Language::Model<T>& a_model,
 
   return panes;
 }
-#endif
 
 struct Loaded
 {
@@ -1027,26 +1026,19 @@ load(const std::string&                                  a_path,
 // its files changes: the last good model stays on an error, which the title shows; the camera and what is shown stay
 // across a reload. The viewer's edits of a domain's surface groups are written into the text (see Writer.hpp), and
 // Ctrl+Z and Ctrl+Y undo and redo them. File > Open and New read another model into the same window.
-int
-view(const Options& a_options)
+// How a model's time in the window ended: the window closed, or the model closed (File > Close model), the window left
+// empty.
+enum class Ended
 {
-  Studio::Session session;
+  Quit,
+  Closed
+};
 
-  {
-    std::string error;
-
-    if (a_options.m_model.empty()) {
-      session.m_document.blank();
-    }
-    else if (!session.m_document.open(a_options.m_model, error)) {
-      std::cerr << "ebgstudio: " << error << "\n";
-
-      return 1;
-    }
-  }
-
-  session.m_backup = session.m_document.leftBackup();
-
+// The window on the session's document: read (throws Language::Error, or RequireError, when it cannot), shown, and read
+// again as it changes, until the window or the model is closed.
+Ended
+viewModel(const Options& a_options, Studio::Session& session, Studio::Window& window)
+{
   // The overrides a read takes: the command line's, and the params being dragged.
   const auto overrides = [&]() {
     Language::Overrides all = a_options.m_overrides;
@@ -1322,8 +1314,18 @@ view(const Options& a_options)
     return false;
   };
 
+  // Whether the model is closed (File > Close model).
+  bool closing = false;
+
   hooks.m_reload = [&]() {
     Studio::Document& document = session.m_document;
+
+    if (session.m_request == Studio::Request::Close) {
+      session.m_request = Studio::Request::None;
+      closing           = true;
+
+      return true;
+    }
 
     document.backupIfDue();
 
@@ -1418,24 +1420,8 @@ view(const Options& a_options)
 
   std::cout << "ebgstudio: opening the viewer (it finds the model's pieces of surface first)" << std::endl;
 
-  // Without a window (a build without the viewer, no display) the viewer says why, and the command fails.
-  char  name[] = "ebgstudio";
-  char* argv[] = {name, nullptr};
-
-  if (!Render::ViewerDetail::canOpen(1, argv)) {
-    return 1;
-  }
-
-#ifdef EBGEOMETRY_VIEWER_SDL2
-
-  // The window and its panes (Window.hpp), opened first: it keeps the user's choices of how to render (by default one
-  // ray per pixel, with shadows and ambient occlusion), which the viewer starts with.
-  Studio::Window window(1280, 900);
-
-  if (!window.ok()) {
-    return 1;
-  }
-
+  // The window keeps the user's choices of how to render (by default one ray per pixel, with shadows and ambient
+  // occlusion), which the viewer starts with.
   window.renderChoices(settings);
 
   // The backdrop and the floor go with the theme (a dark grid under a dark theme, a light one under a light theme),
@@ -1473,6 +1459,10 @@ view(const Options& a_options)
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
   while (window.run(viewer, hooks, panes, session)) {
+    if (closing) {
+      break;
+    }
+
     // A model of another file (Open, New): the document replaced, and its own view shown.
     const bool another = nextDocument.has_value();
 
@@ -1548,11 +1538,88 @@ view(const Options& a_options)
       viewer.setSettings(shown);
     }
   }
+
+  return closing ? Ended::Closed : Ended::Quit;
+}
 #endif
 
-  Render::ViewerDetail::closeWindow(hooks);
+// The window: on the model given, or empty, from which File > New and Open read one; a model closed leaves it empty
+// again. A model that does not read leaves it empty, with the reason in the messages.
+int
+view(const Options& a_options)
+{
+  // Without a window (a build without the viewer, no display) the viewer says why, and the command fails.
+  char  name[] = "ebgstudio";
+  char* argv[] = {name, nullptr};
 
-  return 0;
+  if (!Render::ViewerDetail::canOpen(1, argv)) {
+    return 1;
+  }
+
+#ifdef EBGEOMETRY_VIEWER_SDL2
+  Studio::Window window(1280, 900);
+
+  if (!window.ok()) {
+    return 1;
+  }
+
+  Studio::Session session;
+
+  // A document to show: the model given, else none yet.
+  const auto open = [&](const Studio::Request a_request, const std::string& a_path) {
+    Studio::Document document;
+    std::string      error;
+
+    if (a_request == Studio::Request::New) {
+      document.blank();
+    }
+    else if (!document.open(a_path, error)) {
+      window.note(error);
+
+      return false;
+    }
+
+    session            = Studio::Session();
+    session.m_document = std::move(document);
+    session.m_backup   = session.m_document.leftBackup();
+
+    return true;
+  };
+
+  bool shown = !a_options.m_model.empty() && open(Studio::Request::Open, a_options.m_model);
+
+  for (;;) {
+    if (!shown) {
+      if (!window.runEmpty(session)) {
+        return 0;
+      }
+
+      shown = open(session.m_request, session.m_requestPath);
+
+      continue;
+    }
+
+    try {
+      if (viewModel(a_options, session, window) == Ended::Quit) {
+        return 0;
+      }
+    } catch (const Language::Error& e) {
+      std::cerr << e.what() << "\n";
+
+      window.note(e.diagnostics().front().str());
+    } catch (const RequireError& e) {
+      std::cerr << e.what() << "\n";
+
+      window.note(e.what());
+    }
+
+    shown = false;
+  }
+#else
+  (void)a_options;
+
+  return 1;
+#endif
 }
 
 } // namespace
