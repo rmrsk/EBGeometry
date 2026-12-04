@@ -748,8 +748,8 @@ private:
       else if (key == "source") {
         m_showSource = value != 0.0F;
       }
-      else if (key == "paper") {
-        m_paper = value != 0.0F;
+      else if (key == "grid_lines") {
+        m_grid = value != 0.0F;
       }
       else if (key == "shadows") {
         m_shadows = value != 0.0F;
@@ -788,7 +788,7 @@ private:
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
         << "source = " << int(m_showSource) << "\n"
-        << "paper = " << int(m_paper) << "\n"
+        << "grid_lines = " << int(m_grid) << "\n"
         << "shadows = " << int(m_shadows) << "\n"
         << "ambient_occlusion = " << int(m_occlusion) << "\n"
         << "rays_per_side = " << m_raysPerSide << "\n";
@@ -1068,7 +1068,7 @@ private:
       ImGui::MenuItem("Outliner", nullptr, &m_showOutliner);
       ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
       ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
-      ImGui::MenuItem("Millimeter paper on the cut", nullptr, &m_paper);
+      ImGui::MenuItem("Grid lines on the cut", nullptr, &m_grid);
 
       this->styleMenus();
 
@@ -1343,7 +1343,7 @@ private:
         if (ImGui::BeginTabItem("Section plane")) {
           ImGui::BeginChild("section");
           ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          sectionPane(a_viewer, m_paper);
+          sectionPane(a_viewer, m_grid);
           ImGui::PopItemWidth();
           ImGui::EndChild();
           ImGui::EndTabItem();
@@ -1408,8 +1408,8 @@ private:
       }
     }
 
-    // The millimeter paper on the section plane, and its rulers, which the frame's buttons and axes stay clear of.
-    const ImVec2 margin = paper(a_viewer, draw, a_size, a_units, a_inside);
+    // The grid lines on the section plane's cut, and the rulers, which the frame's buttons and axes stay clear of.
+    const ImVec2 margin = gridLines(a_viewer, draw, a_size, a_units, a_inside);
 
     // The axes as the camera sees them, in the frame's lower left corner: x red, y green, z blue, each labeled past its
     // tip, the farthest drawn first.
@@ -1538,7 +1538,7 @@ private:
     return "";
   }
 
-  // Millimeter paper on the section plane: lines every step (a power of ten, the finest at least a few screen units
+  // Grid lines on the section plane's cut: lines every step (a power of ten, the finest at least a few screen units
   // apart), every fifth one darker and every tenth darker still, at whole multiples of the step in the plane's own
   // coordinates. Those are the scene's coordinates along the plane's two directions, which are the scene's axes for a
   // plane across one (a plane at an angle takes two directions square to its normal, from the axes). Rulers along the
@@ -1547,11 +1547,11 @@ private:
   // (the slice view, or a plane facing the camera); returns the room the rulers take at the frame's top left.
   template <class S>
   ImVec2
-  paper(EBGeometry::Render::Viewer<S>&                               a_viewer,
-        ImDrawList*                                                  a_draw,
-        const ImVec2                                                 a_size,
-        const std::string&                                           a_units,
-        const std::function<bool(const EBGeometry::Vec3T<double>&)>& a_inside)
+  gridLines(EBGeometry::Render::Viewer<S>&                               a_viewer,
+            ImDrawList*                                                  a_draw,
+            const ImVec2                                                 a_size,
+            const std::string&                                           a_units,
+            const std::function<bool(const EBGeometry::Vec3T<double>&)>& a_inside)
   {
     using namespace EBGeometry;
     using T = ShapePrecision<S>;
@@ -1559,7 +1559,7 @@ private:
     Vec3T<T> point;
     Vec3T<T> normal;
 
-    if (!m_paper || !a_viewer.sectionPlane(point, normal)) {
+    if (!m_grid || !a_viewer.sectionPlane(point, normal)) {
       return ImVec2(0.0F, 0.0F);
     }
 
@@ -1625,7 +1625,7 @@ private:
       return true;
     };
 
-    // The part of the plane the frame shows: its corners met with the plane, all four, or no paper.
+    // The part of the plane the frame shows: its corners met with the plane, all four, or no grid.
     const ImVec2 corners[4] = {m_frameAt,
                                ImVec2(m_frameAt.x + a_size.x, m_frameAt.y),
                                ImVec2(m_frameAt.x, m_frameAt.y + a_size.y),
@@ -1665,11 +1665,11 @@ private:
     const double finest  = 6.0 * double(ImGui::GetStyle().FontScaleDpi);
     const double step    = std::pow(10.0, std::ceil(std::log10(finest / perUnit)));
 
-    // The lines, in the theme's accent of a pale cyan, the finest faint.
-    const ImU32 faint  = IM_COL32(110, 200, 225, 45);
-    const ImU32 middle = IM_COL32(110, 200, 225, 85);
-    const ImU32 strong = IM_COL32(110, 200, 225, 150);
-    const float width  = ImGui::GetStyle().FontScaleDpi;
+    // The lines: a light core over a dark edge, so that they show on a light cut and a dark one alike, the finest
+    // lightest.
+    const ImU32 edges[3] = {IM_COL32(0, 0, 0, 70), IM_COL32(0, 0, 0, 110), IM_COL32(0, 0, 0, 160)};
+    const ImU32 cores[3] = {IM_COL32(255, 255, 255, 120), IM_COL32(255, 255, 255, 180), IM_COL32(255, 255, 255, 235)};
+    const float width    = ImGui::GetStyle().FontScaleDpi;
 
     const auto classOf = [](const long a_index) { return (a_index % 10 == 0) ? 2 : (a_index % 5 == 0) ? 1 : 0; };
 
@@ -1710,7 +1710,7 @@ private:
       }
     }
 
-    // The paper only on the cut: each line walked across the plane a few screen units at a time, the stretches inside
+    // The lines only on the cut: each line walked across the plane a few screen units at a time, the stretches inside
     // the solid kept, their ends found to a fraction of a screen unit. Worked out again only when the camera, the plane,
     // the frame or the model changes.
     std::ostringstream key;
@@ -1721,10 +1721,10 @@ private:
         << ' ' << m_frameAt.y << ' ' << m_fitW << ' ' << m_fitH << ' ' << m_scale << ' '
         << reinterpret_cast<const void*>(&a_inside) << ' ' << m_insideRead;
 
-    if (key.str() != m_paperFor) {
-      m_paperFor = key.str();
+    if (key.str() != m_gridFor) {
+      m_gridFor = key.str();
 
-      m_paperLines.clear();
+      m_gridLines.clear();
 
       const auto inside = [&](const double a_a, const double a_b) {
         const Vec3T<T> p = origin + T(a_a) * u + T(a_b) * v;
@@ -1781,7 +1781,7 @@ private:
             const double crossing = edge(t - dt, t);
 
             if (was) {
-              m_paperLines.push_back({point(start), point(crossing), a_line.m_class});
+              m_gridLines.push_back({point(start), point(crossing), a_line.m_class});
             }
 
             start = crossing;
@@ -1790,7 +1790,7 @@ private:
         }
 
         if (was) {
-          m_paperLines.push_back({point(start), point(1.0), a_line.m_class});
+          m_gridLines.push_back({point(start), point(1.0), a_line.m_class});
         }
       };
 
@@ -1804,9 +1804,15 @@ private:
     }
 
     for (int c = 0; c < 3; c++) {
-      for (const PaperLine& line : m_paperLines) {
+      for (const GridLine& line : m_gridLines) {
         if (line.m_class == c) {
-          a_draw->AddLine(line.m_from, line.m_to, (c == 2) ? strong : (c == 1) ? middle : faint, width);
+          a_draw->AddLine(line.m_from, line.m_to, edges[c], width * (2.0F + 0.5F * float(c)));
+        }
+      }
+
+      for (const GridLine& line : m_gridLines) {
+        if (line.m_class == c) {
+          a_draw->AddLine(line.m_from, line.m_to, cores[c], width * (0.8F + 0.4F * float(c)));
         }
       }
     }
@@ -2603,20 +2609,20 @@ private:
   // Whether the floor follows the theme.
   bool m_lookFollows = true;
 
-  // Whether the section plane is drawn as millimeter paper, with rulers and the cursor's coordinates.
-  bool m_paper = false;
+  // Whether grid lines are drawn on the section plane's cut, with rulers and the cursor's coordinates.
+  bool m_grid = false;
 
-  // The paper's lines on the cut, as last worked out, and what they were worked out for.
-  struct PaperLine
+  // The grid lines on the cut, as last worked out, and what they were worked out for.
+  struct GridLine
   {
     ImVec2 m_from;
     ImVec2 m_to;
     int    m_class;
   };
 
-  std::vector<PaperLine> m_paperLines;
-  std::string            m_paperFor;
-  uint64_t               m_insideRead = 0;
+  std::vector<GridLine> m_gridLines;
+  std::string           m_gridFor;
+  uint64_t              m_insideRead = 0;
 
   // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and one
   // ray per pixel.
