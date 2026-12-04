@@ -141,16 +141,31 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the
 
   CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.9) * start.m_distance, looseMargin<T>()));
 
-  // A right drag draws a rectangle the view zooms to: one half as wide and high as the frame (the 64 x 48 frame,
-  // at the 2 pixels per unit set above) halves the distance; centered on the frame, it keeps the target. With Ctrl held
-  // it moves the light instead, and the camera stays.
+  // A right drag draws a rectangle the view zooms to. Over the sphere, the camera aims at the surface under the
+  // rectangle's middle and comes half as far from it as the surface was (the rectangle one half as wide and high as the
+  // 64 x 48 frame), from outside the sphere. With Ctrl held it moves the light instead, and the camera stays.
   viewer.setCamera(start);
+
+  (void)viewer.update();
+
   viewer.pointerDown(16, 12, Render::Button::Right, Render::Modifiers());
   viewer.pointerMove(48, 36, Render::Modifiers());
   viewer.pointerUp(48, 36, Render::Button::Right, Render::Modifiers());
 
-  CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.5) * start.m_distance, looseMargin<T>()));
-  CHECK_THAT((viewer.camera().m_target - start.m_target).length(), withinAbsT<T>(T(0), looseMargin<T>()));
+  {
+    Vec3T<T> forward;
+    Vec3T<T> right;
+    Vec3T<T> up;
+
+    start.frame(forward, right, up);
+
+    const Render::Camera<T>& zoomed = viewer.camera();
+
+    CHECK_THAT(zoomed.m_target.length(), withinAbsT<T>(T(1), T(1e-2)));
+    CHECK_THAT(zoomed.m_distance,
+               withinAbsT<T>(T(0.5) * dot(zoomed.m_target - start.eye(), forward), looseMargin<T>()));
+    CHECK(sphere.signedDistance(zoomed.eye()) > T(0));
+  }
 
   // Off the middle: what lay under the rectangle's middle, at the target's depth, is in the middle of the frame after.
   viewer.setCamera(start);

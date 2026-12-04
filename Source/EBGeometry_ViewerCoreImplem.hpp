@@ -2938,9 +2938,11 @@ public:
     a_direction = m_camera.m_orthographic ? forward : RenderDetail::unit(forward + x * right + y * up);
   }
 
-  // Zoom to a rectangle of the frame (two corners, frame pixels): the target moved, at its depth, to what is under the
-  // rectangle's middle, and the distance scaled so that the rectangle fills the frame (its wider side, for its shape).
-  // A rectangle of a few pixels zooms nowhere.
+  // Zoom to a rectangle of the frame (two corners, frame pixels), the rectangle filling the frame after (its wider
+  // side, for its shape). Over the shape, the camera aims at what is under the rectangle's middle (the first surface
+  // shown there) and comes as close as the rectangle asks, from in front of it, backing off while the eye would be
+  // inside the shape; over the background, the target moves at its depth to what is under the middle. A rectangle of a
+  // few pixels zooms nowhere.
   void
   zoomTo(const float a_x0, const float a_y0, const float a_x1, const float a_y1)
   {
@@ -2957,22 +2959,45 @@ public:
 
     m_camera.frame(forward, right, up);
 
-    // The middle's ray met with the plane through the target square to the view.
-    Vec3T<T> origin;
-    Vec3T<T> along;
+    const T w     = T(Math::max(m_settings.m_width, 1U));
+    const T h     = T(Math::max(m_settings.m_height, 1U));
+    const T scale = Math::max(wide / w, high / h);
 
-    rayThrough(0.5F * (a_x0 + a_x1), 0.5F * (a_y0 + a_y1), origin, along);
+    const float middleX = 0.5F * (a_x0 + a_x1);
+    const float middleY = 0.5F * (a_y0 + a_y1);
 
-    const T rate = dot(along, forward);
+    const Settings<T> frame = stageSettings(2);
+    const HitT<T>     hit   = pickShown(frame, T(middleX), T(middleY));
 
-    if (rate > T(0)) {
-      m_camera.m_target = origin + (dot(m_camera.m_target - origin, forward) / rate) * along;
+    const bool onShape =
+      hit.hit() && std::isfinite(hit.m_point[0]) && std::isfinite(hit.m_point[1]) && std::isfinite(hit.m_point[2]);
+
+    if (onShape) {
+      // The surface's depth from the eye along the view, which the rectangle's share of the frame scales.
+      const T depth = dot(hit.m_point - m_camera.eye(), forward);
+
+      m_camera.m_target   = hit.m_point;
+      m_camera.m_distance = Math::max(scale * depth, T(1e-6) * m_scale);
+
+      for (int k = 0; k < 40 && m_shape.signedDistance(m_camera.eye()) < T(0); k++) {
+        m_camera.m_distance *= T(1.25);
+      }
     }
+    else {
+      // The middle's ray met with the plane through the target square to the view.
+      Vec3T<T> origin;
+      Vec3T<T> along;
 
-    const T w = T(Math::max(m_settings.m_width, 1U));
-    const T h = T(Math::max(m_settings.m_height, 1U));
+      rayThrough(middleX, middleY, origin, along);
 
-    m_camera.m_distance *= Math::max(wide / w, high / h);
+      const T rate = dot(along, forward);
+
+      if (rate > T(0)) {
+        m_camera.m_target = origin + (dot(m_camera.m_target - origin, forward) / rate) * along;
+      }
+
+      m_camera.m_distance *= scale;
+    }
 
     endStepping(false);
 
