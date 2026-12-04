@@ -242,6 +242,40 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the
   CHECK(viewer.camera().m_pitch == T(-90));
 }
 
+TEMPLATE_TEST_CASE("Viewer: M steps through the views, the depth view after the costs, and Shift + M back",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), smallFrame<T>());
+
+  Render::Modifiers none;
+  Render::Modifiers shift;
+
+  shift.m_shift = true;
+
+  const Render::ViewMode forward[] = {Render::ViewMode::XRay,
+                                      Render::ViewMode::CostHit,
+                                      Render::ViewMode::CostCrossing,
+                                      Render::ViewMode::Depth,
+                                      Render::ViewMode::Shaded};
+
+  REQUIRE(viewer.settings().m_viewMode == Render::ViewMode::Shaded);
+
+  for (const Render::ViewMode mode : forward) {
+    viewer.key(Render::Key::M, none);
+
+    CHECK(viewer.settings().m_viewMode == mode);
+  }
+
+  viewer.key(Render::Key::M, shift);
+
+  CHECK(viewer.settings().m_viewMode == Render::ViewMode::Depth);
+}
+
 TEMPLATE_TEST_CASE("Viewer: project() draws a point where ray() looks, and sectionPlane() is the plane drawn",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)

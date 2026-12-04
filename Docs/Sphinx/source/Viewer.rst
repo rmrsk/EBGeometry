@@ -110,7 +110,7 @@ The keys
    * - Shift + Up, Down; Shift + Left, Right
      - Stronger or weaker highlights; broader or tighter ones.
    * - M; Shift + M
-     - Cycle the view: shaded, x-ray, cost of ``firstHit()``, cost of ``firstCrossing()``; backwards.
+     - Cycle the view: shaded, x-ray, cost of ``firstHit()``, cost of ``firstCrossing()``, depth; backwards.
    * - P
      - Cycle the coloring: by normal, uniform, by primitive.
    * - S, A, F
