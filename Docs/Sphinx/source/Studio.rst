@@ -49,7 +49,9 @@ builds it without the window (``view`` then says so), and ``EBGEOMETRY_HOME`` po
 CMake, ``-DEBGEOMETRY_STUDIO_GPU=CUDA`` and ``-DEBGEOMETRY_VIEWER=OFF``. A CUDA build compiles its render kernels in
 parallel, one file each: ``make`` runs ``JOBS`` compilations at once (``JOBS=3`` for a machine with less memory), and
 CMake as many as ``cmake --build`` is given with ``-j``. The window needs SDL2, which it uses when it
-finds it (see :ref:`Chap:ImplemRender`); the other commands run anywhere.
+finds it (see :ref:`Chap:ImplemRender`); the other commands run anywhere. Its panes are Dear ImGui's, and its fonts
+Inter and JetBrains Mono: both builds fetch them, at fixed versions and checked, the first time the window is built
+(``make`` on its first build, CMake when it configures), so that build needs git and the network.
 
 It builds models in single precision (``float``): a GPU computes in ``double`` many times slower, which would make a
 GPU build slower than the host. ``PRECISION=double`` (CMake: ``-DEBGEOMETRY_STUDIO_PRECISION=double``) builds it in
