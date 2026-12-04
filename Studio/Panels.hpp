@@ -40,10 +40,11 @@ struct TreeNode
   uint32_t    m_numSurfaces = 0;
 };
 
-// What the window shows of a model besides the viewer: its CSG tree, the text files it is read from (the meshes are
+// What the window shows of a model besides the viewer: its file's name (the window's title), its CSG tree, the text files it is read from (the meshes are
 // left out), and its number of regions.
 struct ModelPanes
 {
+  std::string              m_name;
   std::vector<TreeNode>    m_tree;
   std::vector<std::string> m_files;
   uint32_t                 m_numRegions = 0;
