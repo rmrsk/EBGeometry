@@ -72,8 +72,13 @@ FONT_SANS_SHA := 4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0cca
 FONT_MONO_URL := https://raw.githubusercontent.com/JetBrains/JetBrainsMono/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf
 FONT_MONO_SHA := a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f
 
+# The file dialogs (portable-file-dialogs, one header, WTFPL), fetched at a commit and checked the same way: the
+# system's own dialogs on Windows and macOS, zenity or kdialog on Linux.
+PFD_URL := https://raw.githubusercontent.com/samhocevar/portable-file-dialogs/c12ea8c9a727f5320a2b4570aee863bbede2a204/portable-file-dialogs.h
+PFD_SHA := 5cb1e6e63af588a274c676519be4cd763ce77904632c58a5b1393b438d1c7c6a
+
 ifeq ($(VIEWER),SDL2)
-  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends
+  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -I_deps/pfd
   LDLIBS   += $(shell sdl2-config --libs)
   ifeq ($(GPU),CUDA)
     CXXFLAGS += -DSDL_DISABLE_IMMINTRIN_H
@@ -93,7 +98,8 @@ JOBS    ?= 7
 LIBRARY  := $(wildcard $(EBGEOMETRY_HOME)/EBGeometry.hpp $(EBGEOMETRY_HOME)/Source/*.hpp)
 SETTINGS := $(CXX) $(CXXFLAGS) $(DEFINES) $(LDLIBS)
 $(shell printf '%s\n' '$(SETTINGS)' | cmp -s - .build-flags || printf '%s\n' '$(SETTINGS)' > .build-flags)
-DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Theme.hpp) $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h)
+DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Theme.hpp Document.hpp) \
+            $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h _deps/pfd/portable-file-dialogs.h)
 
 ifeq ($(GPU),CUDA)
 # The render kernels, one translation unit each (see Kernels.hpp, which gives both counts); without the window, only
@@ -136,6 +142,10 @@ _deps/fonts/sans.ttf:
 _deps/fonts/mono.ttf:
 	mkdir -p _deps/fonts && curl -fsSL -o $@.part $(FONT_MONO_URL)
 	echo "$(FONT_MONO_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
+
+_deps/pfd/portable-file-dialogs.h:
+	mkdir -p _deps/pfd && curl -fsSL -o $@.part $(PFD_URL)
+	echo "$(PFD_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
 
 _deps/binary_to_compressed_c: $(IMGUI_DIR)/imgui.h
 	$(HOSTCXX) -O2 $(IMGUI_DIR)/misc/fonts/binary_to_compressed_c.cpp -o $@

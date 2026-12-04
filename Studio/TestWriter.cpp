@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 
 #include <unistd.h>
@@ -159,6 +160,54 @@ domain flow {
 )");
 }
 
+TEST_CASE("Writer: through a store of its own, edits and undo change the store's texts, not the files", "[Studio]")
+{
+  const std::string folder    = copyOfWire("store");
+  const std::string setupFile = folder + "/setup.ebg";
+  const std::string onDisk    = text(setupFile);
+
+  Pool pool(hostMemoryResource());
+
+  const auto model = Language::read<T>(setupFile, pool);
+
+  // The setup file held in memory, as ebgstudio's document holds the model's main file.
+  std::string held = onDisk;
+
+  Studio::Store store;
+
+  store.m_read = [&](const std::string& a_file) -> std::optional<std::string> {
+    return (a_file == setupFile) ? std::optional<std::string>(held) : Studio::readFile(a_file);
+  };
+  store.m_write = [&](const Studio::Texts& a_files, const Studio::Texts&) {
+    for (const auto& [file, written] : a_files) {
+      REQUIRE(file == setupFile);
+
+      held = written.value_or("");
+    }
+
+    return true;
+  };
+
+  Studio::Writer<T> writer(setupFile);
+
+  writer.setStore(store);
+  writer.attach(model);
+
+  RegionNames names = model.names();
+
+  names.setSurfaceGroup(0, 0, "entry");
+
+  CHECK(writer.edited(names, model.domain("flow").setup()).empty());
+
+  CHECK(held.find("group entry = label(\"inlet\")") != std::string::npos);
+  CHECK(text(setupFile) == onDisk);
+
+  // Undone, the store holds the text as read; the file was never touched.
+  CHECK(writer.undo());
+  CHECK(held == onDisk);
+  CHECK(text(setupFile) == onDisk);
+}
+
 TEST_CASE("Writer: surface groups without a domain make a new one, named when asked", "[Studio]")
 {
   const std::string folder = copyOfWire("new");
@@ -220,7 +269,7 @@ TEST_CASE("Writer: a group the language cannot write is left out, and the note s
   CHECK(writer.named("heat").empty());
 
   CHECK_THAT(text(folder + "/setup.ebg"), Catch::Matchers::EndsWith("domain heat {\n  group walls = region(gas)\n}\n"));
-  CHECK_THAT(writer.note(), Catch::Matchers::StartsWith("wrote 1 file(s)"));
+  CHECK_THAT(writer.note(), Catch::Matchers::StartsWith("changed 1 file(s)"));
   CHECK_THAT(writer.note(),
              Catch::Matchers::EndsWith("left out what the language cannot write (an empty group, a "
                                        "selector, one member of a collection) of spare, empty"));
@@ -645,7 +694,7 @@ object overlay {
   };
 
   // The frame (the gas's box is leaf 0): written by its value.
-  CHECK_THAT(pickLevel(1, 2, ""), Catch::Matchers::StartsWith("wrote"));
+  CHECK_THAT(pickLevel(1, 2, ""), Catch::Matchers::StartsWith("changed"));
   CHECK_THAT(text(folder + "/setup.ebg"),
              Catch::Matchers::ContainsSubstring("domain mech {\n  group picked = surfaces(frame)\n}"));
   CHECK(text(folder + "/model.ebg") == before);
@@ -672,7 +721,7 @@ object overlay {
     CHECK(writer.edited(names, setup) == "Name the new domain");
     CHECK_THAT(writer.named("mech"), Catch::Matchers::EndsWith("model.ebg:8"));
     CHECK(writer.named("frame").empty());
-    CHECK_THAT(writer.note(), Catch::Matchers::StartsWith("wrote"));
+    CHECK_THAT(writer.note(), Catch::Matchers::StartsWith("changed"));
   }
 
   CHECK(text(folder + "/model.ebg") == R"(ebg 1
@@ -735,7 +784,7 @@ object overlay {
 
     // A built-in's name is not taken: a value named box would hide the shape.
     CHECK(writer.named("box").empty());
-    CHECK_THAT(writer.note(), Catch::Matchers::StartsWith("wrote"));
+    CHECK_THAT(writer.note(), Catch::Matchers::StartsWith("changed"));
   }
 
   CHECK(text(folder + "/model.ebg") == R"(ebg 1

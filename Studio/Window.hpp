@@ -29,6 +29,7 @@
 #include "EBGeometry.hpp"
 #include "Panels.hpp"
 #include "Theme.hpp"
+#include "portable-file-dialogs.h"
 
 // The fonts, compiled into the binary (the GNUmakefile makes _deps/studio-fonts.cpp from the pinned font files): Inter
 // for the panes, JetBrains Mono for the model's text and the messages.
@@ -182,13 +183,18 @@ public:
   bool
   run(EBGeometry::Render::Viewer<S>&                                          a_viewer,
       EBGeometry::Render::ViewerDetail::Hooks<EBGeometry::ShapePrecision<S>>& a_hooks,
-      const ModelPanes&                                                       a_model)
+      const ModelPanes&                                                       a_model,
+      Session&                                                                a_session)
   {
     using namespace EBGeometry;
+
+    m_session = &a_session;
 
     ImGuiIO& io = ImGui::GetIO();
 
     readSources(a_model.m_files);
+
+    m_sourcesRead = a_session.m_document.generation();
 
     if (m_node >= a_model.m_tree.size()) {
       m_node = NoNode;
@@ -221,7 +227,9 @@ public:
 
         switch (event.type) {
         case SDL_QUIT: {
-          return false;
+          this->quit();
+
+          break;
         }
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP: {
@@ -294,7 +302,13 @@ public:
           // The studio closes only from File > Quit, Ctrl + Q or the window's own close: the viewer's Q and Escape
           // do not close it (Escape still leaves a question the viewer asks).
           if (key == Render::Key::Q && held.m_ctrl) {
-            m_quit = true;
+            this->quit();
+          }
+          else if (key == Render::Key::S && held.m_ctrl) {
+            held.m_shift ? this->saveAs() : this->save();
+          }
+          else if (key == Render::Key::O && held.m_ctrl) {
+            this->open();
           }
           else if (key == Render::Key::Q || (key == Render::Key::Escape && !a_viewer.wantsText())) {
             break;
@@ -323,6 +337,12 @@ public:
       m_shadows     = a_viewer.settings().m_shadows;
       m_occlusion   = a_viewer.settings().m_occlusion;
       m_raysPerSide = a_viewer.settings().m_supersampling;
+
+      if (a_session.m_document.generation() != m_sourcesRead) {
+        readSources(a_model.m_files);
+
+        m_sourcesRead = a_session.m_document.generation();
+      }
 
       for (const std::string& message : a_viewer.takeMessages()) {
         std::printf("ebgstudio: %s\n", message.c_str());
@@ -395,6 +415,7 @@ public:
       layout(a_viewer, a_model);
       statusBar(a_viewer);
       question(a_viewer);
+      dialogs();
 
       if (m_showKeys) {
         ImGui::SetNextWindowSize(ImVec2(460.0F, 500.0F), ImGuiCond_FirstUseEver);
@@ -435,7 +456,8 @@ public:
         }
       }
 
-      const std::string title = a_model.m_name + " - ebgstudio";
+      const std::string title =
+        std::string(a_session.m_document.modified() ? "* " : "") + a_model.m_name + " - ebgstudio";
 
       if (title != m_title) {
         m_title = title;
@@ -607,17 +629,16 @@ private:
         continue;
       }
 
-      std::ifstream in(path, std::ios::binary);
+      // The document's own file as it is in memory; the others as they are on disk.
+      const std::optional<std::string> read = (m_session != nullptr && m_session->m_document.isFile(path))
+                                                ? std::optional<std::string>(m_session->m_document.text())
+                                                : Document::readText(path);
 
-      if (!in) {
+      if (!read.has_value()) {
         continue;
       }
 
-      std::ostringstream text;
-
-      text << in.rdbuf();
-
-      const std::string bytes = text.str();
+      const std::string& bytes = *read;
 
       if (bytes.find('\0') != std::string::npos) {
         continue;
@@ -727,6 +748,24 @@ private:
     const bool picked = !a_viewer.selection().m_pieces.empty();
 
     if (ImGui::BeginMenu("File")) {
+      if (ImGui::MenuItem("New")) {
+        this->newModel();
+      }
+
+      if (ImGui::MenuItem("Open...", "Ctrl+O")) {
+        this->open();
+      }
+
+      if (ImGui::MenuItem("Save", "Ctrl+S")) {
+        this->save();
+      }
+
+      if (ImGui::MenuItem("Save as...", "Ctrl+Shift+S")) {
+        this->saveAs();
+      }
+
+      ImGui::Separator();
+
       if (ImGui::MenuItem("Save the frame as an image", "W")) {
         a_viewer.key(Render::Key::W, none);
       }
@@ -738,7 +777,7 @@ private:
       ImGui::Separator();
 
       if (ImGui::MenuItem("Quit", "Ctrl+Q")) {
-        m_quit = true;
+        this->quit();
       }
 
       ImGui::EndMenu();
@@ -987,14 +1026,14 @@ private:
         if constexpr (hasRegionVisibility<S>) {
           if (ImGui::BeginTabItem("Regions")) {
             ImGui::BeginChild("regions");
-            regionsPane(a_viewer, a_model.m_numRegions);
+            regionsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
             ImGui::EndChild();
             ImGui::EndTabItem();
           }
 
           if (ImGui::BeginTabItem("Surface groups")) {
             ImGui::BeginChild("groups");
-            surfaceGroupsPane(a_viewer, a_model.m_numRegions);
+            surfaceGroupsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
             ImGui::EndChild();
             ImGui::EndTabItem();
           }
@@ -1036,6 +1075,15 @@ private:
       ImGui::BeginChild("settings", ImVec2(m_right, 0.0F), ImGuiChildFlags_Borders);
 
       if (ImGui::BeginTabBar("settings tabs")) {
+        if (ImGui::BeginTabItem("Parameters")) {
+          ImGui::BeginChild("params");
+          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+          paramsPane(a_model.m_params, *m_session, m_fileNote);
+          ImGui::PopItemWidth();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
         if (ImGui::BeginTabItem("Render")) {
           ImGui::BeginChild("render");
           ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
@@ -1381,6 +1429,246 @@ private:
     return text;
   }
 
+  // What to do once unsaved changes are saved or discarded.
+  enum class Then
+  {
+    Nothing,
+    Quit,
+    New,
+    Open
+  };
+
+  // Do it, or first ask what to do with unsaved changes.
+  void
+  then(const Then a_then)
+  {
+    if (m_session->m_document.modified()) {
+      m_then = a_then;
+
+      return;
+    }
+
+    this->proceed(a_then);
+  }
+
+  void
+  proceed(const Then a_then)
+  {
+    switch (a_then) {
+    case Then::Quit: {
+      m_quit = true;
+
+      break;
+    }
+    case Then::New: {
+      m_session->m_request = Request::New;
+
+      break;
+    }
+    case Then::Open: {
+      const std::vector<std::string> chosen =
+        pfd::open_file("Open a model", this->folder(), {"EBGeometry models (.ebg)", "*.ebg", "All files", "*"})
+          .result();
+
+      if (!chosen.empty()) {
+        m_session->m_request     = Request::Open;
+        m_session->m_requestPath = chosen.front();
+      }
+
+      break;
+    }
+    case Then::Nothing: {
+      break;
+    }
+    }
+  }
+
+  void
+  quit()
+  {
+    this->then(Then::Quit);
+  }
+
+  void
+  newModel()
+  {
+    this->then(Then::New);
+  }
+
+  void
+  open()
+  {
+    this->then(Then::Open);
+  }
+
+  // The folder file dialogs start in: the document's.
+  std::string
+  folder() const
+  {
+    const std::string parent = std::filesystem::path(m_session->m_document.path()).parent_path().string();
+
+    return parent.empty() ? std::string(".") : parent;
+  }
+
+  // Save the document (a new one: Save as); whether it was saved.
+  bool
+  save()
+  {
+    if (m_session->m_document.untitled()) {
+      return this->saveAs();
+    }
+
+    std::string error;
+
+    if (!m_session->m_document.save(error)) {
+      m_fileNote = error;
+
+      return false;
+    }
+
+    m_fileNote = "saved " + m_session->m_document.path();
+
+    return true;
+  }
+
+  // Save the document under a name chosen in a dialog; whether it was saved.
+  bool
+  saveAs()
+  {
+    const std::string path = pfd::save_file("Save the model as",
+                                            m_session->m_document.path(),
+                                            {"EBGeometry models (.ebg)", "*.ebg", "All files", "*"})
+                               .result();
+
+    if (path.empty()) {
+      return false;
+    }
+
+    std::string error;
+
+    if (!m_session->m_document.saveAs(path, error)) {
+      m_fileNote = error;
+
+      return false;
+    }
+
+    m_fileNote = "saved " + path;
+
+    return true;
+  }
+
+  // The dialogs about the document: unsaved changes before quitting or opening another model, the file changed on
+  // disk under unsaved changes, a backup left by an earlier run. One at a time, each a modal; the file's notes go to the
+  // messages.
+  void
+  dialogs()
+  {
+    Document& document = m_session->m_document;
+
+    const auto modal = [](const char* a_id, const bool a_wanted) {
+      if (a_wanted && !ImGui::IsPopupOpen(a_id)) {
+        ImGui::OpenPopup(a_id);
+      }
+
+      return ImGui::BeginPopupModal(
+        a_id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+    };
+
+    if (modal("Unsaved changes", m_then != Then::Nothing)) {
+      ImGui::Text("Save the changes to %s?", document.name().c_str());
+
+      if (ImGui::Button("Save")) {
+        const Then next = m_then;
+
+        m_then = Then::Nothing;
+
+        ImGui::CloseCurrentPopup();
+
+        if (this->save()) {
+          this->proceed(next);
+        }
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Discard")) {
+        const Then next = m_then;
+
+        m_then = Then::Nothing;
+
+        document.dropBackup();
+
+        ImGui::CloseCurrentPopup();
+
+        this->proceed(next);
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        m_then = Then::Nothing;
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::EndPopup();
+    }
+    else if (modal("Changed on disk", m_session->m_conflict)) {
+      ImGui::Text("%s changed on disk, and has unsaved changes here.", document.name().c_str());
+
+      if (ImGui::Button("Keep the changes here")) {
+        document.keep();
+
+        m_session->m_conflict = false;
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Take the file on disk")) {
+        document.revert();
+
+        m_session->m_conflict = false;
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::EndPopup();
+    }
+    else if (modal("Unsaved changes found", m_session->m_backup.has_value())) {
+      ImGui::Text("Unsaved changes to %s from an earlier session were found.", document.name().c_str());
+
+      if (ImGui::Button("Restore them")) {
+        document.setText(*m_session->m_backup);
+
+        m_session->m_backup.reset();
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Discard them")) {
+        document.dropBackup();
+
+        m_session->m_backup.reset();
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::EndPopup();
+    }
+
+    // The file's notes, in the messages.
+    if (!m_fileNote.empty()) {
+      std::printf("ebgstudio: %s\n", m_fileNote.c_str());
+
+      m_log.push_back(m_fileNote);
+      m_fileNote.clear();
+    }
+  }
+
   // The viewer's question (a surface group's name, a part's, the exploded view's factor), asked in a dialog: the
   // answer typed there, given to the viewer with Enter (or OK); Escape (or Cancel) gives none.
   template <class S>
@@ -1496,6 +1784,13 @@ private:
   std::size_t              m_logShown = 0;
   std::string              m_title;
   std::string              m_note;
+
+  // The session (the document, and what the program and the window share), what to do once unsaved changes are saved
+  // or discarded, a note of a file's action for the messages, and the document's text the source pane last read.
+  Session*    m_session = nullptr;
+  Then        m_then    = Then::Nothing;
+  std::string m_fileNote;
+  uint64_t    m_sourcesRead = 0;
 
   // The answer being typed to the viewer's question.
   char m_answer[256] = {};
