@@ -1464,7 +1464,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
-  // Whether a point is inside the model's solid: where the section plane's millimeter paper is drawn.
+  // Whether a point is inside the model's solid: where the section plane's grid lines are drawn.
   const auto insideOf = [](const StudioTape* a_tape) {
     return [a_tape](const Vec3T<double>& a_point) {
       return a_tape->signedDistance(Vec3T<T>(T(a_point[0]), T(a_point[1]), T(a_point[2]))) < T(0);
