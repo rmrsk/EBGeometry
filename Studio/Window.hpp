@@ -1555,8 +1555,8 @@ private:
   // coordinates. Those are the scene's coordinates along the plane's two directions, which are the scene's axes for a
   // plane across one (a plane at an angle takes two directions square to its normal, from the axes). Rulers along the
   // frame's top and left edges number the darkest lines, and the point under the cursor is read out in the scene's
-  // coordinates, with the units the view block names. Drawn over the frame where the whole frame looks onto the plane
-  // (the slice view, or a plane facing the camera); returns the room the rulers take at the frame's top left.
+  // coordinates, with the units the view block names. Drawn over the frame wherever the plane crosses the scene's box,
+  // seen at any angle; returns the room the rulers take at the frame's top left.
   template <class S>
   ImVec2
   gridLines(EBGeometry::Render::Viewer<S>& a_viewer,
@@ -1637,34 +1637,58 @@ private:
       return true;
     };
 
-    // The part of the plane the frame shows: its corners met with the plane, all four, or no grid.
-    const ImVec2 corners[4] = {m_frameAt,
-                               ImVec2(m_frameAt.x + a_size.x, m_frameAt.y),
-                               ImVec2(m_frameAt.x, m_frameAt.y + a_size.y),
-                               ImVec2(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y)};
+    // The part of the plane inside the scene's box, which the lines cover: the box's edges met with the plane, in the
+    // plane's coordinates; no grid when the plane misses the box. Seen at any angle, as far as the box goes.
+    const Vec3T<T> boxLow(T(a_model.m_boxLow[0]), T(a_model.m_boxLow[1]), T(a_model.m_boxLow[2]));
+    const Vec3T<T> boxHigh(T(a_model.m_boxHigh[0]), T(a_model.m_boxHigh[1]), T(a_model.m_boxHigh[2]));
 
     double aLow  = 1e300;
     double aHigh = -1e300;
     double bLow  = 1e300;
     double bHigh = -1e300;
 
-    for (const ImVec2& corner : corners) {
-      double a = 0.0;
-      double b = 0.0;
+    const auto corner = [&](const int a_bits) {
+      return Vec3T<T>((a_bits & 1) ? boxHigh[0] : boxLow[0],
+                      (a_bits & 2) ? boxHigh[1] : boxLow[1],
+                      (a_bits & 4) ? boxHigh[2] : boxLow[2]);
+    };
 
-      if (!onPlane(corner, a, b)) {
-        return ImVec2(0.0F, 0.0F);
+    for (int from = 0; from < 8; from++) {
+      for (int axis = 0; axis < 3; axis++) {
+        const int to = from | (1 << axis);
+
+        if (to == from) {
+          continue;
+        }
+
+        const Vec3T<T> p0 = corner(from);
+        const Vec3T<T> p1 = corner(to);
+        const double   d0 = double(dot(p0 - point, normal));
+        const double   d1 = double(dot(p1 - point, normal));
+
+        if (d0 * d1 > 0.0 || d0 == d1) {
+          continue;
+        }
+
+        const Vec3T<T> hit = p0 + T(d0 / (d0 - d1)) * (p1 - p0);
+        const double   a   = double(dot(hit - origin, u));
+        const double   b   = double(dot(hit - origin, v));
+
+        aLow  = std::min(aLow, a);
+        aHigh = std::max(aHigh, a);
+        bLow  = std::min(bLow, b);
+        bHigh = std::max(bHigh, b);
       }
-
-      aLow  = std::min(aLow, a);
-      aHigh = std::max(aHigh, a);
-      bLow  = std::min(bLow, b);
-      bHigh = std::max(bHigh, b);
     }
 
-    // The step: a power of ten, the finest lines at least six screen units apart.
-    double middleA = 0.5 * (aLow + aHigh);
-    double middleB = 0.5 * (bLow + bHigh);
+    if (!(aLow < aHigh) || !(bLow < bHigh)) {
+      return ImVec2(0.0F, 0.0F);
+    }
+
+    // The step: a power of ten, the finest lines at least six screen units apart where the plane's part in the box
+    // has its middle; a step given by hand, unless it would draw more lines than the screen shows (then tenfold).
+    const double middleA = 0.5 * (aLow + aHigh);
+    const double middleB = 0.5 * (bLow + bHigh);
 
     ImVec2 here;
     ImVec2 there;
@@ -1676,9 +1700,14 @@ private:
     const double perUnit   = std::max(double(std::hypot(there.x - here.x, there.y - here.y)), 1e-12);
     const double finest    = 6.0 * double(ImGui::GetStyle().FontScaleDpi);
     const double automatic = std::pow(10.0, std::ceil(std::log10(finest / perUnit)));
-    const double step      = m_grid.m_auto ? automatic : std::max(m_grid.m_spacing, 1e-12);
 
-    m_grid.m_used = step;
+    double step = m_grid.m_auto ? automatic : std::max(m_grid.m_spacing, 1e-12);
+
+    while ((aHigh - aLow) / step > 2000.0 || (bHigh - bLow) / step > 2000.0) {
+      step *= 10.0;
+    }
+
+    m_grid.m_used = m_grid.m_auto ? step : m_grid.m_spacing;
 
     // The lines in the chosen color, the finest fainter, every fifth and tenth one stronger.
     const float width = m_grid.m_width * ImGui::GetStyle().FontScaleDpi;
@@ -1695,10 +1724,6 @@ private:
     const long aLast  = long(std::floor(aHigh / step));
     const long bFirst = long(std::ceil(bLow / step));
     const long bLast  = long(std::floor(bHigh / step));
-
-    if (aLast - aFirst > 2000 || bLast - bFirst > 2000) {
-      return ImVec2(0.0F, 0.0F);
-    }
 
     // Each line's ends on screen, for the rulers too.
     struct Line
@@ -1730,8 +1755,6 @@ private:
 
     // The lines inside the scene's box: each clipped to where the plane is in it, so that the grid covers the cut plane
     // as far as the scene goes and no farther.
-    const Vec3T<T> boxLow(T(a_model.m_boxLow[0]), T(a_model.m_boxLow[1]), T(a_model.m_boxLow[2]));
-    const Vec3T<T> boxHigh(T(a_model.m_boxHigh[0]), T(a_model.m_boxHigh[1]), T(a_model.m_boxHigh[2]));
 
     // A line through a point of the plane along one of its directions, from s0 to s1 along it: the part in the box.
     const auto clip = [&](const Vec3T<T>& a_through, const Vec3T<T>& a_along, double& a_s0, double& a_s1) {
@@ -1862,7 +1885,21 @@ private:
     double       a     = 0.0;
     double       b     = 0.0;
 
-    if (m_overFrame && mouse.x > inner.x && mouse.y > inner.y && onPlane(mouse, a, b)) {
+    // Only where the plane is inside the scene's box, as the grid.
+    const auto inBox = [&](const double a_a, const double a_b) {
+      const Vec3T<T> p     = origin + T(a_a) * u + T(a_b) * v;
+      const T        slack = T(1e-6) * (boxHigh - boxLow).length();
+
+      for (int k = 0; k < 3; k++) {
+        if (p[k] < boxLow[k] - slack || p[k] > boxHigh[k] + slack) {
+          return false;
+        }
+      }
+
+      return true;
+    };
+
+    if (m_overFrame && mouse.x > inner.x && mouse.y > inner.y && onPlane(mouse, a, b) && inBox(a, b)) {
       ImVec2 left;
       ImVec2 rightEnd;
       ImVec2 bottom;
