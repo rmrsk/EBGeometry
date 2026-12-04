@@ -181,25 +181,35 @@ public:
     m_log.push_back(a_note);
   }
 
-  // The gallery of models beside the program (Models/gallery/model.ebg in the folder it is in, as the GNU makefile
-  // builds it), or "" when there is none.
+  // The gallery of models: beside the program (Models/gallery/model.ebg in the folder it is in, as both builds of its own
+  // put it), else in the Models folder the build names (a build in the project's tree); "" when there is none.
   static std::string
   galleryPath()
   {
     static const std::string path = [] {
-      char* base = SDL_GetBasePath();
+      std::vector<std::filesystem::path> folders;
 
-      if (base == nullptr) {
-        return std::string();
+      if (char* base = SDL_GetBasePath()) {
+        folders.emplace_back(std::filesystem::path(base) / "Models");
+
+        SDL_free(base);
       }
 
-      const std::filesystem::path gallery = std::filesystem::path(base) / "Models" / "gallery" / "model.ebg";
+#ifdef EBGEOMETRY_STUDIO_MODELS
+      folders.emplace_back(EBGEOMETRY_STUDIO_MODELS);
+#endif
 
-      SDL_free(base);
+      for (const std::filesystem::path& folder : folders) {
+        const std::filesystem::path gallery = folder / "gallery" / "model.ebg";
 
-      std::error_code ec;
+        std::error_code ec;
 
-      return std::filesystem::is_regular_file(gallery, ec) ? gallery.string() : std::string();
+        if (std::filesystem::is_regular_file(gallery, ec)) {
+          return gallery.string();
+        }
+      }
+
+      return std::string();
     }();
 
     return path;

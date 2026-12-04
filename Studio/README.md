@@ -19,8 +19,10 @@ or with CMake: `cmake -S . -B build && cmake --build build`, which also puts the
 `-DEBGEOMETRY_BUILD_STUDIO=ON` builds it in the library's build tree and installs it with the library.
 
 The window's panes are [Dear ImGui](https://github.com/ocornut/imgui)'s, with the fonts Inter and JetBrains Mono (SIL
-Open Font License 1.1). Both builds fetch them at fixed versions, the fonts checked against their SHA-256, the first
-time the window is built (`make` on its first build, CMake when it configures): that build needs git and the network.
+Open Font License 1.1) and the file dialogs of
+[portable-file-dialogs](https://github.com/samhocevar/portable-file-dialogs) (WTFPL). Both builds fetch them at fixed
+versions, the fonts and the dialogs checked against their SHA-256, the first time the window is built (`make` on its
+first build, CMake when it configures): that build needs git and the network.
 
 A CUDA build compiles each of its six render kernels in a file of its own (`Kernels.cpp`, see `Kernels.hpp`), so that
 they compile in parallel. `make` runs `JOBS` compilations at once: 7 by default, needing about 30 GB of memory (each
