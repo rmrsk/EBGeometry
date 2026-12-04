@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// The panels of ebgstudio's window, in Dear ImGui, over a Render::Viewer: the render settings, the section plane, the
-// regions and materials, the CSG tree, and the viewer's own panel (picking, surface groups, the probe, the pieces).
-// Each edits a copy of the viewer's state and gives it back (setSettings(), setSection(), setCamera(), act()), or
-// presses the key the viewer binds to what it does, so that the panels and the keys stay one.
+// The contents of ebgstudio's panes, in Dear ImGui, over a Render::Viewer: the render settings, the section plane, the
+// regions and materials, the CSG tree, the viewer's own panel (picking, surface groups, the probe, the pieces) and the
+// model's text. Each draws into the pane the window gives it (Window.hpp places them), edits a copy of the viewer's
+// state and gives it back (setSettings(), setSection(), setCamera(), act()), or presses the key the viewer binds to
+// what it does, so that the panes and the keys stay one.
 
 #ifndef EBGEOMETRY_STUDIO_PANELS_HPP
 #define EBGEOMETRY_STUDIO_PANELS_HPP
@@ -21,27 +22,49 @@
 
 namespace Studio {
 
-// A node of the model's CSG tree, as the panel lists it: its parent (ExprIndex's numbering), what it does, the names
-// the model's text gives it and where it is written.
+// No node.
+constexpr uint32_t NoNode = EBGeometry::ExprIndex<float>::None;
+
+// A node of the model's CSG tree, as the pane lists it: its parent (ExprIndex's numbering), what it does, the names
+// the model's text gives it and where it is written (the file as the model names it, its bytes and first line; line 0
+// for nowhere).
 struct TreeNode
 {
-  uint32_t    m_parent = EBGeometry::ExprIndex<float>::None;
+  uint32_t    m_parent = NoNode;
   std::string m_operation;
   std::string m_names;
-  std::string m_where;
+  std::string m_file;
+  uint32_t    m_begin       = 0;
+  uint32_t    m_end         = 0;
+  uint32_t    m_line        = 0;
   uint32_t    m_numSurfaces = 0;
 };
 
-// Which panels are open.
-struct PanelsShown
+// What the window shows of a model besides the viewer: its CSG tree, the text files it is read from (the meshes are
+// left out), and its number of regions.
+struct ModelPanes
 {
-  bool m_render  = true;
-  bool m_section = true;
-  bool m_regions = true;
-  bool m_tree    = true;
-  bool m_viewer  = true;
-  bool m_log     = false;
-  bool m_keys    = false;
+  std::vector<TreeNode>    m_tree;
+  std::vector<std::string> m_files;
+  uint32_t                 m_numRegions = 0;
+};
+
+// A text file of the model, as the source pane shows it: its lines, and where each starts.
+struct SourceFile
+{
+  std::string              m_path;
+  std::string              m_label;
+  std::vector<std::string> m_lines;
+  std::vector<uint32_t>    m_starts;
+
+  // The line (from 1) holding a byte.
+  uint32_t
+  lineOf(const uint32_t a_byte) const
+  {
+    const auto at = std::upper_bound(m_starts.begin(), m_starts.end(), a_byte);
+
+    return static_cast<uint32_t>(at - m_starts.begin());
+  }
 };
 
 namespace PanelsDetail {
@@ -108,37 +131,15 @@ colorOf(const uint32_t a_pixel)
                 float(a_pixel & 0xFFU) / 255.0F);
 }
 
-// A panel's place and size the first time it opens (later, where the user left it), as fractions of the window's
-// width from the left (a negative one: from the right) and in pixels down from the top.
-inline void
-placeFirst(const float a_x, const float a_y, const float a_width, const float a_height)
-{
-  const ImGuiViewport* viewport = ImGui::GetMainViewport();
-  const float          x =
-    (a_x >= 0.0F) ? viewport->WorkPos.x + a_x : viewport->WorkPos.x + viewport->WorkSize.x + a_x - a_width;
-
-  // Below the menu bar, whose height the viewport's work area leaves out only from the frame after it is first drawn.
-  ImGui::SetNextWindowPos(ImVec2(x, viewport->Pos.y + ImGui::GetFrameHeight() + a_y), ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowSize(ImVec2(a_width, a_height), ImGuiCond_FirstUseEver);
-}
-
 } // namespace PanelsDetail
 
 // The render settings: the view, the coloring, the look, the light and the camera's projection.
 template <class S>
 void
-renderPanel(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
+renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 {
   using namespace EBGeometry;
   using T = ShapePrecision<S>;
-
-  PanelsDetail::placeFirst(8.0F, 8.0F, 390.0F, 330.0F);
-
-  if (!ImGui::Begin("Render", &a_open)) {
-    ImGui::End();
-
-    return;
-  }
 
   Render::Settings<T> settings = a_viewer.settings();
   Render::Camera<T>   camera   = a_viewer.camera();
@@ -281,26 +282,16 @@ renderPanel(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
   if (ImGui::Checkbox("Render on the GPU (G)", &device)) {
     a_viewer.key(Render::Key::G, Render::Modifiers());
   }
-
-  ImGui::End();
 }
 
 // The section plane: where, which side, the other side drawn, the lines of equal distance, the fills.
 template <class S>
 void
-sectionPanel(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
+sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
 {
   using namespace EBGeometry;
   using T       = ShapePrecision<S>;
   using Section = Render::SectionState<T>;
-
-  PanelsDetail::placeFirst(8.0F, 346.0F, 390.0F, 270.0F);
-
-  if (!ImGui::Begin("Section plane", &a_open)) {
-    ImGui::End();
-
-    return;
-  }
 
   Section section = a_viewer.section();
 
@@ -375,26 +366,16 @@ sectionPanel(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
   else if (ImGui::Button("Slice view (Z)")) {
     a_viewer.key(Render::Key::Z, Render::Modifiers());
   }
-
-  ImGui::End();
 }
 
 // The regions and materials of a view of regions: the active domain, each region shown, translucent or hidden, with its
 // material and color, a highlight of its surfaces; the exploded view.
 template <class S>
 void
-regionsPanel(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions, bool& a_open)
+regionsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
 {
   using namespace EBGeometry;
   using T = ShapePrecision<S>;
-
-  PanelsDetail::placeFirst(-8.0F, 8.0F, 420.0F, 250.0F);
-
-  if (!ImGui::Begin("Regions and materials", &a_open)) {
-    ImGui::End();
-
-    return;
-  }
 
   const RegionNames& names = a_viewer.names();
 
@@ -529,40 +510,25 @@ regionsPanel(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegion
   if (changed) {
     a_viewer.setSettings(settings);
   }
-
-  ImGui::End();
 }
 
-// The model's CSG tree: each node of the object, what it does, the names its text gives it and where it is written;
-// the level picked last is open and marked.
-template <class S>
-void
-treePanel(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<TreeNode>& a_tree, bool& a_open)
+// The model's CSG tree: each node of the object, what it does, the names its text gives it and where it is written. The
+// selected node is marked; a_reveal opens the path to it and scrolls to it. Returns the node clicked, NoNode for none.
+inline uint32_t
+treePane(const std::vector<TreeNode>& a_tree, const uint32_t a_selected, const bool a_reveal)
 {
-  using namespace EBGeometry;
-
-  PanelsDetail::placeFirst(-8.0F, 266.0F, 420.0F, 200.0F);
-
-  if (!ImGui::Begin("CSG tree", &a_open)) {
-    ImGui::End();
-
-    return;
-  }
-
   if (a_tree.empty()) {
-    ImGui::TextUnformatted("No tree");
-    ImGui::End();
+    ImGui::TextDisabled("No tree");
 
-    return;
+    return NoNode;
   }
 
   // The children of each node, in order.
-  const uint32_t                     none = ExprIndex<float>::None;
   std::vector<std::vector<uint32_t>> children(a_tree.size());
   std::vector<uint32_t>              roots;
 
   for (uint32_t n = 0; n < a_tree.size(); n++) {
-    if (a_tree[n].m_parent == none || a_tree[n].m_parent >= a_tree.size()) {
+    if (a_tree[n].m_parent == NoNode || a_tree[n].m_parent >= a_tree.size()) {
       roots.push_back(n);
     }
     else {
@@ -570,15 +536,16 @@ treePanel(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<TreeNode>& 
     }
   }
 
-  // The node of the last pick's level, and its ancestors, to open.
-  const auto     selection = a_viewer.selection();
-  const uint32_t marked    = selection.m_pieces.empty() ? none : selection.m_pieces.back().m_node;
-
+  // The selected node's ancestors, to open.
   std::vector<bool> onPath(a_tree.size(), false);
 
-  for (uint32_t n = marked; n != none && n < a_tree.size(); n = a_tree[n].m_parent) {
-    onPath[n] = true;
+  if (a_reveal && a_selected < a_tree.size()) {
+    for (uint32_t n = a_tree[a_selected].m_parent; n != NoNode && n < a_tree.size(); n = a_tree[n].m_parent) {
+      onPath[n] = true;
+    }
   }
+
+  uint32_t clicked = NoNode;
 
   const auto draw = [&](const auto& a_self, const uint32_t a_node) -> void {
     const TreeNode& node  = a_tree[a_node];
@@ -588,15 +555,14 @@ treePanel(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<TreeNode>& 
       label += "  " + node.m_names;
     }
 
-    label += "  (" + std::to_string(node.m_numSurfaces) + (node.m_numSurfaces == 1U ? " surface)" : " surfaces)");
-
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    ImGuiTreeNodeFlags flags =
+      ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth;
 
     if (children[a_node].empty()) {
       flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     }
 
-    if (a_node == marked) {
+    if (a_node == a_selected) {
       flags |= ImGuiTreeNodeFlags_Selected;
     }
 
@@ -607,8 +573,20 @@ treePanel(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<TreeNode>& 
     const bool open =
       ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<intptr_t>(a_node)), flags, "%s", label.c_str());
 
-    if (!node.m_where.empty() && ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("%s", node.m_where.c_str());
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+      clicked = a_node;
+    }
+
+    if (a_reveal && a_node == a_selected) {
+      ImGui::SetScrollHereY(0.5F);
+    }
+
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("%s%s%u %s",
+                        node.m_file.c_str(),
+                        node.m_line > 0U ? (":" + std::to_string(node.m_line) + "\n").c_str() : "\n",
+                        node.m_numSurfaces,
+                        node.m_numSurfaces == 1U ? "surface" : "surfaces");
     }
 
     if (open && !children[a_node].empty()) {
@@ -624,24 +602,63 @@ treePanel(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<TreeNode>& 
     draw(draw, root);
   }
 
-  ImGui::End();
+  return clicked;
+}
+
+// A text file of the model, with line numbers: the lines from a_first to a_last (from 1; 0 for none) are marked, and
+// a_reveal scrolls to them. Returns the byte clicked (the start of its line), or -1 for none.
+inline int64_t
+sourcePane(const SourceFile& a_file, const uint32_t a_first, const uint32_t a_last, const bool a_reveal)
+{
+  int64_t clicked = -1;
+
+  const float  digits = ImGui::CalcTextSize("00000").x;
+  const ImU32  marked = ImGui::GetColorU32(ImGuiCol_Header);
+  ImDrawList*  draw   = ImGui::GetWindowDrawList();
+  const float  height = ImGui::GetTextLineHeightWithSpacing();
+  const ImVec4 dim    = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+
+  if (a_reveal && a_first > 0U) {
+    ImGui::SetScrollY(std::max(0.0F, float(a_first - 1U) * height - 0.3F * ImGui::GetWindowHeight()));
+  }
+
+  ImGuiListClipper clipper;
+
+  clipper.Begin(static_cast<int>(a_file.m_lines.size()), height);
+
+  while (clipper.Step()) {
+    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+      const uint32_t line = static_cast<uint32_t>(i) + 1U;
+      const ImVec2   at   = ImGui::GetCursorScreenPos();
+
+      if (line >= a_first && line <= a_last && a_first > 0U) {
+        draw->AddRectFilled(at, ImVec2(at.x + ImGui::GetContentRegionAvail().x, at.y + height), marked);
+      }
+
+      ImGui::PushID(i);
+
+      if (ImGui::InvisibleButton("##line", ImVec2(std::max(ImGui::GetContentRegionAvail().x, 1.0F), height))) {
+        clicked = a_file.m_starts[static_cast<std::size_t>(i)];
+      }
+
+      ImGui::PopID();
+      ImGui::SetCursorScreenPos(at);
+      ImGui::TextColored(dim, "%5u", line);
+      ImGui::SameLine(digits + ImGui::GetStyle().ItemSpacing.x * 2.0F);
+      ImGui::TextUnformatted(a_file.m_lines[static_cast<std::size_t>(i)].c_str());
+    }
+  }
+
+  return clicked;
 }
 
 // The viewer's own panel (Render::Viewer::panel()): what is picked and how to add it to a surface group, the domains'
 // subdomains, the surface groups, the probe, the pieces of surface; each line as text with its buttons.
 template <class S>
 void
-viewerPanel(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
+pickingPane(EBGeometry::Render::Viewer<S>& a_viewer)
 {
   using namespace EBGeometry;
-
-  PanelsDetail::placeFirst(-8.0F, 474.0F, 420.0F, 330.0F);
-
-  if (!ImGui::Begin("Picking and surface groups", &a_open)) {
-    ImGui::End();
-
-    return;
-  }
 
   const std::vector<Render::PanelRow> rows = a_viewer.panel();
 
@@ -741,24 +758,14 @@ viewerPanel(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
 
     ImGui::PopID();
   }
-
-  ImGui::End();
 }
 
 // The key menus, as the viewer lists them.
 template <class S>
 void
-keysPanel(const EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
+keysPane(const EBGeometry::Render::Viewer<S>& a_viewer)
 {
   using namespace EBGeometry;
-
-  PanelsDetail::placeFirst(410.0F, 8.0F, 460.0F, 500.0F);
-
-  if (!ImGui::Begin("Keys", &a_open)) {
-    ImGui::End();
-
-    return;
-  }
 
   for (const Render::KeyGroup& group : a_viewer.menus()) {
     if (!ImGui::CollapsingHeader(group.m_title)) {
@@ -774,8 +781,6 @@ keysPanel(const EBGeometry::Render::Viewer<S>& a_viewer, bool& a_open)
       }
     }
   }
-
-  ImGui::End();
 }
 
 } // namespace Studio
