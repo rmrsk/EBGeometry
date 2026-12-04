@@ -561,7 +561,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 // The section plane: where, which side, the other side drawn, the lines of equal distance, the fills.
 template <class S>
 void
-sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_paper)
+sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_grid)
 {
   using namespace EBGeometry;
   using T       = ShapePrecision<S>;
@@ -571,7 +571,7 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_paper)
 
   bool moved = false;
 
-  ImGui::Checkbox("Millimeter paper on the cut, with rulers", &a_paper);
+  ImGui::Checkbox("Grid lines on the cut, with rulers", &a_grid);
 
   int plane = static_cast<int>(section.m_plane);
 
