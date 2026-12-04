@@ -1209,6 +1209,16 @@ view(const Options& a_options)
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
 
+  // The window and its panes (Window.hpp), opened first: it keeps the user's choices of how to render (a quick frame
+  // by default: one ray per pixel, no shadows, no ambient occlusion), which the viewer starts with.
+  Studio::Window window(1280, 900);
+
+  if (!window.ok()) {
+    return 1;
+  }
+
+  window.renderChoices(settings);
+
   // One viewer for every version of the model: a reload gives it the new one (Viewer::replace()), which keeps what is
   // shown (the camera, the settings, the section plane, the hidden regions, the active domain). A device renders
   // through a mirror of the model's pool, made for each version.
@@ -1228,13 +1238,6 @@ view(const Options& a_options)
 
   // The exploded view (Ctrl + E) opens with the factor given.
   viewer.setExplode(T(a_options.m_explode));
-
-  // The window and its panes (Window.hpp), with what they show of the model.
-  Studio::Window window(1280, 900);
-
-  if (!window.ok()) {
-    return 1;
-  }
 
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions());
 

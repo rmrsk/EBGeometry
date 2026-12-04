@@ -141,6 +141,18 @@ public:
     SDL_Quit();
   }
 
+  // The user's choices of how to render, given to settings: the last run's, else a quick frame (one ray per pixel, no
+  // shadows, no ambient occlusion). The library's defaults are for a finished picture; a model being edited is better
+  // served by a frame that is ready at once.
+  template <class T>
+  void
+  renderChoices(EBGeometry::Render::Settings<T>& a_settings) const
+  {
+    a_settings.m_shadows       = m_shadows;
+    a_settings.m_occlusion     = m_occlusion;
+    a_settings.m_supersampling = m_raysPerSide;
+  }
+
   // Whether the window opened.
   bool
   ok() const noexcept
@@ -289,6 +301,11 @@ public:
       }
 
       (void)a_viewer.update();
+
+      // The choices of how to render, kept for the next run.
+      m_shadows     = a_viewer.settings().m_shadows;
+      m_occlusion   = a_viewer.settings().m_occlusion;
+      m_raysPerSide = a_viewer.settings().m_supersampling;
 
       for (const std::string& message : a_viewer.takeMessages()) {
         std::printf("ebgstudio: %s\n", message.c_str());
@@ -468,6 +485,15 @@ private:
       else if (key == "source") {
         m_showSource = value != 0.0F;
       }
+      else if (key == "shadows") {
+        m_shadows = value != 0.0F;
+      }
+      else if (key == "ambient_occlusion") {
+        m_occlusion = value != 0.0F;
+      }
+      else if (key == "rays_per_side" && value >= 1.0F && value <= 64.0F) {
+        m_raysPerSide = uint32_t(value);
+      }
     }
   }
 
@@ -495,7 +521,10 @@ private:
         << "inspector_height = " << m_upper / m_dpi << "\n"
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
-        << "source = " << int(m_showSource) << "\n";
+        << "source = " << int(m_showSource) << "\n"
+        << "shadows = " << int(m_shadows) << "\n"
+        << "ambient_occlusion = " << int(m_occlusion) << "\n"
+        << "rays_per_side = " << m_raysPerSide << "\n";
   }
 
   // A point of the window (screen units) in the frame's pixels.
@@ -1419,6 +1448,11 @@ private:
   uint32_t m_fitW      = 0;
   uint32_t m_fitH      = 0;
   bool     m_overFrame = false;
+
+  // How to render: shadows, ambient occlusion, rays per pixel's side.
+  bool     m_shadows     = false;
+  bool     m_occlusion   = false;
+  uint32_t m_raysPerSide = 1;
 
   // The panes shown, and their sizes (screen units): the outliner's and the inspector's widths, the source pane's height
   // and the inspector's.
