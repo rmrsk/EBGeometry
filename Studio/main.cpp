@@ -6,6 +6,7 @@
 #include "Document.hpp"
 #include "EBGeometry.hpp"
 #include "Source/EBGeometry_Language.hpp"
+#include "Source/EBGeometry_LanguageEdit.hpp"
 #include "Writer.hpp"
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
@@ -939,6 +940,17 @@ panesOf(const Language::Model<T>& a_model,
       item.m_end   = site->m_span.m_end;
       item.m_line  = site->m_span.m_line;
     }
+
+    if (const auto call = Language::argumentsOf(a_model, n)) {
+      const Language::BuiltinSpec& spec = *Language::builtin(call->m_builtin);
+
+      item.m_call = call->m_builtin;
+
+      for (size_t i = 0; i < spec.m_args.size(); i++) {
+        item.m_args.push_back(
+          Studio::ArgField{spec.m_args[i].m_name, spec.m_args[i].m_kind, spec.m_args[i].m_optional, call->m_values[i]});
+      }
+    }
   }
 
   return panes;
@@ -1235,6 +1247,73 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
 
     return writer.write({edit}) ? std::string() : writer.note();
+  };
+
+  // A change the window asks for, built into the text from the model as it was read (the edits of
+  // EBGeometry_LanguageEdit.hpp), as one step undo takes back.
+  session.m_build = [&current, &writer](const Studio::Build& a_build) -> std::string {
+    using Action = Studio::Build::Action;
+
+    const Language::Model<T>& model = *current->m_model;
+
+    std::vector<Language::TextEdit> edits;
+    std::string                     refusal;
+
+    switch (a_build.m_action) {
+    case Action::SetArgument: {
+      if (const auto edit = Language::setArgument(model, a_build.m_node, a_build.m_name, a_build.m_value)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the call making that node takes no '" + a_build.m_name + "'";
+
+      break;
+    }
+    case Action::AddShape: {
+      edits   = Language::addShape(model, a_build.m_value, a_build.m_name, a_build.m_node);
+      refusal = "'" + a_build.m_name + "' cannot name a new shape: it is a value's or a region's already, a word of " +
+                "the language, or not a name";
+
+      break;
+    }
+    case Action::Wrap: {
+      edits   = Language::wrap(model, a_build.m_node, a_build.m_name, a_build.m_arguments);
+      refusal = "no call of the text makes that node";
+
+      break;
+    }
+    case Action::Remove: {
+      edits   = Language::remove(model, a_build.m_node);
+      refusal = "that node is not taken out: it is the object, an overlay's last region or the shape a difference "
+                "removes from";
+
+      break;
+    }
+    case Action::Rename: {
+      const Language::NameKind kind = a_build.m_rename == Studio::Build::Renamed::Region ? Language::NameKind::Region
+                                      : a_build.m_rename == Studio::Build::Renamed::Material
+                                        ? Language::NameKind::Material
+                                        : Language::NameKind::SurfaceGroup;
+
+      edits   = Language::rename(model, kind, a_build.m_name, a_build.m_value);
+      refusal = "'" + a_build.m_name + "' is not renamed '" + a_build.m_value + "': the new name is taken, a word of " +
+                "the language or not a name, or the model's files do not write the old one";
+
+      break;
+    }
+    }
+
+    if (edits.empty()) {
+      return refusal;
+    }
+
+    std::vector<Studio::Edit> written;
+
+    for (const Language::TextEdit& edit : edits) {
+      written.push_back(Studio::Edit{edit.m_file, edit.m_begin, edit.m_end, edit.m_text});
+    }
+
+    return writer.write(written) ? std::string() : writer.note();
   };
 
   Render::ViewerDetail::Hooks<T> hooks;

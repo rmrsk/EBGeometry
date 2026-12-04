@@ -68,6 +68,28 @@ the model in any editor and save, and the window follows. When the model's own f
 holds unsaved changes, it asks which to keep. A model with errors keeps the last one that read, and reports the
 first error in the messages; ``ebgstudio check`` lists them all.
 
+Building a model
+----------------
+
+The window writes the model's text as it is built, in memory until it is saved, each change one step that Ctrl + Z
+takes back:
+
+* **Create > Shape** lists every built-in shape. A dialog asks for its name and its arguments, filled in for the
+  scene (placed at its middle, sized to it), and Create adds it as a new value of that name and puts it into the node
+  selected in the CSG tree: a new operand of a union or a difference, or a new region of an overlay (named after the
+  shape). With nothing selected it goes into the object. **Create > Mesh from a file** does the same with ``mesh(file)``.
+* **Create > Move, Change, Combine** (or the inspector's *Operation* button) wrap the selected node in an operation:
+  ``translate(node, shift)``, ``offset(node, distance)``, ``difference(node, others)``. A node of a named value is
+  changed where the value is defined, so every use of it changes. **Delete** takes the node out of what holds it.
+* **The inspector** shows the arguments of the call making the selected node, each in a field: type a new value and
+  leave the field, and it is written into the text.
+* **Double-click** a region's or a material's name in the Regions tab to rename it: everywhere the model's own files
+  use it as that (the region's overlay, subdomains and selectors; the material's statement and regions), not in a file
+  that includes the model.
+
+A change that makes the model wrong (a value that is not a number, say) is reported in the messages, and the model
+stays as it last read until the change is taken back or fixed.
+
 Making surface groups
 ---------------------
 

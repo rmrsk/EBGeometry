@@ -22,6 +22,8 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Studio {
 
@@ -363,6 +365,34 @@ enum class Request
   Close
 };
 
+// A change the window asks the program to build into the model's text, from the model as it was read: an argument of
+// the call making a node set, a shape added, a node wrapped in an operation or taken out, a name changed.
+struct Build
+{
+  enum class Action
+  {
+    SetArgument, // m_node's call: argument m_name set to m_value.
+    AddShape,    // m_value, a call, added as a value named m_name, into m_node (or the object's top level).
+    Wrap,        // m_node wrapped in operation m_name, with m_arguments after it.
+    Remove,      // m_node taken out of what holds it.
+    Rename       // m_name renamed m_value: a region, a material or a surface group (m_rename).
+  };
+
+  enum class Renamed
+  {
+    Region,
+    Material,
+    SurfaceGroup
+  };
+
+  Action                                           m_action = Action::SetArgument;
+  uint32_t                                         m_node   = 0xFFFFFFFFU;
+  std::string                                      m_name;
+  std::string                                      m_value;
+  std::vector<std::pair<std::string, std::string>> m_arguments;
+  Renamed                                          m_rename = Renamed::Region;
+};
+
 // What the window and the program share: the document, what is changed live while a control is dragged (params, by
 // override; names' colors), the requests and questions between the two, and how the program writes an edit the window
 // makes.
@@ -390,6 +420,9 @@ struct Session
   // written, else why not.
   std::function<std::string(const std::string&, const std::string&)>           m_writeParam;
   std::function<std::string(const std::string&, const std::array<double, 3>&)> m_writeColor;
+
+  // Build a change into the text, as one step undo takes back; "" when written, else why not.
+  std::function<std::string(const Build&)> m_build;
 };
 
 } // namespace Studio
