@@ -199,6 +199,11 @@ public:
   {
     m_pending = Pending{};
 
+    // An empty model has no surfaces to group.
+    if (!m_model->hasObject()) {
+      return "";
+    }
+
     m_pending.m_setup = a_setup;
     m_pending.m_names.clear();
 
