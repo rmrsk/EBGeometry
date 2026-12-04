@@ -131,6 +131,23 @@ colorOf(const uint32_t a_pixel)
                 float(a_pixel & 0xFFU) / 255.0F);
 }
 
+// A collapsing section of a pane, drawn like a field rather than in the color of what is selected.
+inline bool
+section(const char* a_label)
+{
+  const ImGuiStyle& style = ImGui::GetStyle();
+
+  ImGui::PushStyleColor(ImGuiCol_Header, style.Colors[ImGuiCol_FrameBg]);
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, style.Colors[ImGuiCol_FrameBgHovered]);
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, style.Colors[ImGuiCol_FrameBgActive]);
+
+  const bool open = ImGui::CollapsingHeader(a_label);
+
+  ImGui::PopStyleColor(3);
+
+  return open;
+}
+
 } // namespace PanelsDetail
 
 // The render settings: the view, the coloring, the look, the light and the camera's projection.
@@ -200,16 +217,27 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     }
   }
 
-  // The looks of the backdrop and the floor (B steps through them).
+  // The looks of the backdrop and the floor (B steps through them): the one the settings are, found by giving a copy
+  // of them each look and comparing what the two write; "Custom" when the backdrop or the floor was changed since.
   std::vector<std::string> looks;
 
+  const std::string current = Render::toCode(Render::Camera<T>(), settings);
+
+  int look = Render::NumLooks;
+
   for (uint8_t l = 0; l < Render::NumLooks; l++) {
+    Render::Settings<T> candidate = settings;
+
+    Render::setLook(candidate, Render::Look(l));
+
+    look = (look == Render::NumLooks && Render::toCode(Render::Camera<T>(), candidate) == current) ? l : look;
+
     looks.emplace_back(Render::lookName(Render::Look(l)));
   }
 
-  int look = -1;
+  looks.emplace_back("Custom");
 
-  if (PanelsDetail::combo("Look", look, looks)) {
+  if (PanelsDetail::combo("Look", look, looks) && look < Render::NumLooks) {
     Render::setLook(settings, Render::Look(look));
 
     changed = true;
@@ -228,7 +256,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed                  = true;
   }
 
-  if (ImGui::CollapsingHeader("Light")) {
+  if (PanelsDetail::section("Light")) {
     changed = ImGui::Checkbox("Light follows the camera", &settings.m_lightFromCamera) || changed;
     changed = PanelsDetail::slider("Light", settings.m_lightIntensity, 0.0F, 3.0F) || changed;
     changed = PanelsDetail::slider("Ambient", settings.m_ambient, 0.0F, 1.5F) || changed;
@@ -241,7 +269,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     a_viewer.setSettings(settings);
   }
 
-  if (ImGui::CollapsingHeader("Camera")) {
+  if (PanelsDetail::section("Camera")) {
     bool moved = ImGui::Checkbox("Orthographic", &camera.m_orthographic);
 
     moved = PanelsDetail::slider("Field of view", camera.m_fieldOfView, 10.0F, 120.0F, "%.0f deg") || moved;
@@ -768,7 +796,7 @@ keysPane(const EBGeometry::Render::Viewer<S>& a_viewer)
   using namespace EBGeometry;
 
   for (const Render::KeyGroup& group : a_viewer.menus()) {
-    if (!ImGui::CollapsingHeader(group.m_title)) {
+    if (!PanelsDetail::section(group.m_title)) {
       continue;
     }
 
