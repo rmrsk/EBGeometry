@@ -153,14 +153,14 @@ public:
     a_settings.m_supersampling = m_raysPerSide;
   }
 
-  // The look of the backdrop and the floor that goes with the theme: a dark mirror floor under a dark theme, a light
-  // one under a light theme.
+  // The look of the backdrop and the floor that goes with the theme: a dark grid under a dark theme, a light grid
+  // under a light one.
   EBGeometry::Render::Look
   themeLook() const noexcept
   {
     const bool dark = m_theme == Theme::StudioDark || m_theme == Theme::ImGuiDark;
 
-    return dark ? EBGeometry::Render::Look::Mirror : EBGeometry::Render::Look::LightMirror;
+    return dark ? EBGeometry::Render::Look::DarkGrid : EBGeometry::Render::Look::LightGrid;
   }
 
   // Whether the floor follows the theme when it changes: when the model's view block gives no look of its own.
@@ -1517,10 +1517,15 @@ private:
   // Whether the floor follows the theme.
   bool m_lookFollows = true;
 
-  // How to render: shadows, ambient occlusion, rays per pixel's side.
-  bool     m_shadows     = false;
-  bool     m_occlusion   = false;
+  // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and two
+  // rays per side (four per pixel) where a GPU renders, one on the host.
+  bool m_shadows   = true;
+  bool m_occlusion = true;
+#if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
+  uint32_t m_raysPerSide = 2;
+#else
   uint32_t m_raysPerSide = 1;
+#endif
 
   // The panes shown, and their sizes (screen units): the outliner's and the inspector's widths, the source pane's height
   // and the inspector's.
