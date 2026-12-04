@@ -1200,9 +1200,17 @@ private:
                             ImGuiTabItemFlags_Leading | ImGuiTabItemFlags_NoReorder |
                               (m_pickMessages ? ImGuiTabItemFlags_SetSelected : 0))) {
       // The messages as one read-only text, so that any part of it can be selected and copied (Ctrl + C), as tall as
-      // its lines so that the pane scrolls it and follows the newest; and a button copying all of it.
+      // its lines so that the pane scrolls it and follows the newest; and buttons copying all of it and clearing it.
       if (ImGui::SmallButton("Copy all")) {
         ImGui::SetClipboardText(this->logText().c_str());
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::SmallButton("Clear")) {
+        m_log.clear();
+
+        m_logShown = 0;
       }
 
       ImGui::BeginChild("log");
