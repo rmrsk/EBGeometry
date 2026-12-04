@@ -3,6 +3,7 @@
 
 // ebgstudio: check, print, list the params of, render and view a .ebg model (a file, and the files it includes). The language is the library's (Source/EBGeometry_Language.hpp); this program is its command line.
 
+#include "Document.hpp"
 #include "EBGeometry.hpp"
 #include "Source/EBGeometry_Language.hpp"
 #include "Writer.hpp"
@@ -26,6 +27,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel5)
 #endif
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -33,6 +35,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel5)
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -880,11 +883,11 @@ stampsOf(const std::vector<std::string>& a_files)
 // files of a model that fails, so a file a failing version includes first (one not written yet, or with an error) is
 // found here, and fixing or making it reloads.
 std::vector<std::string>
-watched(const Options& a_options, std::vector<std::string> a_files)
+watched(const std::string& a_model, std::vector<std::string> a_files)
 {
   namespace fs = std::filesystem;
 
-  std::vector<std::string> texts{a_options.m_model};
+  std::vector<std::string> texts{a_model};
 
   // The texts grow as their includes are found; only these are parsed (a mesh among a_files is not).
   for (size_t i = 0; i < texts.size(); i++) {
@@ -919,19 +922,38 @@ watched(const Options& a_options, std::vector<std::string> a_files)
 // A model read, with what the viewer shows of it: everything lives in the model's own pool.
 #ifdef EBGEOMETRY_VIEWER_SDL2
 // What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
-// where it is written), its files and its number of regions.
+// where it is written), its files, its number of regions and its params.
 Studio::ModelPanes
-panesOf(const Language::Model<T>& a_model, const uint32_t a_numRegions)
+panesOf(const Language::Model<T>& a_model,
+        const uint32_t            a_numRegions,
+        const Studio::Session&    a_session,
+        const Options&            a_options)
 {
   const ExprIndex<T> index(a_model.object());
 
   Studio::ModelPanes panes;
 
   panes.m_tree.resize(index.getNumNodes());
-  panes.m_name =
-    a_model.files().empty() ? std::string() : std::filesystem::path(a_model.files().front()).filename().string();
+  panes.m_name       = a_session.m_document.name();
   panes.m_files      = a_model.files();
   panes.m_numRegions = a_numRegions;
+
+  // The document's own file first (the model reads it from memory, and lists only the files it reads from disk).
+  panes.m_files.insert(panes.m_files.begin(), a_session.m_document.path());
+
+  // The params: those written in the document's own file can be changed there, unless the command line sets them.
+  for (const Language::Param& param : a_model.params()) {
+    Studio::ParamItem item;
+
+    item.m_name  = param.m_name;
+    item.m_value = param.m_value;
+    item.m_type  = param.m_type;
+    item.m_file  = param.m_span.m_file;
+    item.m_editable =
+      a_session.m_document.isFile(param.m_span.m_file) && a_options.m_overrides.count(param.m_name) == 0;
+
+    panes.m_params.push_back(item);
+  }
 
   for (uint32_t n = 0; n < index.getNumNodes(); n++) {
     const auto&       node = index.getNode(n);
@@ -971,10 +993,23 @@ struct Loaded
   std::vector<Render::DomainShape<RegionView<StudioTape>>> m_domains;
 };
 
-// Read a model into a pool of its own; throws Language::Error. a_before: the stamps of the files to watch, taken before
-// the read, so that a file saved while it is read reloads again.
+// A display color (gamma-encoded, as a color picker and a hex code give it) as the linear RGB the renderer and the
+// view block's colors take.
+double
+linearOf(const double a_display)
+{
+  return a_display <= 0.04045 ? a_display / 12.92 : std::pow((a_display + 0.055) / 1.055, 2.4);
+}
+
+// Read a model, the main file's text given (the files it includes read from disk), into a pool of its own; throws
+// Language::Error. a_colors: names' colors (display RGB) over the view block's. a_before: the stamps of the files to
+// watch, taken before the read, so that a file saved while it is read reloads again.
 std::unique_ptr<Loaded>
-load(const Options& a_options, const Stamps& a_before)
+load(const std::string&                                  a_path,
+     const std::string&                                  a_text,
+     const Language::Overrides&                          a_overrides,
+     const std::map<std::string, std::array<double, 3>>& a_colors,
+     const Stamps&                                       a_before)
 {
   auto loaded = std::make_unique<Loaded>();
 
@@ -984,11 +1019,15 @@ load(const Options& a_options, const Stamps& a_before)
 
   loaded->m_pool = std::make_unique<Pool>(hostMemoryResource());
   loaded->m_model =
-    std::make_unique<Language::Model<T>>(Language::read<T>(a_options.m_model, *loaded->m_pool, a_options.m_overrides));
+    std::make_unique<Language::Model<T>>(Language::parse<T>(a_text, a_path, *loaded->m_pool, a_overrides));
   loaded->m_tape =
     std::make_unique<StudioTape>(*loaded->m_pool, loaded->m_model->object(), loaded->m_model->tapeOptions());
   loaded->m_regions = std::make_unique<RegionView<StudioTape>>(*loaded->m_tape);
   loaded->m_names   = loaded->m_model->names();
+
+  for (const auto& [name, color] : a_colors) {
+    loaded->m_names.setColor(name, Vec3T<double>(linearOf(color[0]), linearOf(color[1]), linearOf(color[2])));
+  }
 
   for (uint32_t d = 0; d < loaded->m_model->getNumDomains(); d++) {
     const auto own = loaded->m_model->domainObject(loaded->m_model->domain(d).name());
@@ -1024,42 +1063,49 @@ load(const Options& a_options, const Stamps& a_before)
   return loaded;
 }
 
-// Whether a file the model read has changed since it was read.
-bool
-changed(const Stamps& a_stamps)
-{
-  for (const auto& [file, stamp] : a_stamps) {
-    std::error_code ec;
-
-    if (std::filesystem::last_write_time(file, ec) != stamp) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-// The viewer, reading the model again whenever one of its files changes: the last good model stays on an error,
-// which the title shows; the camera and what is shown stay across a reload. The viewer's edits of a domain's surface
-// groups are written into the files (see Writer.hpp), Ctrl+Z and Ctrl+Y undo and redo them, and the files' change
-// reloads the model.
+// The viewer on a document (Document.hpp): the model's main file held in memory and written when saved, the files it
+// includes read from disk. The model is read again whenever the text, a param or color being dragged, or another of
+// its files changes: the last good model stays on an error, which the title shows; the camera and what is shown stay
+// across a reload. The viewer's edits of a domain's surface groups are written into the text (see Writer.hpp), and
+// Ctrl+Z and Ctrl+Y undo and redo them. File > Open and New read another model into the same window.
 int
 view(const Options& a_options)
 {
-  // What is read, and how long it takes, in the terminal; the model's name in the window's title.
-  const std::string model = std::filesystem::path(a_options.m_model).filename().string().empty()
-                              ? a_options.m_model
-                              : std::filesystem::path(a_options.m_model).filename().string();
+  Studio::Session session;
 
-  const auto timed = [&](const char* a_what, const Stamps& a_before) {
-    std::cout << "ebgstudio: " << a_what << " " << a_options.m_model << " ..." << std::flush;
+  {
+    std::string error;
+
+    if (!session.m_document.open(a_options.m_model, error)) {
+      std::cerr << "ebgstudio: " << error << "\n";
+
+      return 1;
+    }
+  }
+
+  session.m_backup = session.m_document.leftBackup();
+
+  // The overrides a read takes: the command line's, and the params being dragged.
+  const auto overrides = [&]() {
+    Language::Overrides all = a_options.m_overrides;
+
+    for (const auto& [name, value] : session.m_liveParams) {
+      all[name] = value;
+    }
+
+    return all;
+  };
+
+  // A read of a document, timed in the terminal.
+  const auto timed = [&](const char* a_what, const Studio::Document& a_document, const Stamps& a_before) {
+    std::cout << "ebgstudio: " << a_what << " " << a_document.path() << " ..." << std::flush;
 
     const auto start = std::chrono::steady_clock::now();
 
     std::unique_ptr<Loaded> loaded;
 
     try {
-      loaded = load(a_options, a_before);
+      loaded = load(a_document.path(), a_document.text(), overrides(), session.m_liveColors, a_before);
     } catch (...) {
       std::cout << " failed" << std::endl;
 
@@ -1068,23 +1114,156 @@ view(const Options& a_options)
 
     std::cout << " done in " << std::fixed << std::setprecision(2)
               << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << " s ("
-              << loaded->m_model->files().size() << " file(s), " << loaded->m_model->index().getNumRegions()
+              << loaded->m_model->files().size() + 1U << " file(s), " << loaded->m_model->index().getNumRegions()
               << " regions, " << loaded->m_model->index().getNumLeaves() << " shapes)" << std::endl;
 
     return loaded;
   };
 
-  std::unique_ptr<Loaded> current = timed("reading", stampsOf(watched(a_options, {})));
+  std::unique_ptr<Loaded> current =
+    timed("reading", session.m_document, stampsOf(watched(session.m_document.path(), {})));
   std::unique_ptr<Loaded> next;
+
+  // The document a model read next comes from, when it is another file (Open, New).
+  std::optional<Studio::Document> nextDocument;
 
   std::string note;
 
-  auto stamps   = current->m_stamps;
-  auto lastPoll = std::chrono::steady_clock::now();
+  auto     stamps   = current->m_stamps;
+  auto     lastPoll = std::chrono::steady_clock::now();
+  uint64_t readText = session.m_document.generation();
+  uint64_t readLive = session.m_live;
 
-  Studio::Writer<T> writer(a_options.m_model);
+  // The writer edits the main file's text in memory, and other files (a mesh's parts file, a file the model includes)
+  // on disk.
+  const auto storeOf = [&session]() {
+    Studio::Store store;
 
+    store.m_read = [&session](const std::string& a_file) -> std::optional<std::string> {
+      return session.m_document.isFile(a_file) ? std::optional<std::string>(session.m_document.text())
+                                               : Studio::readFile(a_file);
+    };
+    store.m_write = [&session](const Studio::Texts& a_files, const Studio::Texts& a_previous) {
+      Studio::Texts              files;
+      Studio::Texts              previous;
+      std::optional<std::string> text;
+      bool                       ours = false;
+
+      for (size_t i = 0; i < a_files.size(); i++) {
+        if (session.m_document.isFile(a_files[i].first)) {
+          text = a_files[i].second;
+          ours = true;
+        }
+        else {
+          files.push_back(a_files[i]);
+          previous.push_back(a_previous[i]);
+        }
+      }
+
+      if (!files.empty() && !Studio::Writer<T>::writeFiles(files, previous)) {
+        return false;
+      }
+
+      if (ours) {
+        session.m_document.setText(text.value_or(""));
+      }
+
+      return true;
+    };
+
+    return store;
+  };
+
+  Studio::Writer<T> writer(session.m_document.path());
+
+  writer.setStore(storeOf());
   writer.attach(*current->m_model);
+
+  // A param's value written into the text: the expression of its statement in the main file replaced.
+  session.m_writeParam = [&session, &writer](const std::string& a_name, const std::string& a_value) -> std::string {
+    const Studio::Document& document = session.m_document;
+
+    try {
+      const Language::Syntax::File file = Language::Syntax::parse(document.text(), document.path());
+
+      for (const Language::Syntax::Statement& statement : file.m_statements) {
+        if (statement.m_param && statement.m_name == a_name) {
+          const Language::Span& span = statement.m_expr.m_span;
+
+          return writer.write({Studio::Edit{document.path(), span.m_begin, span.m_end, a_value}}) ? std::string()
+                                                                                                  : writer.note();
+        }
+      }
+    } catch (const Language::Error& e) {
+      return e.diagnostics().front().str();
+    }
+
+    return "'" + a_name + "' is no param of " + document.name();
+  };
+
+  // A name's color written into the main file's view block, as linear RGB: its color.NAME entry's value replaced, or
+  // the entry added (and the block, when there is none).
+  session.m_writeColor = [&session, &writer](const std::string& a_name, const std::array<double, 3>& a_color) {
+    const Studio::Document& document = session.m_document;
+
+    char value[96];
+
+    std::snprintf(
+      value, sizeof(value), "(%.3g, %.3g, %.3g)", linearOf(a_color[0]), linearOf(a_color[1]), linearOf(a_color[2]));
+
+    const std::string key = "color." + a_name;
+
+    Studio::Edit edit{document.path(), uint32_t(document.text().size()), uint32_t(document.text().size()), ""};
+
+    try {
+      const Language::Syntax::File file = Language::Syntax::parse(document.text(), document.path());
+
+      const Language::Syntax::Statement* view = nullptr;
+
+      for (const Language::Syntax::Statement& statement : file.m_statements) {
+        view = (statement.m_kind == Language::Syntax::StatementKind::View) ? &statement : view;
+      }
+
+      if (view == nullptr) {
+        const bool newline = !document.text().empty() && document.text().back() != '\n';
+
+        edit.m_text = std::string(newline ? "\n" : "") + "\nview { " + key + " = " + value + " }\n";
+      }
+      else {
+        const Language::Syntax::Property* entry = nullptr;
+
+        for (const Language::Syntax::Property& property : view->m_properties.m_entries) {
+          entry = (property.m_key == key) ? &property : entry;
+        }
+
+        if (entry != nullptr) {
+          edit.m_begin = entry->m_value.m_span.m_begin;
+          edit.m_end   = entry->m_value.m_span.m_end;
+          edit.m_text  = value;
+        }
+        else if (!view->m_properties.m_entries.empty()) {
+          edit.m_begin = view->m_properties.m_entries.back().m_value.m_span.m_end;
+          edit.m_end   = edit.m_begin;
+          edit.m_text  = std::string(", ") + key + " = " + value;
+        }
+        else {
+          const uint32_t brace = uint32_t(document.text().find('{', view->m_properties.m_span.m_begin));
+
+          if (brace == uint32_t(std::string::npos) || brace >= view->m_properties.m_span.m_end) {
+            return std::string("the view block of ") + document.name() + " has no braces to add the color in";
+          }
+
+          edit.m_begin = brace + 1U;
+          edit.m_end   = edit.m_begin;
+          edit.m_text  = std::string(" ") + key + " = " + value + " ";
+        }
+      }
+    } catch (const Language::Error& e) {
+      return e.diagnostics().front().str();
+    }
+
+    return writer.write({edit}) ? std::string() : writer.note();
+  };
 
   Render::ViewerDetail::Hooks<T> hooks;
 
@@ -1133,31 +1312,27 @@ view(const Options& a_options)
     return "ebgstudio: the current view, as the model's view block:\n" +
            viewText(*current->m_model, a_camera, a_settings);
   };
-  hooks.m_reload = [&]() {
-    const auto now = std::chrono::steady_clock::now();
+  // Whether a file the model reads from disk (not the document's own, read from memory) changed since it was read.
+  const auto othersChanged = [&]() {
+    for (const auto& [file, stamp] : stamps) {
+      std::error_code ec;
 
-    if (now - lastPoll < std::chrono::milliseconds(250)) {
-      return false;
+      if (!session.m_document.isFile(file) && std::filesystem::last_write_time(file, ec) != stamp) {
+        return true;
+      }
     }
 
-    lastPoll = now;
+    return false;
+  };
 
-    if (!changed(stamps)) {
-      return false;
-    }
-
-    // Wait for the next change, whatever this read gives: of the last good model's files and of every file the texts
-    // include now, stamped before the read.
-    std::vector<std::string> files;
-
-    for (const auto& [file, stamp] : current->m_stamps) {
-      files.push_back(file);
-    }
-
-    stamps = stampsOf(watched(a_options, files));
+  // Read a document into next: true when read; else the reason in the note, and the last good model stays. a_files:
+  // the files to watch besides the document's and those its text includes (the last good model's, when it is the same
+  // document), stamped before the read, so that the next change is seen whatever this read gives.
+  const auto readInto = [&](const Studio::Document& a_document, const char* a_what, std::vector<std::string> a_files) {
+    stamps = stampsOf(watched(a_document.path(), std::move(a_files)));
 
     try {
-      next = timed("reloading", stamps);
+      next = timed(a_what, a_document, stamps);
       note.clear();
 
       return true;
@@ -1165,15 +1340,82 @@ view(const Options& a_options)
       std::cerr << e.what() << "\n";
 
       note = e.diagnostics().front().str() + " (showing the last good model)";
-
-      return false;
     } catch (const RequireError& e) {
       std::cerr << e.what() << "\n";
 
       note = std::string(e.what()) + " (showing the last good model)";
+    }
 
+    return false;
+  };
+
+  hooks.m_reload = [&]() {
+    Studio::Document& document = session.m_document;
+
+    document.backupIfDue();
+
+    // Another file, or a new model, asked for: it replaces the document once it reads.
+    if (session.m_request != Studio::Request::None) {
+      Studio::Document other;
+      std::string      error;
+
+      const bool opened =
+        (session.m_request == Studio::Request::New) ? (other.blank(), true) : other.open(session.m_requestPath, error);
+
+      session.m_request = Studio::Request::None;
+
+      if (!opened) {
+        note = error;
+
+        return false;
+      }
+
+      session.m_liveParams.clear();
+      session.m_liveColors.clear();
+
+      if (!readInto(other, "reading", {})) {
+        return false;
+      }
+
+      nextDocument = std::move(other);
+
+      return true;
+    }
+
+    // An edit is read at once (a drag a few times a second), a change on disk looked for four times a second.
+    const auto now    = std::chrono::steady_clock::now();
+    const bool edited = document.generation() != readText || session.m_live != readLive;
+
+    if (now - lastPoll < std::chrono::milliseconds(edited ? 80 : 250)) {
       return false;
     }
+
+    lastPoll = now;
+
+    // The document's file changed on disk: taken when nothing is unsaved, else the window asks which to keep.
+    if (document.changedOnDisk()) {
+      if (!document.modified()) {
+        document.revert();
+      }
+      else {
+        session.m_conflict = true;
+      }
+    }
+
+    if (document.generation() == readText && session.m_live == readLive && !othersChanged()) {
+      return false;
+    }
+
+    readText = document.generation();
+    readLive = session.m_live;
+
+    std::vector<std::string> files;
+
+    for (const auto& [file, stamp] : current->m_stamps) {
+      files.push_back(file);
+    }
+
+    return readInto(document, "reloading", files);
   };
 
   Render::Camera<T>   camera;
@@ -1251,9 +1493,12 @@ view(const Options& a_options)
   // The exploded view (Ctrl + E) opens with the factor given.
   viewer.setExplode(T(a_options.m_explode));
 
-  Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions());
+  Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
-  while (window.run(viewer, hooks, panes)) {
+  while (window.run(viewer, hooks, panes, session)) {
+    // A model of another file (Open, New): the document replaced, and its own view shown.
+    const bool another = nextDocument.has_value();
+
     // R goes to the new model's own view: its view block's camera, or one fitted to its geometry, backed away when
     // the model no longer fits it. A view block the window cannot use (a value of the wrong type) is reported, and R
     // keeps the camera shown.
@@ -1294,13 +1539,29 @@ view(const Options& a_options)
 
     mirror = std::move(nextMirror);
     previous.reset();
-    panes  = panesOf(*current->m_model, current->m_regions->getNumRegions());
     stamps = current->m_stamps;
+
+    if (another) {
+      session.m_document = std::move(*nextDocument);
+      session.m_backup   = session.m_document.leftBackup();
+
+      nextDocument.reset();
+
+      readText = session.m_document.generation();
+      readLive = session.m_live;
+
+      writer = Studio::Writer<T>(session.m_document.path());
+
+      writer.setStore(storeOf());
+      viewer.setCamera(home);
+    }
+
+    panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
     writer.attach(*current->m_model);
 
-    // The view block's background, when it changed in the file.
-    if (viewRead && backgroundOf(fresh) != viewBackground) {
+    // The view block's background, when it changed in the file (or the model is another file's).
+    if (viewRead && (another || backgroundOf(fresh) != viewBackground)) {
       Render::Settings<T> shown = viewer.settings();
 
       copyBackdrop(fresh, shown);
