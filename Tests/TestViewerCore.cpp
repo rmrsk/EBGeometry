@@ -141,26 +141,55 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the
 
   CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.9) * start.m_distance, looseMargin<T>()));
 
-  // A right drag zooms: 100 host units up (200 pixels, at the 2 pixels per unit set above) halve the distance. With
-  // Shift held it moves the light instead, and the camera stays.
+  // A right drag draws a rectangle the view zooms to: one half as wide and high as the frame (the 64 x 48 frame,
+  // at the 2 pixels per unit set above) halves the distance; centered on the frame, it keeps the target. With Ctrl held
+  // it moves the light instead, and the camera stays.
   viewer.setCamera(start);
-  viewer.pointerDown(30, 40, Render::Button::Right, Render::Modifiers());
-  viewer.pointerMove(30, -160, Render::Modifiers());
-  viewer.pointerUp(30, -160, Render::Button::Right, Render::Modifiers());
+  viewer.pointerDown(16, 12, Render::Button::Right, Render::Modifiers());
+  viewer.pointerMove(48, 36, Render::Modifiers());
+  viewer.pointerUp(48, 36, Render::Button::Right, Render::Modifiers());
 
   CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.5) * start.m_distance, looseMargin<T>()));
+  CHECK_THAT((viewer.camera().m_target - start.m_target).length(), withinAbsT<T>(T(0), looseMargin<T>()));
 
-  Render::Modifiers shift;
+  // Off the middle: what lay under the rectangle's middle, at the target's depth, is in the middle of the frame after.
+  viewer.setCamera(start);
 
-  shift.m_shift = true;
+  Vec3T<T> origin;
+  Vec3T<T> along;
+
+  viewer.ray(16.0F, 12.0F, origin, along);
+
+  Vec3T<T> forward;
+  Vec3T<T> right;
+  Vec3T<T> up;
+
+  start.frame(forward, right, up);
+
+  const Vec3T<T> framed = origin + (dot(start.m_target - origin, forward) / dot(along, forward)) * along;
+
+  viewer.pointerDown(0, 0, Render::Button::Right, Render::Modifiers());
+  viewer.pointerMove(32, 24, Render::Modifiers());
+  viewer.pointerUp(32, 24, Render::Button::Right, Render::Modifiers());
+
+  float x = 0.0F;
+  float y = 0.0F;
+
+  REQUIRE(viewer.project(framed, x, y));
+  CHECK_THAT(double(x), Catch::Matchers::WithinAbs(32.0, 1e-2));
+  CHECK_THAT(double(y), Catch::Matchers::WithinAbs(24.0, 1e-2));
 
   viewer.setCamera(start);
+
+  Render::Modifiers ctrl;
+
+  ctrl.m_ctrl = true;
 
   const Vec3T<T> light = viewer.settings().m_light;
 
-  viewer.pointerDown(30, 40, Render::Button::Right, shift);
-  viewer.pointerMove(50, 20, shift);
-  viewer.pointerUp(50, 20, Render::Button::Right, shift);
+  viewer.pointerDown(30, 40, Render::Button::Right, ctrl);
+  viewer.pointerMove(50, 20, ctrl);
+  viewer.pointerUp(50, 20, Render::Button::Right, ctrl);
 
   CHECK(viewer.camera().m_distance == start.m_distance);
   CHECK((viewer.settings().m_light - light).length() > T(0));

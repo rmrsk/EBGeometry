@@ -505,8 +505,8 @@ keys(const bool a_device, const bool a_regions = false)
       {"Ctrl + Home, End", "Take the near clip away"},
       {"R", "Reset the camera, the light, what is picked and what is shown"},
       {nullptr, "Light"},
-      {"Right drag", "Zoom: up closer, down farther"},
-      {"Shift + right drag", "Move the light"},
+      {"Right drag", "Zoom to the rectangle drawn"},
+      {"Ctrl + right drag", "Move the light"},
       {"Up, Down", "Stronger or weaker light"},
       {"Left, Right", "Less or more ambient light"},
       {"Ctrl + Left, Right", "Less or more fill light, on the sides the light leaves dark"},
@@ -1106,7 +1106,7 @@ public:
   pointerDown(const float a_x, const float a_y, const Button a_button, const Modifiers a_mods)
   {
     // A drag orbits the camera, or pans it with Ctrl held or with the middle button (the wheel pressed); a drag with
-    // the right button zooms (as in ParaView and VTK's viewers), with Shift held moves the light.
+    // the right button draws a rectangle the view zooms to, with Ctrl held moves the light.
     if (a_button == Button::Middle) {
       m_panning  = true;
       m_dragging = false;
@@ -1134,8 +1134,8 @@ public:
       m_moved    = false;
     }
     else {
-      m_lighting   = a_mods.m_shift;
-      m_zooming    = !a_mods.m_shift;
+      m_lighting   = a_mods.m_ctrl;
+      m_zooming    = !a_mods.m_ctrl;
       m_rightX     = a_x;
       m_rightY     = a_y;
       m_rightMoved = false;
@@ -1183,10 +1183,17 @@ public:
       m_panning  = false;
     }
     else {
+      const bool zoomed = m_zooming && m_rightMoved;
+
       m_lighting = false;
       m_zooming  = false;
 
-      probe(a_x, a_y);
+      if (zoomed) {
+        zoomTo(m_rightX, m_rightY, a_x, a_y);
+      }
+      else {
+        probe(a_x, a_y);
+      }
     }
   }
 
@@ -1221,14 +1228,11 @@ public:
       m_changed = true;
     }
     else if (m_zooming) {
+      // The rectangle drawn so far, which the marks show.
       m_rightMoved = m_rightMoved || std::abs(a_x - m_rightX) > slack || std::abs(a_y - m_rightY) > slack;
-
-      // Up closer, down farther: a hundred host units up halve the distance to the target.
-      m_camera.m_distance *= std::exp2(unitY / T(100));
-
-      endStepping(false);
-
-      m_changed = true;
+      m_boxX       = a_x;
+      m_boxY       = a_y;
+      m_textStale  = true;
     }
     else if (m_panning) {
       // A drag, not the jitter of a click, ends stepping through the surfaces.
@@ -2934,6 +2938,47 @@ public:
     a_direction = m_camera.m_orthographic ? forward : RenderDetail::unit(forward + x * right + y * up);
   }
 
+  // Zoom to a rectangle of the frame (two corners, frame pixels): the target moved, at its depth, to what is under the
+  // rectangle's middle, and the distance scaled so that the rectangle fills the frame (its wider side, for its shape).
+  // A rectangle of a few pixels zooms nowhere.
+  void
+  zoomTo(const float a_x0, const float a_y0, const float a_x1, const float a_y1)
+  {
+    const T wide = T(std::abs(a_x1 - a_x0));
+    const T high = T(std::abs(a_y1 - a_y0));
+
+    if (wide < T(4) || high < T(4)) {
+      return;
+    }
+
+    Vec3T<T> forward;
+    Vec3T<T> right;
+    Vec3T<T> up;
+
+    m_camera.frame(forward, right, up);
+
+    // The middle's ray met with the plane through the target square to the view.
+    Vec3T<T> origin;
+    Vec3T<T> along;
+
+    rayThrough(0.5F * (a_x0 + a_x1), 0.5F * (a_y0 + a_y1), origin, along);
+
+    const T rate = dot(along, forward);
+
+    if (rate > T(0)) {
+      m_camera.m_target = origin + (dot(m_camera.m_target - origin, forward) / rate) * along;
+    }
+
+    const T w = T(Math::max(m_settings.m_width, 1U));
+    const T h = T(Math::max(m_settings.m_height, 1U));
+
+    m_camera.m_distance *= Math::max(wide / w, high / h);
+
+    endStepping(false);
+
+    m_changed = true;
+  }
+
   // Where a point is drawn (frame pixels): rayThrough() undone. False for a point not in front of the eye.
   bool
   projectPoint(const Vec3T<T>& a_point, float& a_x, float& a_y) const
@@ -3826,6 +3871,21 @@ private:
         const int a_x0, const int a_y0, const int a_x1, const int a_y1, const float a_width, const uint32_t a_color) {
         m_marks.push_back(ViewerMark{float(a_x0), float(a_y0), float(a_x1), float(a_y1), a_width, a_color, false});
       };
+
+    // The rectangle a right drag is drawing, which the view zooms to.
+    if (m_zooming && m_rightMoved) {
+      constexpr uint32_t White = 0xFFFFFFE0U;
+
+      const int x0 = int(m_rightX);
+      const int y0 = int(m_rightY);
+      const int x1 = int(m_boxX);
+      const int y1 = int(m_boxY);
+
+      line(x0, y0, x1, y0, 1.5F, White);
+      line(x1, y0, x1, y1, 1.5F, White);
+      line(x1, y1, x0, y1, 1.5F, White);
+      line(x0, y1, x0, y0, 1.5F, White);
+    }
 
     // The measurement: a marker at each point and a line between them.
     if (m_measured > 0) {
@@ -6676,9 +6736,12 @@ private:
   bool m_lighting = false;
 
   /**
-   * @brief Whether a right drag zooms.
+   * @brief Whether a right drag draws a rectangle to zoom to, and the corner it has reached (the other: m_rightX,
+   * m_rightY).
    */
-  bool m_zooming = false;
+  bool  m_zooming = false;
+  float m_boxX    = 0;
+  float m_boxY    = 0;
 
   /**
    * @brief Where the left or middle button went down: a click that moves the pointer less than a few points picks.
@@ -6835,7 +6898,8 @@ private:
   Vec3T<T> m_probePoint = Vec3T<T>::zeros();
 
   /**
-   * @brief Where the right button went down (a drag zooms, or moves the light, instead of probing).
+   * @brief Where the right button went down (a drag draws a rectangle to zoom to, or moves the light, instead of
+   * probing).
    */
   float m_rightX = 0;
 

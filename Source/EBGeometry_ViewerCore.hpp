@@ -138,7 +138,7 @@ enum class Button : uint8_t
 {
   Left,   ///< The left button: orbit, pick.
   Middle, ///< The middle button (the wheel pressed): pan.
-  Right   ///< The right button: zoom (with Shift: move the light), probe.
+  Right   ///< The right button: zoom to a rectangle (with Ctrl: move the light), probe.
 };
 
 /**
@@ -639,8 +639,8 @@ public:
           const Camera<T>&                   a_home);
 
   /**
-   * @brief A mouse button pressed: a drag orbits (Ctrl, or the middle button: pans; the right button: zooms, with Shift
-   * held moves the light).
+   * @brief A mouse button pressed: a drag orbits (Ctrl, or the middle button: pans; the right button: draws a rectangle
+   * the view zooms to, with Ctrl held moves the light).
    * @param[in] a_x       Column, in frame pixels.
    * @param[in] a_y       Row, in frame pixels.
    * @param[in] a_button  The button.

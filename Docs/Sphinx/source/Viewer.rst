@@ -96,8 +96,8 @@ The keys
        target a step; the same by a hundredth; by a fiftieth a wheel step (rolled up pushes it away, as the wheel
        zooms in); take it away. The camera menu shows it while it is on. R puts back the near clip the window opened
        with.
-   * - Right drag; Shift + right drag; right click
-     - Zoom (up closer, down farther); move the light; probe the point under the cursor (on a surface, or on the section plane in front of it):
+   * - Right drag; Ctrl + right drag; right click
+     - Zoom to the rectangle drawn; move the light; probe the point under the cursor (on a surface, or on the section plane in front of it):
        its position and the shape's value there, and for a view of regions the region it is in, the active
        domain's subdomain and functions there, and the nearest surface with its surface group. A right click on
        the background clears it.
