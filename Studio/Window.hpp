@@ -1695,29 +1695,34 @@ private:
       return ImVec2(0.0F, 0.0F);
     }
 
-    // The step: a power of ten, the finest lines at least six screen units apart where the plane's part in the box
-    // has its middle; a step given by hand, unless it would draw more lines than the screen shows (then tenfold).
-    const double middleA = 0.5 * (aLow + aHigh);
-    const double middleB = 0.5 * (bLow + bHigh);
+    // The step: a power of ten, the finest lines at least six screen units apart where the frame's middle shows the
+    // plane (else where the plane's part in the box has its middle); a step given by hand, unless its lines would be
+    // closer than two screen units there (then tenfold).
+    double middleA = 0.5 * (aLow + aHigh);
+    double middleB = 0.5 * (bLow + bHigh);
+
+    (void)onPlane(ImVec2(m_frameAt.x + 0.5F * a_size.x, m_frameAt.y + 0.5F * a_size.y), middleA, middleB);
+
+    const double nudge = 1e-3 * std::max(aHigh - aLow, bHigh - bLow);
 
     ImVec2 here;
     ImVec2 there;
 
-    if (!onScreen(middleA, middleB, here) || !onScreen(middleA + 1.0, middleB, there)) {
+    if (!onScreen(middleA, middleB, here) || !onScreen(middleA + nudge, middleB, there)) {
       return ImVec2(0.0F, 0.0F);
     }
 
-    const double perUnit   = std::max(double(std::hypot(there.x - here.x, there.y - here.y)), 1e-12);
+    const double perUnit   = std::max(double(std::hypot(there.x - here.x, there.y - here.y)) / nudge, 1e-300);
     const double finest    = 6.0 * double(ImGui::GetStyle().FontScaleDpi);
     const double automatic = std::pow(10.0, std::ceil(std::log10(finest / perUnit)));
 
     double step = m_grid.m_auto ? automatic : std::max(m_grid.m_spacing, 1e-12);
 
-    while ((aHigh - aLow) / step > 2000.0 || (bHigh - bLow) / step > 2000.0) {
+    while (step * perUnit < 2.0) {
       step *= 10.0;
     }
 
-    m_grid.m_used = m_grid.m_auto ? step : m_grid.m_spacing;
+    m_grid.m_used = step;
 
     // The renderer draws the lines, on the plane where it is drawn and hidden where the scene is in front of it.
     this->gridToRenderer(a_viewer, step);
@@ -1725,39 +1730,6 @@ private:
     const float width = ImGui::GetStyle().FontScaleDpi;
 
     const auto classOf = [](const long a_index) { return (a_index % 10 == 0) ? 2 : (a_index % 5 == 0) ? 1 : 0; };
-
-    const long aFirst = long(std::ceil(aLow / step));
-    const long aLast  = long(std::floor(aHigh / step));
-    const long bFirst = long(std::ceil(bLow / step));
-    const long bLast  = long(std::floor(bHigh / step));
-
-    // Each line's ends on screen, for the rulers too.
-    struct Line
-    {
-      ImVec2 m_from;
-      ImVec2 m_to;
-      double m_value;
-      int    m_class;
-    };
-
-    std::vector<Line> across;
-    std::vector<Line> along;
-
-    for (long i = aFirst; i <= aLast; i++) {
-      Line line{ImVec2(), ImVec2(), double(i) * step, classOf(i)};
-
-      if (onScreen(line.m_value, bLow, line.m_from) && onScreen(line.m_value, bHigh, line.m_to)) {
-        across.push_back(line);
-      }
-    }
-
-    for (long i = bFirst; i <= bLast; i++) {
-      Line line{ImVec2(), ImVec2(), double(i) * step, classOf(i)};
-
-      if (onScreen(aLow, line.m_value, line.m_from) && onScreen(aHigh, line.m_value, line.m_to)) {
-        along.push_back(line);
-      }
-    }
 
     // The rulers: a band along the top numbering the lines across it, one along the left numbering the others.
     const float  unit = ImGui::GetFontSize();
@@ -1771,59 +1743,69 @@ private:
     a_draw->AddRectFilled(m_frameAt, ImVec2(m_frameAt.x + a_size.x, inner.y), band);
     a_draw->AddRectFilled(ImVec2(m_frameAt.x, inner.y), ImVec2(inner.x, m_frameAt.y + a_size.y), band);
 
-    // Where a line meets the ruler's edge: across, at x along the top edge; along, at y along the left edge.
-    const auto meet = [](const Line& a_line, const bool a_top, const ImVec2 a_edge, float& a_at) {
-      const float from = a_top ? a_line.m_from.y : a_line.m_from.x;
-      const float to   = a_top ? a_line.m_to.y : a_line.m_to.x;
-      const float edge = a_top ? a_edge.y : a_edge.x;
+    // A ruler marks where the grid's lines, carried on over the whole plane, meet its edge: the plane's coordinate is
+    // read under each screen unit along the edge, and a mark put where it passes a multiple of the step. So the rulers
+    // follow the view wherever the plane is, whether the scene's box reaches the edge or not.
+    const auto ruler = [&](const bool a_top) {
+      const float from = a_top ? inner.x : inner.y;
+      const float to   = a_top ? m_frameAt.x + a_size.x : m_frameAt.y + a_size.y;
 
-      if ((from - edge) * (to - edge) > 0.0F || from == to) {
-        return false;
+      bool   had     = false;
+      double last    = 0.0;
+      float  labeled = -1e30F;
+
+      for (float at = from; at <= to; at += 1.0F) {
+        double a = 0.0;
+        double b = 0.0;
+
+        if (!onPlane(a_top ? ImVec2(at, inner.y) : ImVec2(inner.x, at), a, b)) {
+          had = false;
+
+          continue;
+        }
+
+        const double value = a_top ? a : b;
+        const double k0    = std::floor(last / step);
+        const double k1    = std::floor(value / step);
+
+        if (had && k0 != k1) {
+          const long   index    = long(std::max(k0, k1));
+          const double crossing = double(index) * step;
+          const float  place    = at - 1.0F + float((crossing - last) / (value - last));
+          const int    kind     = classOf(index);
+
+          if (a_top) {
+            const float length = high * ((kind == 2) ? 0.55F : (kind == 1) ? 0.35F : 0.2F);
+
+            a_draw->AddLine(ImVec2(place, inner.y), ImVec2(place, inner.y - length), ink, width);
+          }
+          else {
+            const float length = wide * ((kind == 2) ? 0.3F : (kind == 1) ? 0.2F : 0.12F);
+
+            a_draw->AddLine(ImVec2(inner.x, place), ImVec2(inner.x - length, place), ink, width);
+          }
+
+          // Every tenth line numbered, and every fifth where there is room since the last number.
+          const std::string text = shortNumber(crossing);
+          const float       room = a_top ? ImGui::CalcTextSize(text.c_str()).x + 0.8F * unit : 2.2F * unit;
+
+          if (kind == 2 || (kind == 1 && place - labeled > room)) {
+            const ImVec2 put =
+              a_top ? ImVec2(place + 0.15F * unit, m_frameAt.y) : ImVec2(m_frameAt.x + 0.15F * unit, place - unit);
+
+            a_draw->AddText(put, ink, text.c_str());
+
+            labeled = place;
+          }
+        }
+
+        had  = true;
+        last = value;
       }
-
-      const float f = (edge - from) / (to - from);
-
-      a_at = a_top ? a_line.m_from.x + f * (a_line.m_to.x - a_line.m_from.x)
-                   : a_line.m_from.y + f * (a_line.m_to.y - a_line.m_from.y);
-
-      return true;
     };
 
-    for (const Line& line : across) {
-      float x = 0.0F;
-
-      if (!meet(line, true, inner, x) || x < inner.x) {
-        continue;
-      }
-
-      const float length = high * ((line.m_class == 2) ? 0.55F : (line.m_class == 1) ? 0.35F : 0.2F);
-
-      a_draw->AddLine(ImVec2(x, inner.y), ImVec2(x, inner.y - length), ink, width);
-
-      if (line.m_class == 2) {
-        const std::string text = shortNumber(line.m_value);
-
-        a_draw->AddText(ImVec2(x + 0.15F * unit, m_frameAt.y), ink, text.c_str());
-      }
-    }
-
-    for (const Line& line : along) {
-      float y = 0.0F;
-
-      if (!meet(line, false, inner, y) || y < inner.y) {
-        continue;
-      }
-
-      const float length = wide * ((line.m_class == 2) ? 0.3F : (line.m_class == 1) ? 0.2F : 0.12F);
-
-      a_draw->AddLine(ImVec2(inner.x, y), ImVec2(inner.x - length, y), ink, width);
-
-      if (line.m_class == 2) {
-        const std::string text = shortNumber(line.m_value);
-
-        a_draw->AddText(ImVec2(m_frameAt.x + 0.15F * unit, y - unit), ink, text.c_str());
-      }
-    }
+    ruler(true);
+    ruler(false);
 
     // The corner: the plane's two directions and the units.
     const std::string uName = axisName(u);
@@ -1856,15 +1838,45 @@ private:
     };
 
     if (m_overFrame && mouse.x > inner.x && mouse.y > inner.y && onPlane(mouse, a, b) && inBox(a, b)) {
-      ImVec2 left;
-      ImVec2 rightEnd;
-      ImVec2 bottom;
-      ImVec2 top;
+      // The cross: the plane's two lines through the point, each straight on screen, drawn across the frame.
+      const ImVec2 low(inner.x, inner.y);
+      const ImVec2 far(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y);
 
-      if (onScreen(aLow, b, left) && onScreen(aHigh, b, rightEnd) && onScreen(a, bLow, bottom) &&
-          onScreen(a, bHigh, top)) {
-        a_draw->AddLine(left, rightEnd, mark, width);
-        a_draw->AddLine(bottom, top, mark, width);
+      for (const bool acrossA : {true, false}) {
+        ImVec2 next;
+
+        if (!onScreen(acrossA ? a + step : a, acrossA ? b : b + step, next) &&
+            !onScreen(acrossA ? a - step : a, acrossA ? b : b - step, next)) {
+          continue;
+        }
+
+        const ImVec2 d(next.x - mouse.x, next.y - mouse.y);
+        float        t0 = -1e30F;
+        float        t1 = 1e30F;
+
+        for (int k = 0; k < 2; k++) {
+          const float dk = (k == 0) ? d.x : d.y;
+          const float mk = (k == 0) ? mouse.x : mouse.y;
+          const float lo = (k == 0) ? low.x : low.y;
+          const float hi = (k == 0) ? far.x : far.y;
+
+          if (std::abs(dk) < 1e-6F) {
+            continue;
+          }
+
+          const float ta = (lo - mk) / dk;
+          const float tb = (hi - mk) / dk;
+
+          t0 = std::max(t0, std::min(ta, tb));
+          t1 = std::min(t1, std::max(ta, tb));
+        }
+
+        if (t0 < t1 && t0 > -1e29F) {
+          a_draw->AddLine(ImVec2(mouse.x + t0 * d.x, mouse.y + t0 * d.y),
+                          ImVec2(mouse.x + t1 * d.x, mouse.y + t1 * d.y),
+                          mark,
+                          width);
+        }
       }
 
       a_draw->AddTriangleFilled(ImVec2(mouse.x, inner.y),
