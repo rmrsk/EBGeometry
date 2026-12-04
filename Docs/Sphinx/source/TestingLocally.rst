@@ -610,8 +610,9 @@ Test coverage
        the color set); the fill light lighting what the light leaves dark and not the floor; the shoulder
        rolling bright surfaces off towards white; the floor's checkerboard off and resized, a shadow-only
        floor, a grid floor and a mirror floor; a gradient backdrop and a vignette; a larger light softening
-       the shadow; and every look's name, backdrop and floor, with the section plane's lines of equal distance
-       standing out on each.
+       the shadow; every look's name, backdrop and floor, with the section plane's lines of equal distance
+       standing out on each; and the section plane's grid lines at whole multiples of their spacing, within the box,
+       with the plane's directions (``sectionAxes()``).
    * - ``TestRenderDevice``
      - Device renders of a tape against the host's: shaded, with an orthographic camera, a near clip
        and colors set, in the depth and x-ray views and with a hidden primitive; the cost view; and a

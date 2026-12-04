@@ -691,7 +691,7 @@ public:
     m_boxHigh = hi + margin;
     m_onPlane = a_settings.m_section && bounded &&
                 (a_settings.m_contourWidth > T(0) || a_settings.m_sheetOpacity > T(0) ||
-                 a_settings.m_isoSpacing > T(0) || a_settings.m_sectionFill > T(0));
+                 a_settings.m_isoSpacing > T(0) || a_settings.m_sectionFill > T(0) || a_settings.m_gridSpacing > T(0));
   }
 
   /**
@@ -1916,6 +1916,59 @@ private:
   }
 
   /**
+   * @brief How strongly a grid line (Settings::m_gridSpacing) covers a point of the section plane: the strongest
+   * line within half its width of it, by its weight (every tenth line 1, every fifth two thirds, the others a third)
+   * times m_gridOpacity; 0 off the lines and outside the shape's box.
+   * @details The lines are at whole multiples of the spacing along the directions sectionAxes() gives, measured from
+   * the scene's origin moved onto the plane, which along those directions is the origin itself (the move is along the
+   * normal): the coordinate is the point's dot product with the direction. The shape's box is the renderer's, without
+   * the margin the sheet is drawn with.
+   * @param[in] a_point A point of the plane.
+   * @param[in] a_width A pixel's width there.
+   * @return The coverage, from 0 to m_gridOpacity.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  T
+  gridAt(const Vec3T<T>& a_point, const T a_width) const noexcept
+  {
+    // The box: the sheet's, which is the shape's enlarged by a twentieth of its size on each side.
+    const Vec3T<T> margin = (m_boxHigh - m_boxLow) * (T(0.05) / T(1.1));
+
+    for (int k = 0; k < 3; k++) {
+      if (a_point[k] < m_boxLow[k] + margin[k] || a_point[k] > m_boxHigh[k] - margin[k]) {
+        return T(0);
+      }
+    }
+
+    Vec3T<T> u;
+    Vec3T<T> v;
+
+    sectionAxes(m_object.m_normal, u, v);
+
+    const T spacing = m_settings.m_gridSpacing;
+
+    T strongest = T(0);
+
+    for (int d = 0; d < 2; d++) {
+      // The nearest line along this direction, its number, and how far the point is from it.
+      const T along  = dot(a_point, (d == 0) ? u : v) / spacing;
+      const T number = std::floor(along + T(0.5));
+      const T off    = std::abs(along - number) * spacing;
+
+      const bool tenth = number - T(10) * std::floor(number / T(10)) == T(0);
+      const bool fifth = number - T(5) * std::floor(number / T(5)) == T(0);
+      const T    grade = tenth ? T(2) : fifth ? T(1) : T(0);
+      const T    half  = T(0.5) * m_settings.m_gridWidth * a_width * (T(1) + T(0.25) * grade);
+
+      if (off < half) {
+        strongest = Math::max(strongest, tenth ? T(1) : fifth ? T(2) / T(3) : T(1) / T(3));
+      }
+    }
+
+    return strongest * m_settings.m_gridOpacity;
+  }
+
+  /**
    * @brief What the section plane adds where a camera ray meets it in front of what the ray sees: the
    * shape's contour, a line of constant width on screen where the shape's value is near zero, and outside
    * the shape a faint sheet. Inside the shape the plane is the cut face, already shaded.
@@ -2059,6 +2112,13 @@ private:
       color = (T(1) - fill) * a_color + fill * what;
     }
 
+    // The grid lines, under the lines of equal distance and the contour, over the fill and the sheet.
+    const T grid = (m_settings.m_gridSpacing > T(0)) ? this->gridAt(p, width) : T(0);
+
+    if (grid > T(0)) {
+      color = (T(1) - grid) * color + grid * m_settings.m_gridColor;
+    }
+
     // Lines of equal distance, every m_isoSpacing, thinner than the contour.
     const bool      onLine = lines && std::abs(rest / slope) < T(0.75) * width;
     const Vec3T<T>& line   = sample.m_secondary ? m_settings.m_isoSecondaryColor : m_settings.m_isoColor;
@@ -2078,8 +2138,13 @@ private:
 
       const Vec3T<T>& over = (edge < T(1.5) * width) ? m_settings.m_sheetEdgeColor : m_settings.m_sheetColor;
 
-      const T        opacity = m_settings.m_sheetOpacity;
-      const Vec3T<T> sheeted = (T(1) - opacity) * color + opacity * over;
+      const T  opacity = m_settings.m_sheetOpacity;
+      Vec3T<T> sheeted = (T(1) - opacity) * color + opacity * over;
+
+      // The grid over the sheet too.
+      if (grid > T(0)) {
+        sheeted = (T(1) - grid) * sheeted + grid * m_settings.m_gridColor;
+      }
 
       // A line goes over the sheet, as strongly as the sheet is clear: over a white sheet that is the line under it, as
       // drawn inside, but over a dark backdrop the sheet no longer lifts the line to the backdrop's own shade, which
@@ -3098,6 +3163,10 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_isoColor", a_settings.m_isoColor, settings.m_isoColor);
   field("settings", "m_isoSecondaryColor", a_settings.m_isoSecondaryColor, settings.m_isoSecondaryColor);
   field("settings", "m_isoSecondary", a_settings.m_isoSecondary, settings.m_isoSecondary);
+  field("settings", "m_gridSpacing", a_settings.m_gridSpacing, settings.m_gridSpacing);
+  field("settings", "m_gridColor", a_settings.m_gridColor, settings.m_gridColor);
+  field("settings", "m_gridOpacity", a_settings.m_gridOpacity, settings.m_gridOpacity);
+  field("settings", "m_gridWidth", a_settings.m_gridWidth, settings.m_gridWidth);
   field("settings", "m_sheetOpacity", a_settings.m_sheetOpacity, settings.m_sheetOpacity);
   field("settings", "m_sectionFill", a_settings.m_sectionFill, settings.m_sectionFill);
   field("settings", "m_sectionFillOutside", a_settings.m_sectionFillOutside, settings.m_sectionFillOutside);
@@ -3162,6 +3231,20 @@ lookName(const Look a_look) noexcept
     return "sky";
   }
   }
+}
+
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline void
+sectionAxes(const Vec3T<T>& a_normal, Vec3T<T>& a_u, Vec3T<T>& a_v) noexcept
+{
+  // Square to y unless the plane is nearly across y, then to z: across an axis, the other two axes.
+  const Vec3T<T> n      = a_normal / a_normal.length();
+  const Vec3T<T> helper = (std::abs(n[1]) < T(0.9)) ? Vec3T<T>(T(0), T(1), T(0)) : Vec3T<T>(T(0), T(0), T(1));
+  const Vec3T<T> u      = cross(helper, n);
+
+  a_u = u / u.length();
+  a_v = cross(n, a_u);
 }
 
 template <class T>
@@ -3701,6 +3784,15 @@ Renderer<T>::check(const Camera<T>& a_camera) const
   EBGEOMETRY_REQUIRE(m_settings.m_isoSpacing >= T(0),
                      "Render::Renderer: the iso-line spacing must not be negative (%g)",
                      double(m_settings.m_isoSpacing));
+  EBGEOMETRY_REQUIRE(m_settings.m_gridSpacing >= T(0),
+                     "Render::Renderer: the grid's spacing must not be negative (%g)",
+                     double(m_settings.m_gridSpacing));
+  EBGEOMETRY_REQUIRE(m_settings.m_gridOpacity >= T(0) && m_settings.m_gridOpacity <= T(1),
+                     "Render::Renderer: the grid's opacity must be from 0 to 1 (%g)",
+                     double(m_settings.m_gridOpacity));
+  EBGEOMETRY_REQUIRE(m_settings.m_gridWidth > T(0),
+                     "Render::Renderer: the grid's width must be positive (%g)",
+                     double(m_settings.m_gridWidth));
   EBGEOMETRY_REQUIRE(m_settings.m_sectionFill >= T(0) && m_settings.m_sectionFill <= T(1),
                      "Render::Renderer: the section plane's fill must be from 0 to 1 (%g)",
                      double(m_settings.m_sectionFill));
