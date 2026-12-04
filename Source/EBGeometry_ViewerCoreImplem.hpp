@@ -505,7 +505,8 @@ keys(const bool a_device, const bool a_regions = false)
       {"Ctrl + Home, End", "Take the near clip away"},
       {"R", "Reset the camera, the light, what is picked and what is shown"},
       {nullptr, "Light"},
-      {"Right drag", "Move the light"},
+      {"Right drag", "Zoom: up closer, down farther"},
+      {"Shift + right drag", "Move the light"},
       {"Up, Down", "Stronger or weaker light"},
       {"Left, Right", "Less or more ambient light"},
       {"Ctrl + Left, Right", "Less or more fill light, on the sides the light leaves dark"},
@@ -1105,7 +1106,7 @@ public:
   pointerDown(const float a_x, const float a_y, const Button a_button, const Modifiers a_mods)
   {
     // A drag orbits the camera, or pans it with Ctrl held or with the middle button (the wheel pressed); a drag with
-    // the right button moves the light.
+    // the right button zooms (as in ParaView and VTK's viewers), with Shift held moves the light.
     if (a_button == Button::Middle) {
       m_panning  = true;
       m_dragging = false;
@@ -1133,7 +1134,8 @@ public:
       m_moved    = false;
     }
     else {
-      m_lighting   = true;
+      m_lighting   = a_mods.m_shift;
+      m_zooming    = !a_mods.m_shift;
       m_rightX     = a_x;
       m_rightY     = a_y;
       m_rightMoved = false;
@@ -1182,6 +1184,7 @@ public:
     }
     else {
       m_lighting = false;
+      m_zooming  = false;
 
       probe(a_x, a_y);
     }
@@ -1214,6 +1217,16 @@ public:
       m_rightMoved = m_rightMoved || std::abs(a_x - m_rightX) > slack || std::abs(a_y - m_rightY) > slack;
 
       turnLight(T(0.4) * unitX, -T(0.4) * unitY);
+
+      m_changed = true;
+    }
+    else if (m_zooming) {
+      m_rightMoved = m_rightMoved || std::abs(a_x - m_rightX) > slack || std::abs(a_y - m_rightY) > slack;
+
+      // Up closer, down farther: a hundred host units up halve the distance to the target.
+      m_camera.m_distance *= std::exp2(unitY / T(100));
+
+      endStepping(false);
 
       m_changed = true;
     }
@@ -3095,7 +3108,7 @@ public:
     }
 
     // Refine on a background thread once the camera has rested a moment.
-    if (m_job == nullptr && m_pending > 0 && !m_dragging && !m_panning && !m_lighting &&
+    if (m_job == nullptr && m_pending > 0 && !m_dragging && !m_panning && !m_lighting && !m_zooming &&
         Clock::now() - m_lastChange > std::chrono::milliseconds(100)) {
       m_job = std::make_unique<Background>();
 
@@ -6663,6 +6676,11 @@ private:
   bool m_lighting = false;
 
   /**
+   * @brief Whether a right drag zooms.
+   */
+  bool m_zooming = false;
+
+  /**
    * @brief Where the left or middle button went down: a click that moves the pointer less than a few points picks.
    */
   float m_pressX = 0;
@@ -6817,7 +6835,7 @@ private:
   Vec3T<T> m_probePoint = Vec3T<T>::zeros();
 
   /**
-   * @brief Where the right button went down (a drag moves the light instead).
+   * @brief Where the right button went down (a drag zooms, or moves the light, instead of probing).
    */
   float m_rightX = 0;
 

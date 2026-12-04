@@ -10,8 +10,8 @@
  * window can or should open (a --no-view argument, no display, SDL failing to start), view() prints one
  * line saying why and returns at once, so a program that calls it still runs unattended.
  *
- * In the window, drag to orbit, drag with Ctrl held to pan, drag with the right button to move the light,
- * scroll to zoom, and click to pick the object under the cursor; keys change the camera, the shading and a
+ * In the window, drag to orbit, drag with Ctrl held to pan, drag with the right button or scroll to zoom (with Shift
+ * held, the right button moves the light), and click to pick the object under the cursor; keys change the camera, the shading and a
  * section plane. An overlay shows one menu of them at a time, with what they change (Tab steps through the
  * menus, F1 to F6 show one, H hides it), they are printed when the window
  * opens, and the user guide's table of the viewer's keys (Sec:ViewerKeys) describes them. While the camera

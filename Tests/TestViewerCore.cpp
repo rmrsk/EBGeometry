@@ -141,6 +141,30 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the
 
   CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.9) * start.m_distance, looseMargin<T>()));
 
+  // A right drag zooms: 100 host units up (200 pixels, at the 2 pixels per unit set above) halve the distance. With
+  // Shift held it moves the light instead, and the camera stays.
+  viewer.setCamera(start);
+  viewer.pointerDown(30, 40, Render::Button::Right, Render::Modifiers());
+  viewer.pointerMove(30, -160, Render::Modifiers());
+  viewer.pointerUp(30, -160, Render::Button::Right, Render::Modifiers());
+
+  CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.5) * start.m_distance, looseMargin<T>()));
+
+  Render::Modifiers shift;
+
+  shift.m_shift = true;
+
+  viewer.setCamera(start);
+
+  const Vec3T<T> light = viewer.settings().m_light;
+
+  viewer.pointerDown(30, 40, Render::Button::Right, shift);
+  viewer.pointerMove(50, 20, shift);
+  viewer.pointerUp(50, 20, Render::Button::Right, shift);
+
+  CHECK(viewer.camera().m_distance == start.m_distance);
+  CHECK((viewer.settings().m_light - light).length() > T(0));
+
   // 1, 2, 3 look from the front (yaw 0), the right (yaw 90) and the top (pitch 90); pressed again, from the other
   // side; a third time, back.
   const Render::Modifiers none;
