@@ -140,6 +140,38 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the
   viewer.wheel(1, 1, 1, Render::Modifiers());
 
   CHECK_THAT(viewer.camera().m_distance, withinAbsT<T>(T(0.9) * start.m_distance, looseMargin<T>()));
+
+  // 1, 2, 3 look from the front (yaw 0), the right (yaw 90) and the top (pitch 90); pressed again, from the other
+  // side; a third time, back.
+  const Render::Modifiers none;
+
+  viewer.setCamera(start);
+  viewer.key(Render::Key::Digit1, none);
+
+  CHECK(viewer.camera().m_yaw == T(0));
+  CHECK(viewer.camera().m_pitch == T(0));
+
+  viewer.key(Render::Key::Digit1, none);
+
+  CHECK(viewer.camera().m_yaw == T(180));
+  CHECK(viewer.camera().m_pitch == T(0));
+
+  viewer.key(Render::Key::Digit1, none);
+
+  CHECK(viewer.camera().m_yaw == T(0));
+
+  viewer.key(Render::Key::Digit2, none);
+  viewer.key(Render::Key::Digit2, none);
+
+  CHECK(viewer.camera().m_yaw == T(270));
+
+  viewer.key(Render::Key::Digit3, none);
+
+  CHECK(viewer.camera().m_pitch == T(90));
+
+  viewer.key(Render::Key::Digit3, none);
+
+  CHECK(viewer.camera().m_pitch == T(-90));
 }
 
 TEMPLATE_TEST_CASE("Viewer: keys step the section plane, its side and its lines",

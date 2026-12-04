@@ -495,7 +495,7 @@ keys(const bool a_device, const bool a_regions = false)
       {"Middle drag, Ctrl + drag", "Pan the camera"},
       {"Wheel", "Zoom towards the point under the cursor (over the background, towards the center)"},
       {"Double-click", "Center the camera on the point under the cursor"},
-      {"1, 2, 3", "Look from the front, the side, the top"},
+      {"1, 2, 3", "Look from the front, the side, the top; again: from the back, the other side, the bottom"},
       {"O", "Switch between perspective and orthographic"},
       {"+, -", "Narrower or wider field of view"},
       {"Home, End",
@@ -1600,11 +1600,26 @@ public:
     case Key::Digit1:
     case Key::Digit2:
     case Key::Digit3: {
-      // Front, right and top: the yaw and pitch of Camera::fit()'s views, the target and distance kept.
+      // Front, right and top: the yaw and pitch of Camera::fit()'s views, the target and distance kept. Pressed again
+      // while the camera is there, the opposite view: back, left, bottom.
       const View view = (a_key == Key::Digit1) ? View::Front : (a_key == Key::Digit2) ? View::Right : View::Top;
 
-      m_camera.m_yaw   = (view == View::Right) ? T(90) : T(0);
-      m_camera.m_pitch = (view == View::Top) ? T(90) : T(0);
+      const T yaw   = (view == View::Right) ? T(90) : T(0);
+      const T pitch = (view == View::Top) ? T(90) : T(0);
+
+      // The yaw's difference from the view's, in [0, 360).
+      const T    turned = std::fmod(std::fmod(m_camera.m_yaw - yaw, T(360)) + T(360), T(360));
+      const bool there  = std::abs(m_camera.m_pitch - pitch) < T(1e-3) &&
+                         (view == View::Top || Math::min(turned, T(360) - turned) < T(1e-3));
+
+      if (there) {
+        m_camera.m_yaw   = (view == View::Top) ? yaw : yaw + T(180);
+        m_camera.m_pitch = -pitch;
+      }
+      else {
+        m_camera.m_yaw   = yaw;
+        m_camera.m_pitch = pitch;
+      }
 
       break;
     }

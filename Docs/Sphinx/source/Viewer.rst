@@ -87,8 +87,8 @@ The keys
        move towards it together, so that it stays under the cursor and the camera then orbits and pans around
        what is looked at. Over the background, the wheel zooms towards the target.
    * - 1, 2, 3; O; R
-     - Look from the front, the side, the top; switch between perspective and orthographic; reset the
-       camera, the light and the picked surfaces.
+     - Look from the front, the side, the top (pressed again: from the back, the other side, the bottom); switch
+       between perspective and orthographic; reset the camera, the light and the picked surfaces.
    * - +, -; double-click
      - A narrower or wider field of view; center the camera on the point under the cursor.
    * - Home, End; Shift + Home, End; Alt + wheel; Ctrl + Home, End
