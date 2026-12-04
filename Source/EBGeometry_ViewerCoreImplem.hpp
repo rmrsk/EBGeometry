@@ -1198,10 +1198,10 @@ public:
   {
     // The motion in the host's units (a drag turns the camera as far on every display), and in frame pixels.
     const float slack  = 3.0F * m_pixelsPerPoint;
-    const float pixelX = a_x - m_lastX;
-    const float pixelY = a_y - m_lastY;
-    const T     unitX  = T(pixelX / m_pixelsPerPoint);
-    const T     unitY  = T(pixelY / m_pixelsPerPoint);
+    const float movedX = a_x - m_lastX;
+    const float movedY = a_y - m_lastY;
+    const T     unitX  = T(movedX / m_pixelsPerPoint);
+    const T     unitY  = T(movedY / m_pixelsPerPoint);
 
     m_lastX = a_x;
     m_lastY = a_y;
@@ -1234,7 +1234,7 @@ public:
       const T perPixel = T(2) * m_camera.m_distance * std::tan(T(0.5) * m_camera.m_fieldOfView * pi<T> / T(180)) /
                          T(Math::max(m_settings.m_height, 1U));
 
-      m_camera.m_target -= perPixel * (T(pixelX) * right - T(pixelY) * up);
+      m_camera.m_target -= perPixel * (T(movedX) * right - T(movedY) * up);
 
       m_changed = true;
     }
