@@ -58,13 +58,21 @@ else
   LDLIBS += -pthread
 endif
 
-# VIEWER=SDL2 builds the window of `ebgstudio view`; it needs SDL2 and sdl2-config.
+# VIEWER=SDL2 builds the window of `ebgstudio view`; it needs SDL2 and sdl2-config. Its panels are Dear ImGui's,
+# fetched at IMGUI_TAG into _deps/imgui on the first build (git and the network needed then) and compiled with the host
+# compiler HOSTCXX, whatever compiles main.cpp.
+IMGUI_TAG ?= v1.93.0
+IMGUI_DIR ?= _deps/imgui
+HOSTCXX   ?= g++
+
 ifeq ($(VIEWER),SDL2)
-  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags)
+  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends
   LDLIBS   += $(shell sdl2-config --libs)
   ifeq ($(GPU),CUDA)
     CXXFLAGS += -DSDL_DISABLE_IMMINTRIN_H
   endif
+  IMGUI_SOURCES := imgui imgui_draw imgui_tables imgui_widgets backends/imgui_impl_sdl2 backends/imgui_impl_sdlrenderer2
+  IMGUI_OBJECTS := $(foreach s,$(IMGUI_SOURCES),_deps/imgui-$(notdir $(s)).o)
 else ifneq ($(VIEWER),OFF)
   $(error VIEWER must be OFF or SDL2)
 endif
@@ -78,7 +86,7 @@ JOBS    ?= 7
 LIBRARY  := $(wildcard $(EBGEOMETRY_HOME)/EBGeometry.hpp $(EBGEOMETRY_HOME)/Source/*.hpp)
 SETTINGS := $(CXX) $(CXXFLAGS) $(DEFINES) $(LDLIBS)
 $(shell printf '%s\n' '$(SETTINGS)' | cmp -s - .build-flags || printf '%s\n' '$(SETTINGS)' > .build-flags)
-DEPENDS  := .build-flags $(LIBRARY)
+DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp) $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h)
 
 ifeq ($(GPU),CUDA)
 # The render kernels, one translation unit each (see Kernels.hpp, which gives both counts); without the window, only
@@ -91,7 +99,7 @@ KERNELS := $(foreach k,$(shell seq 0 $$(($(COUNT) - 1))),kernel$(k).o)
 
 MAKEFLAGS += -j$(JOBS)
 
-$(TARGET): main.o $(KERNELS)
+$(TARGET): main.o $(KERNELS) $(IMGUI_OBJECTS)
 	$(CXX) $(LINKFLAGS) $^ -o $@ $(LDLIBS)
 
 main.o: main.cpp Writer.hpp Kernels.hpp $(DEPENDS)
@@ -100,10 +108,18 @@ main.o: main.cpp Writer.hpp Kernels.hpp $(DEPENDS)
 kernel%.o: Kernels.cpp Kernels.hpp $(DEPENDS)
 	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) -DEBGEOMETRY_STUDIO_KERNEL=$* -c $< -o $@
 else
-$(TARGET): main.cpp Writer.hpp $(DEPENDS)
-	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) $< -o $@ $(LDLIBS)
+$(TARGET): main.cpp Writer.hpp $(DEPENDS) $(IMGUI_OBJECTS)
+	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) $< $(IMGUI_OBJECTS) -o $@ $(LDLIBS)
 endif
+
+# Dear ImGui: fetched once, at its tag; its sources compiled with the host compiler.
+$(IMGUI_DIR)/imgui.h:
+	git clone --quiet --depth 1 --branch $(IMGUI_TAG) https://github.com/ocornut/imgui.git $(IMGUI_DIR)
+
+_deps/imgui-%.o: $(IMGUI_DIR)/imgui.h
+	$(HOSTCXX) -std=c++17 -O2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -c \
+	  $(firstword $(wildcard $(IMGUI_DIR)/$*.cpp $(IMGUI_DIR)/backends/$*.cpp)) -o $@
 
 .PHONY: clean
 clean:
-	$(RM) $(TARGET) main.o kernel*.o .build-flags
+	$(RM) $(TARGET) main.o kernel*.o .build-flags _deps/imgui-*.o
