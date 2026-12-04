@@ -6,7 +6,7 @@ The window
 ``ebgstudio MODEL`` opens the model in a window built on EBGeometry's viewer (see :ref:`Chap:Viewer` for its keys,
 which work in the frame), showing its regions colored by material. The camera, colors and backdrop are those of the
 model's ``view`` block (see :ref:`Chap:Language`); without a look of its own, the floor goes with the theme, a dark
-mirror under a dark theme and a light one under a light theme. File > Print the view as a view block (C) writes the
+grid under a dark theme and a light one under a light theme. File > Print the view as a view block (C) writes the
 current camera as a ``view`` block to paste into the model, so that it opens there.
 
 The panes stand side by side around the frame:
@@ -28,8 +28,8 @@ The panes stand side by side around the frame:
 The menus hold the rest: File (save the frame as an image, print the view, Quit or Ctrl + Q; Q and Escape do not
 close the window), Edit (undo, redo), View (the panes, the theme and the text size, the views), Create (surface
 groups), Model (what a click picks, showing regions) and Help (the keys). The studio's own dark and light themes and
-Dear ImGui's three are under View > Theme. The window opens quickly, at one ray per pixel without shadows or ambient
-occlusion; the theme, the text size, the panes' sizes and the render choices are kept between runs in
+Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at four rays per pixel
+where a GPU renders and one on the host; the theme, the text size, the panes' sizes and the render choices are kept between runs in
 ``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
 asks (a name to give, say) opens a dialog.
 

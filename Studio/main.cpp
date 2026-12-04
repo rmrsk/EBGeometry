@@ -1172,8 +1172,8 @@ view(const Options& a_options)
 
   window.renderChoices(settings);
 
-  // The backdrop and the floor go with the theme (a dark mirror floor under a dark theme, a light one under a light
-  // theme), unless the model's view block gives its own.
+  // The backdrop and the floor go with the theme (a dark grid under a dark theme, a light one under a light theme),
+  // unless the model's view block gives its own.
   const auto ownLook = [](const Language::Model<T>& a_model) {
     return a_model.view().has("look") || a_model.view().has("background");
   };
