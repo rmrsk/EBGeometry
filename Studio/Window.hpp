@@ -153,14 +153,14 @@ public:
     a_settings.m_supersampling = m_raysPerSide;
   }
 
-  // The look of the backdrop and the floor that goes with the theme: a dark grid under a dark theme, a light grid
-  // under a light one.
+  // The look of the backdrop and the floor that goes with the theme: a dark mirror floor under a dark theme, a light
+  // one under a light theme.
   EBGeometry::Render::Look
   themeLook() const noexcept
   {
     const bool dark = m_theme == Theme::StudioDark || m_theme == Theme::ImGuiDark;
 
-    return dark ? EBGeometry::Render::Look::DarkGrid : EBGeometry::Render::Look::LightGrid;
+    return dark ? EBGeometry::Render::Look::Mirror : EBGeometry::Render::Look::LightMirror;
   }
 
   // Whether the floor follows the theme when it changes: when the model's view block gives no look of its own.
