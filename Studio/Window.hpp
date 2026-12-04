@@ -184,6 +184,146 @@ public:
     m_lookFollows = a_follow;
   }
 
+  // A note for the messages (and the terminal).
+  void
+  note(const std::string& a_note)
+  {
+    std::printf("ebgstudio: %s\n", a_note.c_str());
+
+    m_log.push_back(a_note);
+  }
+
+  // The window with no model: the menus (File > New, Open, Quit; the view's theme and text size), the messages, and a
+  // word in the frame on how to begin. False when the window is closed; true when File > New or Open asks for a model
+  // (the session's request).
+  bool
+  runEmpty(Session& a_session)
+  {
+    m_session = &a_session;
+
+    a_session.m_request = Request::None;
+
+    SDL_SetWindowTitle(m_window, "ebgstudio");
+
+    m_title.clear();
+
+    while (!m_quit) {
+      SDL_Event event;
+
+      bool got = SDL_WaitEventTimeout(&event, 50) != 0;
+
+      while (got) {
+        ImGui_ImplSDL2_ProcessEvent(&event);
+
+        if (event.type == SDL_QUIT) {
+          return false;
+        }
+
+        if (event.type == SDL_KEYDOWN && (event.key.keysym.mod & KMOD_CTRL) != 0) {
+          if (event.key.keysym.sym == SDLK_o) {
+            this->proceed(Then::Open);
+          }
+          else if (event.key.keysym.sym == SDLK_q) {
+            return false;
+          }
+        }
+
+        got = SDL_PollEvent(&event) != 0;
+      }
+
+      if (a_session.m_request != Request::None) {
+        return true;
+      }
+
+      if (m_restyle) {
+        m_restyle = false;
+
+        ImGui::GetStyle().FontScaleMain = m_textScale;
+
+        applyTheme(m_theme, m_dpi);
+      }
+
+      ImGui_ImplSDLRenderer2_NewFrame();
+      ImGui_ImplSDL2_NewFrame();
+      ImGui::NewFrame();
+
+      if (ImGui::BeginMainMenuBar()) {
+        if (ImGui::BeginMenu("File")) {
+          if (ImGui::MenuItem("New")) {
+            this->proceed(Then::New);
+          }
+
+          if (ImGui::MenuItem("Open...", "Ctrl+O")) {
+            this->proceed(Then::Open);
+          }
+
+          ImGui::Separator();
+
+          if (ImGui::MenuItem("Quit", "Ctrl+Q")) {
+            m_quit = true;
+          }
+
+          ImGui::EndMenu();
+        }
+
+        if (ImGui::BeginMenu("View")) {
+          this->styleMenus();
+          ImGui::EndMenu();
+        }
+
+        ImGui::EndMainMenuBar();
+      }
+
+      // The frame's place: a word on how to begin, and the messages under it.
+      const ImGuiViewport* viewport = ImGui::GetMainViewport();
+      const float          bar      = ImGui::GetFrameHeight();
+
+      ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x, viewport->Pos.y + bar));
+      ImGui::SetNextWindowSize(ImVec2(viewport->Size.x, viewport->Size.y - bar));
+
+      const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+      if (ImGui::Begin("##empty", nullptr, flags)) {
+        const char* hint = "No model open: File > New starts one, File > Open (Ctrl+O) opens one.";
+        const float wide = ImGui::CalcTextSize(hint).x;
+
+        ImGui::SetCursorPos(
+          ImVec2(std::max(0.5F * (ImGui::GetWindowWidth() - wide), 0.0F), 0.4F * ImGui::GetWindowHeight()));
+        ImGui::TextDisabled("%s", hint);
+
+        if (!m_log.empty()) {
+          ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x);
+          ImGui::SeparatorText("Messages");
+          ImGui::PushFont(m_mono, 0.0F);
+
+          for (const std::string& line : m_log) {
+            ImGui::TextUnformatted(line.c_str());
+          }
+
+          ImGui::PopFont();
+        }
+      }
+
+      ImGui::End();
+
+      ImGui::Render();
+
+      const ImVec4 behind = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+
+      SDL_RenderSetScale(m_screen, ImGui::GetIO().DisplayFramebufferScale.x, ImGui::GetIO().DisplayFramebufferScale.y);
+      SDL_SetRenderDrawColor(
+        m_screen, Uint8(255.0F * behind.x), Uint8(255.0F * behind.y), Uint8(255.0F * behind.z), 255);
+      SDL_RenderClear(m_screen);
+
+      ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), m_screen);
+
+      SDL_RenderPresent(m_screen);
+    }
+
+    return false;
+  }
+
   // Whether the window opened.
   bool
   ok() const noexcept
@@ -755,6 +895,45 @@ private:
     return best;
   }
 
+  // The View menu's theme and text size.
+  void
+  styleMenus()
+  {
+    if (ImGui::BeginMenu("Theme")) {
+      for (int t = 0; t < NumThemes; t++) {
+        if (ImGui::MenuItem(themeName(Theme(t)), nullptr, m_theme == Theme(t))) {
+          m_theme   = Theme(t);
+          m_restyle = true;
+        }
+
+        if (t == int(Theme::StudioLight)) {
+          ImGui::Separator();
+        }
+      }
+
+      ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Text size")) {
+      if (ImGui::MenuItem("Larger", nullptr, false, m_textScale < MaxTextScale)) {
+        m_textScale = std::min(m_textScale + 0.1F, MaxTextScale);
+        m_restyle   = true;
+      }
+
+      if (ImGui::MenuItem("Smaller", nullptr, false, m_textScale > MinTextScale)) {
+        m_textScale = std::max(m_textScale - 0.1F, MinTextScale);
+        m_restyle   = true;
+      }
+
+      if (ImGui::MenuItem("Default", nullptr, false, m_textScale != 1.0F)) {
+        m_textScale = 1.0F;
+        m_restyle   = true;
+      }
+
+      ImGui::EndMenu();
+    }
+  }
+
   // The menu bar: the file, editing, what is shown, what can be made, the model, help.
   template <class S>
   void
@@ -788,6 +967,10 @@ private:
 
       if (ImGui::MenuItem("Save as...", "Ctrl+Shift+S")) {
         this->saveAs();
+      }
+
+      if (ImGui::MenuItem("Close model")) {
+        this->then(Then::Close);
       }
 
       ImGui::Separator();
@@ -832,39 +1015,7 @@ private:
       ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
       ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
 
-      if (ImGui::BeginMenu("Theme")) {
-        for (int t = 0; t < NumThemes; t++) {
-          if (ImGui::MenuItem(themeName(Theme(t)), nullptr, m_theme == Theme(t))) {
-            m_theme   = Theme(t);
-            m_restyle = true;
-          }
-
-          if (t == int(Theme::StudioLight)) {
-            ImGui::Separator();
-          }
-        }
-
-        ImGui::EndMenu();
-      }
-
-      if (ImGui::BeginMenu("Text size")) {
-        if (ImGui::MenuItem("Larger", nullptr, false, m_textScale < MaxTextScale)) {
-          m_textScale = std::min(m_textScale + 0.1F, MaxTextScale);
-          m_restyle   = true;
-        }
-
-        if (ImGui::MenuItem("Smaller", nullptr, false, m_textScale > MinTextScale)) {
-          m_textScale = std::max(m_textScale - 0.1F, MinTextScale);
-          m_restyle   = true;
-        }
-
-        if (ImGui::MenuItem("Default", nullptr, false, m_textScale != 1.0F)) {
-          m_textScale = 1.0F;
-          m_restyle   = true;
-        }
-
-        ImGui::EndMenu();
-      }
+      this->styleMenus();
 
       ImGui::Separator();
 
@@ -1550,7 +1701,8 @@ private:
     Nothing,
     Quit,
     New,
-    Open
+    Open,
+    Close
   };
 
   // Do it, or first ask what to do with unsaved changes.
@@ -1577,6 +1729,11 @@ private:
     }
     case Then::New: {
       m_session->m_request = Request::New;
+
+      break;
+    }
+    case Then::Close: {
+      m_session->m_request = Request::Close;
 
       break;
     }

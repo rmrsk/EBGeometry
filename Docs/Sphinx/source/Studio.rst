@@ -10,7 +10,7 @@ files.
 
 .. code-block:: text
 
-   ebgstudio                                                      the window, on a new model (File > Open opens one)
+   ebgstudio                                                      the window, empty (File > New or Open)
    ebgstudio Models/cooling_block/setup.ebg                       open the model in the window
    ebgstudio check Models/cooling_block/setup.ebg --all-domains   check it, and that its domains are complete
 
