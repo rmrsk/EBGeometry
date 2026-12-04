@@ -391,7 +391,6 @@ public:
 
     m_picked = NoNode;
 
-    m_insideRead++;
     m_fitW = 0;
     m_fitH = 0;
 
@@ -737,7 +736,15 @@ private:
         m_showSource = value != 0.0F;
       }
       else if (key == "grid_lines") {
-        m_grid = value != 0.0F;
+        m_grid.m_on = value != 0.0F;
+      }
+      else if (key == "grid_red" || key == "grid_green" || key == "grid_blue" || key == "grid_opacity") {
+        const int c = (key == "grid_red") ? 0 : (key == "grid_green") ? 1 : (key == "grid_blue") ? 2 : 3;
+
+        m_grid.m_color[c] = std::clamp(value, 0.0F, 1.0F);
+      }
+      else if (key == "grid_width") {
+        m_grid.m_width = std::clamp(value, 0.5F, 4.0F);
       }
       else if (key == "shadows") {
         m_shadows = value != 0.0F;
@@ -776,7 +783,12 @@ private:
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
         << "source = " << int(m_showSource) << "\n"
-        << "grid_lines = " << int(m_grid) << "\n"
+        << "grid_lines = " << int(m_grid.m_on) << "\n"
+        << "grid_red = " << m_grid.m_color[0] << "\n"
+        << "grid_green = " << m_grid.m_color[1] << "\n"
+        << "grid_blue = " << m_grid.m_color[2] << "\n"
+        << "grid_opacity = " << m_grid.m_color[3] << "\n"
+        << "grid_width = " << m_grid.m_width << "\n"
         << "shadows = " << int(m_shadows) << "\n"
         << "ambient_occlusion = " << int(m_occlusion) << "\n"
         << "rays_per_side = " << m_raysPerSide << "\n";
@@ -1056,7 +1068,7 @@ private:
       ImGui::MenuItem("Outliner", nullptr, &m_showOutliner);
       ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
       ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
-      ImGui::MenuItem("Grid lines on the cut", nullptr, &m_grid);
+      ImGui::MenuItem("Grid lines on the section plane", nullptr, &m_grid.m_on);
 
       this->styleMenus();
 
@@ -1274,7 +1286,7 @@ private:
     frame(a_viewer,
           ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y),
           a_model.m_units,
-          a_model.m_inside);
+          a_model);
 
     if (m_showSource) {
       splitter("##bottom", false, ImVec2(middle, gap), m_bottom, -1.0F);
@@ -1339,10 +1351,10 @@ private:
   // over its buttons) goes to the viewer.
   template <class S>
   void
-  frame(EBGeometry::Render::Viewer<S>&                               a_viewer,
-        const ImVec2                                                 a_size,
-        const std::string&                                           a_units,
-        const std::function<bool(const EBGeometry::Vec3T<double>&)>& a_inside)
+  frame(EBGeometry::Render::Viewer<S>& a_viewer,
+        const ImVec2                   a_size,
+        const std::string&             a_units,
+        const ModelPanes&              a_model)
   {
     using namespace EBGeometry;
 
@@ -1385,7 +1397,7 @@ private:
     }
 
     // The grid lines on the section plane's cut, and the rulers, which the frame's buttons and axes stay clear of.
-    const ImVec2 margin = gridLines(a_viewer, draw, a_size, a_units, a_inside);
+    const ImVec2 margin = gridLines(a_viewer, draw, a_size, a_units, a_model);
 
     // The axes as the camera sees them, in the frame's lower left corner: x red, y green, z blue, each labeled past its
     // tip, the farthest drawn first.
@@ -1523,11 +1535,11 @@ private:
   // (the slice view, or a plane facing the camera); returns the room the rulers take at the frame's top left.
   template <class S>
   ImVec2
-  gridLines(EBGeometry::Render::Viewer<S>&                               a_viewer,
-            ImDrawList*                                                  a_draw,
-            const ImVec2                                                 a_size,
-            const std::string&                                           a_units,
-            const std::function<bool(const EBGeometry::Vec3T<double>&)>& a_inside)
+  gridLines(EBGeometry::Render::Viewer<S>& a_viewer,
+            ImDrawList*                    a_draw,
+            const ImVec2                   a_size,
+            const std::string&             a_units,
+            const ModelPanes&              a_model)
   {
     using namespace EBGeometry;
     using T = ShapePrecision<S>;
@@ -1535,7 +1547,7 @@ private:
     Vec3T<T> point;
     Vec3T<T> normal;
 
-    if (!m_grid || !a_viewer.sectionPlane(point, normal)) {
+    if (!m_grid.m_on || !a_viewer.sectionPlane(point, normal)) {
       return ImVec2(0.0F, 0.0F);
     }
 
@@ -1637,15 +1649,21 @@ private:
       return ImVec2(0.0F, 0.0F);
     }
 
-    const double perUnit = std::max(double(std::hypot(there.x - here.x, there.y - here.y)), 1e-12);
-    const double finest  = 6.0 * double(ImGui::GetStyle().FontScaleDpi);
-    const double step    = std::pow(10.0, std::ceil(std::log10(finest / perUnit)));
+    const double perUnit   = std::max(double(std::hypot(there.x - here.x, there.y - here.y)), 1e-12);
+    const double finest    = 6.0 * double(ImGui::GetStyle().FontScaleDpi);
+    const double automatic = std::pow(10.0, std::ceil(std::log10(finest / perUnit)));
+    const double step      = m_grid.m_auto ? automatic : std::max(m_grid.m_spacing, 1e-12);
 
-    // The lines: a light core over a dark edge, so that they show on a light cut and a dark one alike, the finest
-    // lightest.
-    const ImU32 edges[3] = {IM_COL32(0, 0, 0, 70), IM_COL32(0, 0, 0, 110), IM_COL32(0, 0, 0, 160)};
-    const ImU32 cores[3] = {IM_COL32(255, 255, 255, 120), IM_COL32(255, 255, 255, 180), IM_COL32(255, 255, 255, 235)};
-    const float width    = ImGui::GetStyle().FontScaleDpi;
+    m_grid.m_used = step;
+
+    // The lines in the chosen color, the finest fainter, every fifth and tenth one stronger.
+    const float width = m_grid.m_width * ImGui::GetStyle().FontScaleDpi;
+
+    const auto colorOf = [this](const int a_class) {
+      const float alpha = m_grid.m_color[3] * ((a_class == 2) ? 1.0F : (a_class == 1) ? 0.65F : 0.35F);
+
+      return ImGui::ColorConvertFloat4ToU32(ImVec4(m_grid.m_color[0], m_grid.m_color[1], m_grid.m_color[2], alpha));
+    };
 
     const auto classOf = [](const long a_index) { return (a_index % 10 == 0) ? 2 : (a_index % 5 == 0) ? 1 : 0; };
 
@@ -1686,109 +1704,54 @@ private:
       }
     }
 
-    // The lines only on the cut: each line walked across the plane a few screen units at a time, the stretches inside
-    // the solid kept, their ends found to a fraction of a screen unit. Worked out again only when the camera, the plane,
-    // the frame or the model changes.
-    std::ostringstream key;
+    // The lines inside the scene's box: each clipped to where the plane is in it, so that the grid covers the cut plane
+    // as far as the scene goes and no farther.
+    const Vec3T<T> boxLow(T(a_model.m_boxLow[0]), T(a_model.m_boxLow[1]), T(a_model.m_boxLow[2]));
+    const Vec3T<T> boxHigh(T(a_model.m_boxHigh[0]), T(a_model.m_boxHigh[1]), T(a_model.m_boxHigh[2]));
 
-    key.precision(9);
-    key << a_viewer.camera().eye() << a_viewer.camera().m_target << a_viewer.camera().m_fieldOfView
-        << a_viewer.camera().m_orthographic << point << normal << a_size.x << ' ' << a_size.y << ' ' << m_frameAt.x
-        << ' ' << m_frameAt.y << ' ' << m_fitW << ' ' << m_fitH << ' ' << m_scale << ' '
-        << reinterpret_cast<const void*>(&a_inside) << ' ' << m_insideRead;
-
-    if (key.str() != m_gridFor) {
-      m_gridFor = key.str();
-
-      m_gridLines.clear();
-
-      const auto inside = [&](const double a_a, const double a_b) {
-        const Vec3T<T> p = origin + T(a_a) * u + T(a_b) * v;
-
-        return a_inside && a_inside(Vec3T<double>(double(p[0]), double(p[1]), double(p[2])));
-      };
-
-      const auto walk = [&](const Line& a_line, const bool a_across) {
-        // The line from t = 0 to 1, as the plane's coordinates and on screen.
-        const auto at = [&](const double a_t, double& a_a, double& a_b) {
-          a_a = a_across ? a_line.m_value : aLow + a_t * (aHigh - aLow);
-          a_b = a_across ? bLow + a_t * (bHigh - bLow) : a_line.m_value;
-        };
-
-        const auto in = [&](const double a_t) {
-          double a = 0.0;
-          double b = 0.0;
-
-          at(a_t, a, b);
-
-          return inside(a, b);
-        };
-
-        const float  length = std::hypot(a_line.m_to.x - a_line.m_from.x, a_line.m_to.y - a_line.m_from.y);
-        const int    count  = std::max(2, int(length / (3.0F * ImGui::GetStyle().FontScaleDpi)));
-        const double dt     = 1.0 / double(count);
-
-        // The edge between t0 (one side) and t1 (the other), to a hundredth of a step.
-        const auto edge = [&](double a_t0, double a_t1) {
-          const bool first = in(a_t0);
-
-          for (int k = 0; k < 7; k++) {
-            const double t = 0.5 * (a_t0 + a_t1);
-
-            (in(t) == first) ? a_t0 = t : a_t1 = t;
+    // A line through a point of the plane along one of its directions, from s0 to s1 along it: the part in the box.
+    const auto clip = [&](const Vec3T<T>& a_through, const Vec3T<T>& a_along, double& a_s0, double& a_s1) {
+      for (int k = 0; k < 3; k++) {
+        if (std::abs(double(a_along[k])) < 1e-12) {
+          if (a_through[k] < boxLow[k] || a_through[k] > boxHigh[k]) {
+            return false;
           }
 
-          return 0.5 * (a_t0 + a_t1);
-        };
-
-        const auto point = [&](const double a_t) {
-          return ImVec2(a_line.m_from.x + float(a_t) * (a_line.m_to.x - a_line.m_from.x),
-                        a_line.m_from.y + float(a_t) * (a_line.m_to.y - a_line.m_from.y));
-        };
-
-        bool   was   = in(0.0);
-        double start = 0.0;
-
-        for (int i = 1; i <= count; i++) {
-          const double t   = double(i) * dt;
-          const bool   now = in(t);
-
-          if (now != was) {
-            const double crossing = edge(t - dt, t);
-
-            if (was) {
-              m_gridLines.push_back({point(start), point(crossing), a_line.m_class});
-            }
-
-            start = crossing;
-            was   = now;
-          }
+          continue;
         }
 
-        if (was) {
-          m_gridLines.push_back({point(start), point(1.0), a_line.m_class});
-        }
-      };
+        const double first  = double((boxLow[k] - a_through[k]) / a_along[k]);
+        const double second = double((boxHigh[k] - a_through[k]) / a_along[k]);
 
+        a_s0 = std::max(a_s0, std::min(first, second));
+        a_s1 = std::min(a_s1, std::max(first, second));
+      }
+
+      return a_s0 < a_s1;
+    };
+
+    for (int c = 0; c < 3; c++) {
       for (const Line& line : across) {
-        walk(line, true);
+        double s0 = bLow;
+        double s1 = bHigh;
+        ImVec2 from;
+        ImVec2 to;
+
+        if (line.m_class == c && clip(origin + T(line.m_value) * u, v, s0, s1) && onScreen(line.m_value, s0, from) &&
+            onScreen(line.m_value, s1, to)) {
+          a_draw->AddLine(from, to, colorOf(c), width * (1.0F + 0.25F * float(c)));
+        }
       }
 
       for (const Line& line : along) {
-        walk(line, false);
-      }
-    }
+        double s0 = aLow;
+        double s1 = aHigh;
+        ImVec2 from;
+        ImVec2 to;
 
-    for (int c = 0; c < 3; c++) {
-      for (const GridLine& line : m_gridLines) {
-        if (line.m_class == c) {
-          a_draw->AddLine(line.m_from, line.m_to, edges[c], width * (2.0F + 0.5F * float(c)));
-        }
-      }
-
-      for (const GridLine& line : m_gridLines) {
-        if (line.m_class == c) {
-          a_draw->AddLine(line.m_from, line.m_to, cores[c], width * (0.8F + 0.4F * float(c)));
+        if (line.m_class == c && clip(origin + T(line.m_value) * v, u, s0, s1) && onScreen(s0, line.m_value, from) &&
+            onScreen(s1, line.m_value, to)) {
+          a_draw->AddLine(from, to, colorOf(c), width * (1.0F + 0.25F * float(c)));
         }
       }
     }
@@ -2583,20 +2546,8 @@ private:
   // Whether the floor follows the theme.
   bool m_lookFollows = true;
 
-  // Whether grid lines are drawn on the section plane's cut, with rulers and the cursor's coordinates.
-  bool m_grid = false;
-
-  // The grid lines on the cut, as last worked out, and what they were worked out for.
-  struct GridLine
-  {
-    ImVec2 m_from;
-    ImVec2 m_to;
-    int    m_class;
-  };
-
-  std::vector<GridLine> m_gridLines;
-  std::string           m_gridFor;
-  uint64_t              m_insideRead = 0;
+  // The grid lines on the section plane, with rulers and the cursor's coordinates: whether and how they are drawn.
+  GridStyle m_grid;
 
   // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and one
   // ray per pixel.
