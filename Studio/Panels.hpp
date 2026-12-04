@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,7 @@
 
 #include "Document.hpp"
 #include "EBGeometry.hpp"
+#include "Source/EBGeometry_LanguageBuiltins.hpp"
 
 namespace Studio {
 
@@ -34,8 +36,22 @@ constexpr uint32_t NoNode = EBGeometry::ExprIndex<float>::None;
 // A node of the model's CSG tree, as the pane lists it: its parent (ExprIndex's numbering), what it does, the names
 // the model's text gives it and where it is written (the file as the model names it, its bytes and first line; line 0
 // for nowhere).
+// An argument of the call making a node, as the inspector shows it: its name and kind, whether it may be left out,
+// and its text ("" when left out).
+struct ArgField
+{
+  std::string                   m_name;
+  EBGeometry::Language::ArgKind m_kind     = EBGeometry::Language::ArgKind::Number;
+  bool                          m_optional = false;
+  std::string                   m_value;
+};
+
 struct TreeNode
 {
+  // The built-in whose call makes the node ("" for none) and its arguments.
+  std::string           m_call;
+  std::vector<ArgField> m_args;
+
   uint32_t    m_parent = NoNode;
   std::string m_operation;
   std::string m_names;
@@ -138,6 +154,75 @@ act(EBGeometry::Render::Viewer<S>&        a_viewer,
   }
 
   a_viewer.act(a_action, a_value);
+}
+
+// A text field over a string, which grows as it is typed in.
+inline bool
+inputString(const char* a_id, std::string& a_text, const ImGuiInputTextFlags a_flags = 0)
+{
+  const auto grow = [](ImGuiInputTextCallbackData* a_data) {
+    if (a_data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+      std::string* text = static_cast<std::string*>(a_data->UserData);
+
+      text->resize(size_t(a_data->BufTextLen));
+
+      a_data->Buf = text->data();
+    }
+
+    return 0;
+  };
+
+  return ImGui::InputText(
+    a_id, a_text.data(), a_text.capacity() + 1U, a_flags | ImGuiInputTextFlags_CallbackResize, grow, &a_text);
+}
+
+// A name shown as a selectable, renamed in place: double-clicked, it becomes a field holding the name, written with
+// Enter and left with Escape or a click elsewhere. One name at a time is being renamed, known by its key. a_clicked
+// tells whether the name was clicked (selected). Returns the new name when one different from the old is entered.
+inline std::optional<std::string>
+renamable(const std::string& a_name, const std::string& a_key, const bool a_selected, bool& a_clicked)
+{
+  static std::string editing;
+  static std::string typed;
+  static bool        focus = false;
+
+  a_clicked = false;
+
+  if (editing == a_key) {
+    if (focus) {
+      ImGui::SetKeyboardFocusHere();
+
+      focus = false;
+    }
+
+    ImGui::SetNextItemWidth(-1.0F);
+
+    if (inputString("##rename", typed, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) {
+      editing.clear();
+
+      if (!typed.empty() && typed != a_name) {
+        return typed;
+      }
+    }
+    else if (ImGui::IsItemDeactivated()) {
+      editing.clear();
+    }
+
+    return std::nullopt;
+  }
+
+  a_clicked = ImGui::Selectable(a_name.c_str(), a_selected, ImGuiSelectableFlags_AllowDoubleClick);
+
+  if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+    editing = a_key;
+    typed   = a_name;
+    focus   = true;
+  }
+  else if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    ImGui::SetTooltip("Double-click to rename");
+  }
+
+  return std::nullopt;
 }
 
 // A slider of a value of the build's precision.
@@ -961,13 +1046,41 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
       const bool lit = inMask && regions.m_highlightRegions == (uint64_t(1) << k);
 
-      if (ImGui::Selectable(names.region(k).c_str(), lit)) {
+      // Double-clicked, a region or a material is renamed where the model's text uses it.
+      const auto rename = [&](const Build::Renamed a_kind, const std::string& a_from, const std::string& a_to) {
+        Build build;
+
+        build.m_action = Build::Action::Rename;
+        build.m_rename = a_kind;
+        build.m_name   = a_from;
+        build.m_value  = a_to;
+
+        const std::string error = a_session.m_build ? a_session.m_build(build) : std::string("no model to rename in");
+
+        if (!error.empty()) {
+          a_note = error;
+        }
+      };
+
+      bool clicked = false;
+
+      if (const auto to = PanelsDetail::renamable(names.region(k), "region " + names.region(k), lit, clicked)) {
+        rename(Build::Renamed::Region, names.region(k), *to);
+      }
+
+      if (clicked) {
         a_viewer.act(Render::PanelAction::HighlightRegion, k);
       }
 
       ImGui::TableNextColumn();
 
-      ImGui::TextUnformatted((material != RegionNames::None) ? names.material(material, false).c_str() : "");
+      if (material != RegionNames::None) {
+        const std::string& of = names.material(material, false);
+
+        if (const auto to = PanelsDetail::renamable(of, "material " + of + "#" + std::to_string(k), false, clicked)) {
+          rename(Build::Renamed::Material, of, *to);
+        }
+      }
 
       ImGui::PopID();
     }
