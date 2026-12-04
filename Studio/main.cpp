@@ -871,33 +871,40 @@ watched(const Options& a_options, std::vector<std::string> a_files)
 
 // A model read, with what the viewer shows of it: everything lives in the model's own pool.
 #ifdef EBGEOMETRY_VIEWER_SDL2
-// The model's CSG tree for the window's panel: each node of its object, with the names its text gives it.
-std::vector<Studio::TreeNode>
-treeOf(const Language::Model<T>& a_model)
+// What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
+// where it is written), its files and its number of regions.
+Studio::ModelPanes
+panesOf(const Language::Model<T>& a_model, const uint32_t a_numRegions)
 {
   const ExprIndex<T> index(a_model.object());
 
-  std::vector<Studio::TreeNode> tree(index.getNumNodes());
+  Studio::ModelPanes panes;
+
+  panes.m_tree.resize(index.getNumNodes());
+  panes.m_files      = a_model.files();
+  panes.m_numRegions = a_numRegions;
 
   for (uint32_t n = 0; n < index.getNumNodes(); n++) {
-    const auto& node = index.getNode(n);
+    const auto&       node = index.getNode(n);
+    Studio::TreeNode& item = panes.m_tree[n];
 
-    tree[n].m_parent      = node.m_parent;
-    tree[n].m_operation   = node.m_operation;
-    tree[n].m_numSurfaces = node.m_numSurfaces;
+    item.m_parent      = node.m_parent;
+    item.m_operation   = node.m_operation;
+    item.m_numSurfaces = node.m_numSurfaces;
 
     if (const Language::NodeSite* site = a_model.siteOfNode(n)) {
       for (const std::string& name : site->m_names) {
-        tree[n].m_names += (tree[n].m_names.empty() ? "" : ", ") + name;
+        item.m_names += (item.m_names.empty() ? "" : ", ") + name;
       }
 
-      if (site->m_span.m_line > 0U) {
-        tree[n].m_where = site->m_span.m_file + ":" + std::to_string(site->m_span.m_line);
-      }
+      item.m_file  = site->m_span.m_file;
+      item.m_begin = site->m_span.m_begin;
+      item.m_end   = site->m_span.m_end;
+      item.m_line  = site->m_span.m_line;
     }
   }
 
-  return tree;
+  return panes;
 }
 #endif
 
@@ -1177,16 +1184,16 @@ view(const Options& a_options)
   // The exploded view (Ctrl + E) opens with the factor given.
   viewer.setExplode(T(a_options.m_explode));
 
-  // The window and its panels (Window.hpp), with the model's CSG tree.
+  // The window and its panes (Window.hpp), with what they show of the model.
   Studio::Window window(1280, 900);
 
   if (!window.ok()) {
     return 1;
   }
 
-  std::vector<Studio::TreeNode> tree = treeOf(*current->m_model);
+  Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions());
 
-  while (window.run(viewer, hooks, tree, current->m_regions->getNumRegions())) {
+  while (window.run(viewer, hooks, panes)) {
     // R goes to the new model's own view: its view block's camera, or one fitted to its geometry. A view block the
     // window cannot use (a value of the wrong type) is reported, and R keeps the camera shown.
     Render::Camera<T>   home = viewer.camera();
@@ -1217,7 +1224,7 @@ view(const Options& a_options)
 
     mirror  = std::move(nextMirror);
     current = std::move(next);
-    tree    = treeOf(*current->m_model);
+    panes   = panesOf(*current->m_model, current->m_regions->getNumRegions());
     stamps  = current->m_stamps;
 
     writer.attach(*current->m_model);
