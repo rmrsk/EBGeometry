@@ -352,6 +352,7 @@ public:
       menuBar(a_viewer);
       layout(a_viewer, a_model);
       statusBar(a_viewer);
+      question(a_viewer);
 
       if (m_showKeys) {
         ImGui::SetNextWindowSize(ImVec2(460.0F, 500.0F), ImGuiCond_FirstUseEver);
@@ -379,9 +380,20 @@ public:
 
       SDL_RenderPresent(m_screen);
 
-      // The title, with the program's note.
-      const std::string note  = a_hooks.m_note ? a_hooks.m_note() : std::string();
-      const std::string title = a_viewer.title() + (note.empty() ? "" : " | " + note);
+      // The title: the model's name. The program's notes (what was written, why not) go to the messages.
+      const std::string note = a_hooks.m_note ? a_hooks.m_note() : std::string();
+
+      if (note != m_note) {
+        m_note = note;
+
+        if (!note.empty()) {
+          std::printf("ebgstudio: %s\n", note.c_str());
+
+          m_log.push_back(note);
+        }
+      }
+
+      const std::string title = a_model.m_name + " - ebgstudio";
 
       if (title != m_title) {
         m_title = title;
@@ -1276,6 +1288,69 @@ private:
     }
   }
 
+  // The viewer's question (a surface group's name, a part's, the exploded view's factor), asked in a dialog: the
+  // answer typed there, given to the viewer with Enter (or OK); Escape (or Cancel) gives none.
+  template <class S>
+  void
+  question(EBGeometry::Render::Viewer<S>& a_viewer)
+  {
+    using namespace EBGeometry;
+
+    const char* id = "Question##viewer";
+
+    if (a_viewer.wantsText() && !ImGui::IsPopupOpen(id)) {
+      m_answer[0] = '\0';
+
+      ImGui::OpenPopup(id);
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(28.0F * ImGui::GetFontSize(), 0.0F));
+
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+      return;
+    }
+
+    if (!a_viewer.wantsText()) {
+      ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+
+      return;
+    }
+
+    // The program's question, else the viewer's prompt (its title while a name or a factor is typed).
+    ImGui::TextWrapped("%s", a_viewer.question().empty() ? a_viewer.title().c_str() : a_viewer.question().c_str());
+
+    if (ImGui::IsWindowAppearing()) {
+      ImGui::SetKeyboardFocusHere();
+    }
+
+    ImGui::SetNextItemWidth(-1.0F);
+
+    const bool entered = ImGui::InputText("##answer", m_answer, sizeof(m_answer), ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool ok      = ImGui::Button("OK");
+
+    ImGui::SameLine();
+
+    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+
+    if (entered || ok) {
+      a_viewer.text(m_answer);
+      a_viewer.key(Render::Key::Enter, Render::Modifiers());
+
+      // A next question (a second name the edit needs) opens the dialog again, empty.
+      m_answer[0] = '\0';
+
+      ImGui::CloseCurrentPopup();
+    }
+    else if (cancel) {
+      a_viewer.key(Render::Key::Escape, Render::Modifiers());
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
   // The status bar: the viewer's status (or the question it asks), and the messages' count.
   template <class S>
   void
@@ -1297,13 +1372,8 @@ private:
 
     std::string line;
 
-    if (a_viewer.wantsText()) {
-      line = a_viewer.title();
-    }
-    else {
-      for (const std::string& part : a_viewer.status()) {
-        line += (line.empty() ? "" : "   ") + part;
-      }
+    for (const std::string& part : a_viewer.status()) {
+      line += (line.empty() ? "" : "   ") + part;
     }
 
     const std::string count = "Messages (" + std::to_string(m_log.size()) + ")";
@@ -1331,6 +1401,10 @@ private:
   bool                     m_quit   = false;
   std::vector<std::string> m_log;
   std::string              m_title;
+  std::string              m_note;
+
+  // The answer being typed to the viewer's question.
+  char m_answer[256] = {};
 
   // The colorbar of a cost view, its size (screen units) and the frame it was made for.
   SDL_Texture* m_colorbar      = nullptr;
@@ -1380,7 +1454,7 @@ private:
   std::vector<SourceFile> m_sources;
   std::size_t             m_file         = 0;
   bool                    m_pickTab      = false;
-  bool                    m_pickMessages = false;
+  bool                    m_pickMessages = true;
 };
 
 } // namespace Studio
