@@ -13,6 +13,7 @@
 #define EBGEOMETRY_STUDIO_WINDOW_HPP
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -293,11 +294,19 @@ public:
         case SDL_KEYDOWN: {
           Render::Key key = Render::Key::A;
 
-          if (io.WantCaptureKeyboard || !Render::ViewerDetail::keyOf(event.key.keysym, key)) {
+          if (!Render::ViewerDetail::keyOf(event.key.keysym, key)) {
             break;
           }
 
           const Render::Modifiers held = Render::ViewerDetail::modifiersOf(event.key.keysym.mod);
+
+          // The file's shortcuts work while a field is typed in too (the text being edited is saved with Ctrl + S);
+          // other keys then go to the field.
+          const bool fileKey = held.m_ctrl && (key == Render::Key::S || key == Render::Key::O || key == Render::Key::Q);
+
+          if (io.WantCaptureKeyboard && !fileKey) {
+            break;
+          }
 
           // The studio closes only from File > Quit, Ctrl + Q or the window's own close: the viewer's Q and Escape
           // do not close it (Escape still leaves a question the viewer asks).
@@ -337,6 +346,11 @@ public:
       m_shadows     = a_viewer.settings().m_shadows;
       m_occlusion   = a_viewer.settings().m_occlusion;
       m_raysPerSide = a_viewer.settings().m_supersampling;
+
+      // Typing that has paused is given to the document, which the model is then read from again.
+      if (m_editPending && std::chrono::steady_clock::now() - m_editTyped > std::chrono::milliseconds(400)) {
+        this->flushEdit();
+      }
 
       if (a_session.m_document.generation() != m_sourcesRead) {
         readSources(a_model.m_files);
@@ -1335,6 +1349,23 @@ private:
         last  = std::max(first, file.lineOf(node.m_end > node.m_begin ? node.m_end - 1U : node.m_begin));
       }
 
+      // The document's own file can be edited here: typed text changes the document, read again once typing pauses.
+      const bool ours = m_session != nullptr && m_session->m_document.isFile(file.m_path);
+
+      if (ours) {
+        ImGui::Checkbox("Edit", &m_editing);
+        ImGui::SameLine();
+        ImGui::TextDisabled(m_editing ? "the model is read again when typing pauses; Ctrl+S saves"
+                                      : "click a line to select what it makes");
+      }
+
+      if (ours && m_editing) {
+        this->editor();
+        ImGui::EndTabItem();
+
+        continue;
+      }
+
       ImGui::BeginChild("text", ImVec2(0.0F, 0.0F), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
       ImGui::PushFont(m_mono, 0.0F);
 
@@ -1414,6 +1445,66 @@ private:
         a_viewer.act(Render::PanelAction::UnpickAll);
       }
     }
+  }
+
+  // The document's text, edited in place: the text as typed is kept apart and given to the document once typing has
+  // paused for a moment (or before a save), so that the model is read again only then. While the field is not being
+  // typed in, it follows the document (an edit the studio writes, an undo, a file taken from disk).
+  void
+  editor()
+  {
+    Document& document = m_session->m_document;
+
+    if (!m_editActive && m_editFrom != document.generation()) {
+      m_editText = document.text();
+      m_editFrom = document.generation();
+    }
+
+    const auto grow = [](ImGuiInputTextCallbackData* a_data) {
+      if (a_data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        std::string* text = static_cast<std::string*>(a_data->UserData);
+
+        text->resize(size_t(a_data->BufTextLen));
+
+        a_data->Buf = text->data();
+      }
+
+      return 0;
+    };
+
+    ImGui::PushFont(m_mono, 0.0F);
+
+    const bool typed = ImGui::InputTextMultiline("##ebg",
+                                                 m_editText.data(),
+                                                 m_editText.capacity() + 1U,
+                                                 ImVec2(-1.0F, -1.0F),
+                                                 ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackResize,
+                                                 grow,
+                                                 &m_editText);
+
+    m_editActive = ImGui::IsItemActive();
+
+    ImGui::PopFont();
+
+    if (typed) {
+      m_editPending = true;
+      m_editTyped   = std::chrono::steady_clock::now();
+    }
+  }
+
+  // Give the text typed so far to the document.
+  void
+  flushEdit()
+  {
+    if (!m_editPending || m_session == nullptr) {
+      return;
+    }
+
+    m_editPending = false;
+
+    m_session->m_document.setText(m_editText);
+
+    m_editFrom = m_session->m_document.generation();
   }
 
   // The messages, a line each.
@@ -1514,6 +1605,8 @@ private:
   bool
   save()
   {
+    this->flushEdit();
+
     if (m_session->m_document.untitled()) {
       return this->saveAs();
     }
@@ -1535,6 +1628,8 @@ private:
   bool
   saveAs()
   {
+    this->flushEdit();
+
     const std::string path = pfd::save_file("Save the model as",
                                             m_session->m_document.path(),
                                             {"EBGeometry models (.ebg)", "*.ebg", "All files", "*"})
@@ -1791,6 +1886,15 @@ private:
   Then        m_then    = Then::Nothing;
   std::string m_fileNote;
   uint64_t    m_sourcesRead = 0;
+
+  // The document's text as typed in the source pane: whether it is edited there, the text, the document's version it
+  // follows, whether typing awaits being given to the document and when it last changed, and whether it is typed in.
+  bool                                  m_editing = false;
+  std::string                           m_editText;
+  uint64_t                              m_editFrom    = uint64_t(-1);
+  bool                                  m_editPending = false;
+  std::chrono::steady_clock::time_point m_editTyped;
+  bool                                  m_editActive = false;
 
   // The answer being typed to the viewer's question.
   char m_answer[256] = {};
