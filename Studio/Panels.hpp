@@ -59,7 +59,8 @@ struct ParamItem
 
 // What the window shows of a model besides the viewer: its file's name (the window's title), its CSG tree, the files it
 // is read from (the document's own
-// first; the meshes among them are left out of the source pane), its number of regions and its params.
+// first; the meshes among them are left out of the source pane), its number of regions, its params and the units its
+// view block names ("" for none).
 struct ModelPanes
 {
   std::string              m_name;
@@ -67,6 +68,7 @@ struct ModelPanes
   std::vector<std::string> m_files;
   uint32_t                 m_numRegions = 0;
   std::vector<ParamItem>   m_params;
+  std::string              m_units;
 };
 
 // A text file of the model, as the source pane shows it: its lines, and where each starts.
@@ -535,9 +537,86 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
   int plane = static_cast<int>(section.m_plane);
 
-  if (PanelsDetail::combo("Plane", plane, {"Off", "As given", "Across x", "Across y", "Across z"})) {
-    section.m_plane = static_cast<typename Section::Plane>(plane);
+  if (PanelsDetail::combo("Plane", plane, {"Off", "Custom", "Across x", "Across y", "Across z"})) {
+    const typename Section::Plane chosen = static_cast<typename Section::Plane>(plane);
+
+    // A custom plane starts where the plane drawn is, its offset taken into its point.
+    Vec3T<T> point;
+    Vec3T<T> normal;
+
+    if (chosen == Section::Plane::AsGiven && a_viewer.sectionPlane(point, normal)) {
+      section.m_point  = point;
+      section.m_normal = section.m_reversed ? -normal : normal;
+      section.m_offset = T(0);
+    }
+
+    section.m_plane = chosen;
     moved           = true;
+  }
+
+  // A custom plane: its normal by two angles (around the vertical y axis from x towards z, and up from the
+  // horizontal) or as a vector, and a point on it, typed exactly or dragged; or taken from the pick or the camera.
+  if (section.m_plane == Section::Plane::AsGiven) {
+    constexpr double degrees = 180.0 / 3.14159265358979323846;
+
+    const Vec3T<T> n         = section.m_normal / Math::max(section.m_normal.length(), T(1e-30));
+    double         azimuth   = std::atan2(double(n[2]), double(n[0])) * degrees;
+    double         elevation = std::asin(std::max(-1.0, std::min(1.0, double(n[1])))) * degrees;
+
+    bool turned = ImGui::DragScalar("Around y", ImGuiDataType_Double, &azimuth, 0.25F, nullptr, nullptr, "%.2f deg");
+
+    turned =
+      ImGui::DragScalar("Up from level", ImGuiDataType_Double, &elevation, 0.25F, nullptr, nullptr, "%.2f deg") ||
+      turned;
+
+    if (turned) {
+      elevation = std::max(-90.0, std::min(90.0, elevation));
+
+      section.m_normal = Vec3T<T>(T(std::cos(elevation / degrees) * std::cos(azimuth / degrees)),
+                                  T(std::sin(elevation / degrees)),
+                                  T(std::cos(elevation / degrees) * std::sin(azimuth / degrees)));
+      moved            = true;
+    }
+
+    moved = PanelsDetail::vector("Normal", section.m_normal) || moved;
+    moved = PanelsDetail::vector("Through", section.m_point) || moved;
+
+    const auto selection = a_viewer.selection();
+
+    ImGui::BeginDisabled(!selection.m_picked);
+
+    if (ImGui::SmallButton("Through the pick")) {
+      section.m_point  = selection.m_hit.m_point;
+      section.m_offset = T(0);
+      moved            = true;
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton("Along the pick's normal")) {
+      section.m_point  = selection.m_hit.m_point;
+      section.m_normal = selection.m_hit.m_normal;
+      section.m_offset = T(0);
+      moved            = true;
+    }
+
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton("Facing the camera")) {
+      Vec3T<T> forward;
+      Vec3T<T> right;
+      Vec3T<T> up;
+
+      a_viewer.camera().frame(forward, right, up);
+
+      // The side towards the eye is the one removed.
+      section.m_normal   = -forward;
+      section.m_point    = a_viewer.camera().m_target;
+      section.m_offset   = T(0);
+      section.m_reversed = false;
+      moved              = true;
+    }
   }
 
   if (section.m_plane != Section::Plane::Off) {
