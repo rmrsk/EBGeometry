@@ -1187,12 +1187,47 @@ private:
     ImGui::EndChild();
   }
 
-  // The model's text files, a tab each, and the messages.
+  // The messages, pinned first, and the model's text files, a tab each.
   void
   sources(const ModelPanes& a_model)
   {
     if (!ImGui::BeginTabBar("source tabs")) {
       return;
+    }
+
+    if (ImGui::BeginTabItem("Messages",
+                            nullptr,
+                            ImGuiTabItemFlags_Leading | ImGuiTabItemFlags_NoReorder |
+                              (m_pickMessages ? ImGuiTabItemFlags_SetSelected : 0))) {
+      // The messages as one read-only text, so that any part of it can be selected and copied (Ctrl + C), as tall as
+      // its lines so that the pane scrolls it and follows the newest; and a button copying all of it.
+      if (ImGui::SmallButton("Copy all")) {
+        ImGui::SetClipboardText(this->logText().c_str());
+      }
+
+      ImGui::BeginChild("log");
+      ImGui::PushFont(m_mono, 0.0F);
+
+      std::string text = this->logText();
+
+      const float lines  = float(std::count(text.begin(), text.end(), '\n') + 1);
+      const float height = lines * ImGui::GetTextLineHeight() + 2.0F * ImGui::GetStyle().FramePadding.y;
+
+      ImGui::InputTextMultiline("##messages",
+                                text.data(),
+                                text.size() + 1U,
+                                ImVec2(-1.0F, std::max(height, ImGui::GetContentRegionAvail().y)),
+                                ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_NoHorizontalScroll);
+
+      if (m_log.size() != m_logShown) {
+        m_logShown = m_log.size();
+
+        ImGui::SetScrollHereY(1.0F);
+      }
+
+      ImGui::PopFont();
+      ImGui::EndChild();
+      ImGui::EndTabItem();
     }
 
     for (std::size_t f = 0; f < m_sources.size(); f++) {
@@ -1235,23 +1270,6 @@ private:
         }
       }
 
-      ImGui::EndChild();
-      ImGui::EndTabItem();
-    }
-
-    if (ImGui::BeginTabItem("Messages", nullptr, m_pickMessages ? ImGuiTabItemFlags_SetSelected : 0)) {
-      ImGui::BeginChild("log");
-      ImGui::PushFont(m_mono, 0.0F);
-
-      for (const std::string& line : m_log) {
-        ImGui::TextUnformatted(line.c_str());
-      }
-
-      if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
-        ImGui::SetScrollHereY(1.0F);
-      }
-
-      ImGui::PopFont();
       ImGui::EndChild();
       ImGui::EndTabItem();
     }
@@ -1315,6 +1333,19 @@ private:
         a_viewer.act(Render::PanelAction::UnpickAll);
       }
     }
+  }
+
+  // The messages, a line each.
+  std::string
+  logText() const
+  {
+    std::string text;
+
+    for (const std::string& line : m_log) {
+      text += (text.empty() ? "" : "\n") + line;
+    }
+
+    return text;
   }
 
   // The viewer's question (a surface group's name, a part's, the exploded view's factor), asked in a dialog: the
@@ -1429,6 +1460,7 @@ private:
   bool                     m_ok     = false;
   bool                     m_quit   = false;
   std::vector<std::string> m_log;
+  std::size_t              m_logShown = 0;
   std::string              m_title;
   std::string              m_note;
 
