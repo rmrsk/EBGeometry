@@ -193,6 +193,30 @@ public:
     m_log.push_back(a_note);
   }
 
+  // The gallery of models beside the program (Models/gallery/model.ebg in the folder it is in, as the GNU makefile
+  // builds it), or "" when there is none.
+  static std::string
+  galleryPath()
+  {
+    static const std::string path = [] {
+      char* base = SDL_GetBasePath();
+
+      if (base == nullptr) {
+        return std::string();
+      }
+
+      const std::filesystem::path gallery = std::filesystem::path(base) / "Models" / "gallery" / "model.ebg";
+
+      SDL_free(base);
+
+      std::error_code ec;
+
+      return std::filesystem::is_regular_file(gallery, ec) ? gallery.string() : std::string();
+    }();
+
+    return path;
+  }
+
   // The window with no model: the menus (File > New, Open, Quit; the view's theme and text size), the messages, and a
   // word in the frame on how to begin. False when the window is closed; true when File > New or Open asks for a model
   // (the session's request).
@@ -291,6 +315,20 @@ public:
         ImGui::SetCursorPos(
           ImVec2(std::max(0.5F * (ImGui::GetWindowWidth() - wide), 0.0F), 0.4F * ImGui::GetWindowHeight()));
         ImGui::TextDisabled("%s", hint);
+
+        // A quiet way into the gallery of models, when it is beside the program.
+        const std::string gallery = this->galleryPath();
+
+        if (!gallery.empty()) {
+          const char* link = "or browse the gallery";
+
+          ImGui::SetCursorPosX(std::max(0.5F * (ImGui::GetWindowWidth() - ImGui::CalcTextSize(link).x), 0.0F));
+
+          if (ImGui::TextLink(link)) {
+            a_session.m_request     = Request::Open;
+            a_session.m_requestPath = gallery;
+          }
+        }
 
         if (!m_log.empty()) {
           ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x);
