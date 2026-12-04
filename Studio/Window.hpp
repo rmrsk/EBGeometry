@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -26,6 +28,12 @@
 
 #include "EBGeometry.hpp"
 #include "Panels.hpp"
+#include "Theme.hpp"
+
+// The fonts, compiled into the binary (the GNUmakefile makes _deps/studio-fonts.cpp from the pinned font files): Inter
+// for the panes, JetBrains Mono for the model's text and the messages.
+extern const char StudioInter_compressed_data_base85[];
+extern const char StudioMono_compressed_data_base85[];
 
 namespace Studio {
 
@@ -73,15 +81,26 @@ public:
     // The display's content scale, as its DPI gives it: a monitor that reports no real size (1 mm across, say) gives an
     // absurd one, which would draw every pane far larger than the window, so only a plausible one is taken.
     const float reported = ImGui_ImplSDL2_GetContentScaleForDisplay(0);
-    const float scale    = (reported >= 1.0F && reported <= 3.0F) ? reported : 1.0F;
 
-    ImGui::GetStyle().ScaleAllSizes(scale);
-    ImGui::GetStyle().FontScaleDpi = scale;
+    m_dpi = (reported >= 1.0F && reported <= 3.0F) ? reported : 1.0F;
 
-    m_left *= scale;
-    m_right *= scale;
-    m_bottom *= scale;
-    m_upper *= scale;
+    // The fonts, at the size the panes are laid out for; the user's text size scales them.
+    m_sans = io.Fonts->AddFontFromMemoryCompressedBase85TTF(StudioInter_compressed_data_base85, FontSize);
+    m_mono = io.Fonts->AddFontFromMemoryCompressedBase85TTF(StudioMono_compressed_data_base85, FontSize);
+
+    ImGui::GetStyle().FontSizeBase = FontSize;
+
+    // The user's choices from the last run, then the theme.
+    loadSettings();
+
+    ImGui::GetStyle().FontScaleMain = m_textScale;
+
+    applyTheme(m_theme, m_dpi);
+
+    m_left *= m_dpi;
+    m_right *= m_dpi;
+    m_bottom *= m_dpi;
+    m_upper *= m_dpi;
 
     ImGui_ImplSDL2_InitForSDLRenderer(m_window, m_screen);
     ImGui_ImplSDLRenderer2_Init(m_screen);
@@ -96,6 +115,8 @@ public:
   ~Window()
   {
     if (m_ok) {
+      saveSettings();
+
       ImGui_ImplSDLRenderer2_Shutdown();
       ImGui_ImplSDL2_Shutdown();
       ImGui::DestroyContext();
@@ -103,6 +124,10 @@ public:
 
     if (m_frame != nullptr) {
       SDL_DestroyTexture(m_frame);
+    }
+
+    if (m_colorbar != nullptr) {
+      SDL_DestroyTexture(m_colorbar);
     }
 
     if (m_screen != nullptr) {
@@ -293,6 +318,15 @@ public:
         }
       }
 
+      // A theme or a text size chosen last frame (the style changes between frames only).
+      if (m_restyle) {
+        m_restyle = false;
+
+        ImGui::GetStyle().FontScaleMain = m_textScale;
+
+        applyTheme(m_theme, m_dpi);
+      }
+
       // What was asked to be shown last frame (a node clicked in a pane drawn before another) is shown this one.
       m_reveal  = m_pending;
       m_pending = false;
@@ -321,7 +355,10 @@ public:
       fit(a_viewer);
 
       SDL_RenderSetScale(m_screen, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
-      SDL_SetRenderDrawColor(m_screen, 0, 0, 0, 255);
+      const ImVec4 behind = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+
+      SDL_SetRenderDrawColor(
+        m_screen, Uint8(255.0F * behind.x), Uint8(255.0F * behind.y), Uint8(255.0F * behind.z), 255);
       SDL_RenderClear(m_screen);
 
       ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), m_screen);
@@ -343,6 +380,98 @@ public:
   }
 
 private:
+  // The text's size at a text scale of 1, in screen units.
+  static constexpr float FontSize = 15.0F;
+
+  // Where the user's choices are kept between runs: $XDG_CONFIG_HOME/ebgstudio/studio.conf, or ~/.config/...; empty
+  // for nowhere.
+  static std::filesystem::path
+  settingsPath()
+  {
+    const char* config = std::getenv("XDG_CONFIG_HOME");
+    const char* home   = std::getenv("HOME");
+
+    if (config != nullptr && *config != '\0') {
+      return std::filesystem::path(config) / "ebgstudio" / "studio.conf";
+    }
+
+    if (home != nullptr && *home != '\0') {
+      return std::filesystem::path(home) / ".config" / "ebgstudio" / "studio.conf";
+    }
+
+    return {};
+  }
+
+  // Read the user's choices (the theme, the text's scale, the panes shown and their sizes); a missing or unreadable
+  // file leaves the defaults.
+  void
+  loadSettings()
+  {
+    const std::filesystem::path path = settingsPath();
+
+    std::ifstream in(path);
+    std::string   key;
+    std::string   equals;
+    float         value = 0.0F;
+
+    while (in >> key >> equals >> value) {
+      if (key == "theme" && value >= 0.0F && int(value) < NumThemes) {
+        m_theme = Theme(int(value));
+      }
+      else if (key == "text_scale") {
+        m_textScale = std::clamp(value, MinTextScale, MaxTextScale);
+      }
+      else if (key == "outliner_width") {
+        m_left = value;
+      }
+      else if (key == "inspector_width") {
+        m_right = value;
+      }
+      else if (key == "source_height") {
+        m_bottom = value;
+      }
+      else if (key == "inspector_height") {
+        m_upper = value;
+      }
+      else if (key == "outliner") {
+        m_showOutliner = value != 0.0F;
+      }
+      else if (key == "inspector") {
+        m_showInspector = value != 0.0F;
+      }
+      else if (key == "source") {
+        m_showSource = value != 0.0F;
+      }
+    }
+  }
+
+  // Write the user's choices, the panes' sizes independent of the display's scale.
+  void
+  saveSettings() const
+  {
+    const std::filesystem::path path = settingsPath();
+
+    if (path.empty()) {
+      return;
+    }
+
+    std::error_code made;
+
+    std::filesystem::create_directories(path.parent_path(), made);
+
+    std::ofstream out(path);
+
+    out << "theme = " << int(m_theme) << "\n"
+        << "text_scale = " << m_textScale << "\n"
+        << "outliner_width = " << m_left / m_dpi << "\n"
+        << "inspector_width = " << m_right / m_dpi << "\n"
+        << "source_height = " << m_bottom / m_dpi << "\n"
+        << "inspector_height = " << m_upper / m_dpi << "\n"
+        << "outliner = " << int(m_showOutliner) << "\n"
+        << "inspector = " << int(m_showInspector) << "\n"
+        << "source = " << int(m_showSource) << "\n";
+  }
+
   // A point of the window (screen units) in the frame's pixels.
   ImVec2
   inFrame(const float a_x, const float a_y) const
@@ -557,6 +686,41 @@ private:
       ImGui::MenuItem("Outliner", nullptr, &m_showOutliner);
       ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
       ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
+
+      if (ImGui::BeginMenu("Theme")) {
+        for (int t = 0; t < NumThemes; t++) {
+          if (ImGui::MenuItem(themeName(Theme(t)), nullptr, m_theme == Theme(t))) {
+            m_theme   = Theme(t);
+            m_restyle = true;
+          }
+
+          if (t == int(Theme::StudioLight)) {
+            ImGui::Separator();
+          }
+        }
+
+        ImGui::EndMenu();
+      }
+
+      if (ImGui::BeginMenu("Text size")) {
+        if (ImGui::MenuItem("Larger", nullptr, false, m_textScale < MaxTextScale)) {
+          m_textScale = std::min(m_textScale + 0.1F, MaxTextScale);
+          m_restyle   = true;
+        }
+
+        if (ImGui::MenuItem("Smaller", nullptr, false, m_textScale > MinTextScale)) {
+          m_textScale = std::max(m_textScale - 0.1F, MinTextScale);
+          m_restyle   = true;
+        }
+
+        if (ImGui::MenuItem("Default", nullptr, false, m_textScale != 1.0F)) {
+          m_textScale = 1.0F;
+          m_restyle   = true;
+        }
+
+        ImGui::EndMenu();
+      }
+
       ImGui::Separator();
 
       if (ImGui::MenuItem("Front", "1")) {
@@ -794,14 +958,18 @@ private:
       if (ImGui::BeginTabBar("settings tabs")) {
         if (ImGui::BeginTabItem("Render")) {
           ImGui::BeginChild("render");
+          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
           renderPane(a_viewer);
+          ImGui::PopItemWidth();
           ImGui::EndChild();
           ImGui::EndTabItem();
         }
 
         if (ImGui::BeginTabItem("Section plane")) {
           ImGui::BeginChild("section");
+          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
           sectionPane(a_viewer);
+          ImGui::PopItemWidth();
           ImGui::EndChild();
           ImGui::EndTabItem();
         }
@@ -859,6 +1027,78 @@ private:
       }
       else {
         draw->AddLine(from, to, color, side);
+      }
+    }
+
+    // The axes as the camera sees them, in the frame's lower left corner: x red, y green, z blue, each labeled past its
+    // tip, the farthest drawn first.
+    {
+      using T = ShapePrecision<S>;
+
+      Vec3T<T> forward;
+      Vec3T<T> right;
+      Vec3T<T> up;
+
+      a_viewer.camera().frame(forward, right, up);
+
+      const float  unit   = ImGui::GetFontSize();
+      const float  length = 2.0F * unit;
+      const ImVec2 center(m_frameAt.x + 3.0F * unit, m_frameAt.y + a_size.y - 3.0F * unit);
+      const ImU32  colors[3] = {IM_COL32(230, 70, 70, 255), IM_COL32(80, 190, 80, 255), IM_COL32(90, 130, 240, 255)};
+      const char*  labels[3] = {"X", "Y", "Z"};
+
+      int order[3] = {0, 1, 2};
+
+      std::sort(order, order + 3, [&forward](const int a_a, const int a_b) { return forward[a_a] > forward[a_b]; });
+
+      for (const int axis : order) {
+        const float  dx = float(right[axis]);
+        const float  dy = -float(up[axis]);
+        const ImVec2 tip(center.x + length * dx, center.y + length * dy);
+        const ImVec2 text = ImGui::CalcTextSize(labels[axis]);
+
+        draw->AddLine(center, tip, colors[axis], 2.0F * ImGui::GetStyle().FontScaleDpi);
+        draw->AddText(ImVec2(center.x + (length + 0.7F * unit) * dx - 0.5F * text.x,
+                             center.y + (length + 0.7F * unit) * dy - 0.5F * text.y),
+                      colors[axis],
+                      labels[axis]);
+      }
+    }
+
+    // The colorbar of a cost view, in the lower right corner, made again for each frame.
+    const Render::ViewMode mode = a_viewer.settings().m_viewMode;
+
+    if ((mode == Render::ViewMode::CostHit || mode == Render::ViewMode::CostCrossing) &&
+        a_viewer.stats().m_costUnit != Render::CostUnit::None) {
+      if (m_colorbarFrame != a_viewer.frameNumber() || m_colorbar == nullptr) {
+        std::vector<uint32_t> pixels;
+
+        int width  = 0;
+        int height = 0;
+
+        Render::ViewerDetail::drawColorbar(
+          a_viewer.stats(), a_viewer.onDevice(), std::max(1, int(m_scale + 0.5F)), pixels, width, height);
+
+        if (m_colorbar != nullptr) {
+          SDL_DestroyTexture(m_colorbar);
+        }
+
+        m_colorbar = SDL_CreateTexture(m_screen, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, width, height);
+
+        SDL_SetTextureBlendMode(m_colorbar, SDL_BLENDMODE_BLEND);
+        SDL_UpdateTexture(m_colorbar, nullptr, pixels.data(), 4 * width);
+
+        m_colorbarW     = float(width) / m_scale;
+        m_colorbarH     = float(height) / m_scale;
+        m_colorbarFrame = a_viewer.frameNumber();
+      }
+
+      const ImVec2 corner(m_frameAt.x + a_size.x - m_colorbarW - 8.0F, m_frameAt.y + a_size.y - m_colorbarH - 8.0F);
+
+      if (corner.x > m_frameAt.x + 6.0F * ImGui::GetFontSize()) {
+        draw->AddImage(ImTextureRef(ImTextureID(reinterpret_cast<intptr_t>(m_colorbar))),
+                       corner,
+                       ImVec2(corner.x + m_colorbarW, corner.y + m_colorbarH));
       }
     }
 
@@ -925,8 +1165,11 @@ private:
       }
 
       ImGui::BeginChild("text", ImVec2(0.0F, 0.0F), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+      ImGui::PushFont(m_mono, 0.0F);
 
       const int64_t clicked = sourcePane(file, first, last, m_reveal && f == m_file);
+
+      ImGui::PopFont();
 
       if (clicked >= 0) {
         const uint32_t at = nodeAt(a_model.m_tree, f, uint32_t(clicked));
@@ -943,6 +1186,7 @@ private:
 
     if (ImGui::BeginTabItem("Messages", nullptr, m_pickMessages ? ImGuiTabItemFlags_SetSelected : 0)) {
       ImGui::BeginChild("log");
+      ImGui::PushFont(m_mono, 0.0F);
 
       for (const std::string& line : m_log) {
         ImGui::TextUnformatted(line.c_str());
@@ -952,6 +1196,7 @@ private:
         ImGui::SetScrollHereY(1.0F);
       }
 
+      ImGui::PopFont();
       ImGui::EndChild();
       ImGui::EndTabItem();
     }
@@ -1073,6 +1318,12 @@ private:
   std::vector<std::string> m_log;
   std::string              m_title;
 
+  // The colorbar of a cost view, its size (screen units) and the frame it was made for.
+  SDL_Texture* m_colorbar      = nullptr;
+  float        m_colorbarW     = 0.0F;
+  float        m_colorbarH     = 0.0F;
+  uint64_t     m_colorbarFrame = uint64_t(-1);
+
   // Where the frame is drawn and its size (screen units), the size the viewer was given (pixels), and whether the mouse
   // is over the frame.
   ImVec2   m_frameAt   = ImVec2(0.0F, 0.0F);
@@ -1091,6 +1342,18 @@ private:
   float m_right         = 360.0F;
   float m_bottom        = 220.0F;
   float m_upper         = 220.0F;
+
+  // The fonts, the theme, the text's scale (of the font's size), the display's content scale, and whether the style
+  // changes before the next frame.
+  static constexpr float MinTextScale = 0.7F;
+  static constexpr float MaxTextScale = 1.6F;
+
+  ImFont* m_sans      = nullptr;
+  ImFont* m_mono      = nullptr;
+  Theme   m_theme     = Theme::StudioDark;
+  float   m_textScale = 1.0F;
+  float   m_dpi       = 1.0F;
+  bool    m_restyle   = false;
 
   // The selected node of the CSG tree, the node of the last pick, and whether the panes go to the selected node (this
   // frame, and the next).
