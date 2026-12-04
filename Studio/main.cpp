@@ -1464,6 +1464,15 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
+  // Whether a point is inside the model's solid: where the section plane's millimeter paper is drawn.
+  const auto insideOf = [](const StudioTape* a_tape) {
+    return [a_tape](const Vec3T<double>& a_point) {
+      return a_tape->signedDistance(Vec3T<T>(T(a_point[0]), T(a_point[1]), T(a_point[2]))) < T(0);
+    };
+  };
+
+  panes.m_inside = insideOf(current->m_tape.get());
+
   while (window.run(viewer, hooks, panes, session)) {
     if (closing) {
       break;
@@ -1525,7 +1534,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       viewer.setCamera(home);
     }
 
-    panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
+    panes          = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
+    panes.m_inside = insideOf(current->m_tape.get());
 
     writer.attach(*current->m_model);
 

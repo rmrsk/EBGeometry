@@ -390,8 +390,10 @@ public:
     }
 
     m_picked = NoNode;
-    m_fitW   = 0;
-    m_fitH   = 0;
+
+    m_insideRead++;
+    m_fitW = 0;
+    m_fitH = 0;
 
     // The viewer's frame number shown (a new viewer, or a reload, uploads its frame again).
     uint64_t shown = uint64_t(-1);
@@ -1054,7 +1056,7 @@ private:
       ImGui::MenuItem("Outliner", nullptr, &m_showOutliner);
       ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
       ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
-      ImGui::MenuItem("Millimeter paper on the section plane", nullptr, &m_paper);
+      ImGui::MenuItem("Millimeter paper on the cut", nullptr, &m_paper);
 
       this->styleMenus();
 
@@ -1269,7 +1271,10 @@ private:
     // The frame, and the model's text and the messages under it.
     ImGui::BeginChild("middle", ImVec2(middle, size.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
 
-    frame(a_viewer, ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y), a_model.m_units);
+    frame(a_viewer,
+          ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y),
+          a_model.m_units,
+          a_model.m_inside);
 
     if (m_showSource) {
       splitter("##bottom", false, ImVec2(middle, gap), m_bottom, -1.0F);
@@ -1314,7 +1319,7 @@ private:
         if (ImGui::BeginTabItem("Section plane")) {
           ImGui::BeginChild("section");
           ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          sectionPane(a_viewer);
+          sectionPane(a_viewer, m_paper);
           ImGui::PopItemWidth();
           ImGui::EndChild();
           ImGui::EndTabItem();
@@ -1334,7 +1339,10 @@ private:
   // over its buttons) goes to the viewer.
   template <class S>
   void
-  frame(EBGeometry::Render::Viewer<S>& a_viewer, const ImVec2 a_size, const std::string& a_units)
+  frame(EBGeometry::Render::Viewer<S>&                               a_viewer,
+        const ImVec2                                                 a_size,
+        const std::string&                                           a_units,
+        const std::function<bool(const EBGeometry::Vec3T<double>&)>& a_inside)
   {
     using namespace EBGeometry;
 
@@ -1377,7 +1385,7 @@ private:
     }
 
     // The millimeter paper on the section plane, and its rulers, which the frame's buttons and axes stay clear of.
-    const ImVec2 margin = paper(a_viewer, draw, a_size, a_units);
+    const ImVec2 margin = paper(a_viewer, draw, a_size, a_units, a_inside);
 
     // The axes as the camera sees them, in the frame's lower left corner: x red, y green, z blue, each labeled past its
     // tip, the farthest drawn first.
@@ -1515,7 +1523,11 @@ private:
   // (the slice view, or a plane facing the camera); returns the room the rulers take at the frame's top left.
   template <class S>
   ImVec2
-  paper(EBGeometry::Render::Viewer<S>& a_viewer, ImDrawList* a_draw, const ImVec2 a_size, const std::string& a_units)
+  paper(EBGeometry::Render::Viewer<S>&                               a_viewer,
+        ImDrawList*                                                  a_draw,
+        const ImVec2                                                 a_size,
+        const std::string&                                           a_units,
+        const std::function<bool(const EBGeometry::Vec3T<double>&)>& a_inside)
   {
     using namespace EBGeometry;
     using T = ShapePrecision<S>;
@@ -1674,12 +1686,103 @@ private:
       }
     }
 
-    for (int c = 0; c < 3; c++) {
-      for (const std::vector<Line>* lines : {&across, &along}) {
-        for (const Line& line : *lines) {
-          if (line.m_class == c) {
-            a_draw->AddLine(line.m_from, line.m_to, (c == 2) ? strong : (c == 1) ? middle : faint, width);
+    // The paper only on the cut: each line walked across the plane a few screen units at a time, the stretches inside
+    // the solid kept, their ends found to a fraction of a screen unit. Worked out again only when the camera, the plane,
+    // the frame or the model changes.
+    std::ostringstream key;
+
+    key.precision(9);
+    key << a_viewer.camera().eye() << a_viewer.camera().m_target << a_viewer.camera().m_fieldOfView
+        << a_viewer.camera().m_orthographic << point << normal << a_size.x << ' ' << a_size.y << ' ' << m_frameAt.x
+        << ' ' << m_frameAt.y << ' ' << m_fitW << ' ' << m_fitH << ' ' << m_scale << ' '
+        << reinterpret_cast<const void*>(&a_inside) << ' ' << m_insideRead;
+
+    if (key.str() != m_paperFor) {
+      m_paperFor = key.str();
+
+      m_paperLines.clear();
+
+      const auto inside = [&](const double a_a, const double a_b) {
+        const Vec3T<T> p = origin + T(a_a) * u + T(a_b) * v;
+
+        return a_inside && a_inside(Vec3T<double>(double(p[0]), double(p[1]), double(p[2])));
+      };
+
+      const auto walk = [&](const Line& a_line, const bool a_across) {
+        // The line from t = 0 to 1, as the plane's coordinates and on screen.
+        const auto at = [&](const double a_t, double& a_a, double& a_b) {
+          a_a = a_across ? a_line.m_value : aLow + a_t * (aHigh - aLow);
+          a_b = a_across ? bLow + a_t * (bHigh - bLow) : a_line.m_value;
+        };
+
+        const auto in = [&](const double a_t) {
+          double a = 0.0;
+          double b = 0.0;
+
+          at(a_t, a, b);
+
+          return inside(a, b);
+        };
+
+        const float  length = std::hypot(a_line.m_to.x - a_line.m_from.x, a_line.m_to.y - a_line.m_from.y);
+        const int    count  = std::max(2, int(length / (3.0F * ImGui::GetStyle().FontScaleDpi)));
+        const double dt     = 1.0 / double(count);
+
+        // The edge between t0 (one side) and t1 (the other), to a hundredth of a step.
+        const auto edge = [&](double a_t0, double a_t1) {
+          const bool first = in(a_t0);
+
+          for (int k = 0; k < 7; k++) {
+            const double t = 0.5 * (a_t0 + a_t1);
+
+            (in(t) == first) ? a_t0 = t : a_t1 = t;
           }
+
+          return 0.5 * (a_t0 + a_t1);
+        };
+
+        const auto point = [&](const double a_t) {
+          return ImVec2(a_line.m_from.x + float(a_t) * (a_line.m_to.x - a_line.m_from.x),
+                        a_line.m_from.y + float(a_t) * (a_line.m_to.y - a_line.m_from.y));
+        };
+
+        bool   was   = in(0.0);
+        double start = 0.0;
+
+        for (int i = 1; i <= count; i++) {
+          const double t   = double(i) * dt;
+          const bool   now = in(t);
+
+          if (now != was) {
+            const double crossing = edge(t - dt, t);
+
+            if (was) {
+              m_paperLines.push_back({point(start), point(crossing), a_line.m_class});
+            }
+
+            start = crossing;
+            was   = now;
+          }
+        }
+
+        if (was) {
+          m_paperLines.push_back({point(start), point(1.0), a_line.m_class});
+        }
+      };
+
+      for (const Line& line : across) {
+        walk(line, true);
+      }
+
+      for (const Line& line : along) {
+        walk(line, false);
+      }
+    }
+
+    for (int c = 0; c < 3; c++) {
+      for (const PaperLine& line : m_paperLines) {
+        if (line.m_class == c) {
+          a_draw->AddLine(line.m_from, line.m_to, (c == 2) ? strong : (c == 1) ? middle : faint, width);
         }
       }
     }
@@ -2475,7 +2578,19 @@ private:
   bool m_lookFollows = true;
 
   // Whether the section plane is drawn as millimeter paper, with rulers and the cursor's coordinates.
-  bool m_paper = true;
+  bool m_paper = false;
+
+  // The paper's lines on the cut, as last worked out, and what they were worked out for.
+  struct PaperLine
+  {
+    ImVec2 m_from;
+    ImVec2 m_to;
+    int    m_class;
+  };
+
+  std::vector<PaperLine> m_paperLines;
+  std::string            m_paperFor;
+  uint64_t               m_insideRead = 0;
 
   // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and one
   // ray per pixel.

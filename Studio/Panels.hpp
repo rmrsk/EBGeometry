@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,9 @@ struct ModelPanes
   uint32_t                 m_numRegions = 0;
   std::vector<ParamItem>   m_params;
   std::string              m_units;
+
+  // Whether a point is inside the model's solid (where the section plane cuts it).
+  std::function<bool(const EBGeometry::Vec3T<double>&)> m_inside;
 };
 
 // A text file of the model, as the source pane shows it: its lines, and where each starts.
@@ -525,7 +529,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 // The section plane: where, which side, the other side drawn, the lines of equal distance, the fills.
 template <class S>
 void
-sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
+sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, bool& a_paper)
 {
   using namespace EBGeometry;
   using T       = ShapePrecision<S>;
@@ -534,6 +538,8 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
   Section section = a_viewer.section();
 
   bool moved = false;
+
+  ImGui::Checkbox("Millimeter paper on the cut, with rulers", &a_paper);
 
   int plane = static_cast<int>(section.m_plane);
 
