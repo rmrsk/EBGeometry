@@ -7,6 +7,10 @@
 #include "Source/EBGeometry_Language.hpp"
 #include "Writer.hpp"
 
+#ifdef EBGEOMETRY_VIEWER_SDL2
+#include "Window.hpp"
+#endif
+
 // A CUDA build compiles the render kernels in Kernels.cpp, one translation unit each, and none of them here (see
 // Kernels.hpp); the GNUmakefile and CMakeLists.txt define EBGEOMETRY_STUDIO_SPLIT_KERNELS for it. A kernel declared
 // here that the build does not use (the window's, without the window) is neither compiled nor needed.
@@ -913,6 +917,37 @@ watched(const Options& a_options, std::vector<std::string> a_files)
 }
 
 // A model read, with what the viewer shows of it: everything lives in the model's own pool.
+#ifdef EBGEOMETRY_VIEWER_SDL2
+// The model's CSG tree for the window's panel: each node of its object, with the names its text gives it.
+std::vector<Studio::TreeNode>
+treeOf(const Language::Model<T>& a_model)
+{
+  const ExprIndex<T> index(a_model.object());
+
+  std::vector<Studio::TreeNode> tree(index.getNumNodes());
+
+  for (uint32_t n = 0; n < index.getNumNodes(); n++) {
+    const auto& node = index.getNode(n);
+
+    tree[n].m_parent      = node.m_parent;
+    tree[n].m_operation   = node.m_operation;
+    tree[n].m_numSurfaces = node.m_numSurfaces;
+
+    if (const Language::NodeSite* site = a_model.siteOfNode(n)) {
+      for (const std::string& name : site->m_names) {
+        tree[n].m_names += (tree[n].m_names.empty() ? "" : ", ") + name;
+      }
+
+      if (site->m_span.m_line > 0U) {
+        tree[n].m_where = site->m_span.m_file + ":" + std::to_string(site->m_span.m_line);
+      }
+    }
+  }
+
+  return tree;
+}
+#endif
+
 struct Loaded
 {
   std::unique_ptr<Pool>                   m_pool;
@@ -1189,7 +1224,16 @@ view(const Options& a_options)
   // The exploded view (Ctrl + E) opens with the factor given.
   viewer.setExplode(T(a_options.m_explode));
 
-  while (Render::ViewerDetail::runWindow(viewer, &hooks)) {
+  // The window and its panels (Window.hpp), with the model's CSG tree.
+  Studio::Window window(1280, 900);
+
+  if (!window.ok()) {
+    return 1;
+  }
+
+  std::vector<Studio::TreeNode> tree = treeOf(*current->m_model);
+
+  while (window.run(viewer, hooks, tree, current->m_regions->getNumRegions())) {
     // R goes to the new model's own view: its view block's camera, or one fitted to its geometry, backed away when
     // the model no longer fits it. A view block the window cannot use (a value of the wrong type) is reported, and R
     // keeps the camera shown.
@@ -1228,6 +1272,7 @@ view(const Options& a_options)
 
     mirror = std::move(nextMirror);
     previous.reset();
+    tree   = treeOf(*current->m_model);
     stamps = current->m_stamps;
 
     writer.attach(*current->m_model);
