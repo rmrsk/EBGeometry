@@ -1172,6 +1172,18 @@ view(const Options& a_options)
 
   window.renderChoices(settings);
 
+  // The backdrop and the floor go with the theme (a dark grid under a dark theme, a light one under a light theme),
+  // unless the model's view block gives its own.
+  const auto ownLook = [](const Language::Model<T>& a_model) {
+    return a_model.view().has("look") || a_model.view().has("background");
+  };
+
+  window.followTheme(!ownLook(*current->m_model));
+
+  if (!ownLook(*current->m_model)) {
+    Render::setLook(settings, window.themeLook());
+  }
+
   // One viewer for every version of the model: a reload gives it the new one (Viewer::replace()), which keeps what is
   // shown (the camera, the settings, the section plane, the hidden regions, the active domain). A device renders
   // through a mirror of the model's pool, made for each version.
@@ -1208,6 +1220,8 @@ view(const Options& a_options)
         viewOf(*next->m_model, *next->m_regions, home, fresh);
 
         viewRead = true;
+
+        window.followTheme(!ownLook(*next->m_model));
       } catch (const RequireError&) {
         home = viewer.camera();
       } catch (const Language::Error& e) {
