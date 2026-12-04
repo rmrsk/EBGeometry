@@ -161,7 +161,7 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the
 
     const Render::Camera<T>& zoomed = viewer.camera();
 
-    CHECK_THAT(zoomed.m_target.length(), withinAbsT<T>(T(1), T(1e-2)));
+    CHECK_THAT(zoomed.m_target.length(), withinAbsT<T>(T(1), 1e-2));
     CHECK_THAT(zoomed.m_distance,
                withinAbsT<T>(T(0.5) * dot(zoomed.m_target - start.eye(), forward), looseMargin<T>()));
     CHECK(sphere.signedDistance(zoomed.eye()) > T(0));
