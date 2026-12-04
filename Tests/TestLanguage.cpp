@@ -320,6 +320,31 @@ material air { permittivity = 1, density = 1.2, kind = "gas", flowing = true, ve
   CHECK(Language::partNames("sphere").empty());
 }
 
+TEMPLATE_TEST_CASE(
+  "Language: a model with no object is empty: its params, materials and view read, its object an error",
+  "[Language]",
+  EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const auto model = Language::parse<T>(
+    "ebg 1\n# A new model.\nparam r = 2\nmaterial steel { density = 7800 }\nview { units = \"mm\" }\n",
+    "test.ebg",
+    pool);
+
+  CHECK_FALSE(model.hasObject());
+  REQUIRE(model.params().size() == 1U);
+  CHECK(model.params()[0].m_value == "2");
+  CHECK(model.view().string("units", "") == "mm");
+  CHECK_THROWS_WITH(model.object(), Catch::Matchers::ContainsSubstring("test.ebg: error: the model has no object"));
+  CHECK_THROWS_AS(model.index(), Language::Error);
+  CHECK_THROWS_AS(model.names(), Language::Error);
+
+  CHECK(Language::parse<T>("ebg 1\nobject sphere((0, 0, 0), 1)\n", "test.ebg", pool).hasObject());
+}
+
 TEMPLATE_TEST_CASE("Language: domains, their subdomains with properties, surface groups and couplings",
                    "[Language]",
                    EBGEOMETRY_TEST_PRECISIONS)
@@ -1571,7 +1596,7 @@ TEMPLATE_TEST_CASE("Language: errors are reported at their line and column, all 
      7,
      14,
      "region 'a' (named at test.ebg:3) would be in the object twice"},
-    {"ebg 1\nx = 1\n", 0, 0, "the model has no object"},
+    {"ebg 1\nx = 1\ndomain d {\n  subdomain s = a\n}\n", 3, 8, "domain 'd': the model has no object"},
     {"ebg 1\nobject sphere((0, 0, 0), 1)\nobject sphere((3, 0, 0), 1)\n", 3, 1, "a model has one object"},
     {"ebg 1\nobject sphere((0, 0, 0), 1)\ninclude(\"missing.ebg\")\n", 3, 9, "cannot open"},
     {"ebg 1\nobject overlay {\n  region a = sphere((0, 0, 0), 1)\n}\ndomain d {\n  subdomain s = b\n}\n",

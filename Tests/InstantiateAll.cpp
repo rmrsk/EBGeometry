@@ -791,6 +791,11 @@ instantiateFunctionTemplates()
     (void)Language::wrap(model, 0, "translate", {{"", "(1, 0, 0)"}});
     (void)Language::remove(model, 0);
     (void)Language::rename(model, Language::NameKind::Region, "a", "b");
+    (void)Language::usesOf(model, "r");
+    (void)Language::addParam(model, "r", "1", "Sizes");
+    (void)Language::removeParam(model, "r");
+    (void)Language::makeRegions(model);
+    (void)model.hasObject();
     (void)model.template regions<Vec3T<T>>(
       languagePool, [](const Language::Properties& a_p) { return a_p.template vector<T>("v", Vec3T<T>::zeros()); });
   }

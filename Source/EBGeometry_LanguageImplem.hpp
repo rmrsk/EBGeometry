@@ -525,6 +525,92 @@ inline constexpr const char* listAdvice =
   "combine its shapes with union(...) or bvh_union(...), or make each a region of an overlay (region name = list)";
 
 /**
+ * @brief A comment's words: the text after its `#`s, without the spaces around it.
+ * @param[in] a_text  The text.
+ * @param[in] a_begin Where the comment's `#` is.
+ * @return The words.
+ */
+inline std::string
+commentWords(const std::string& a_text, size_t a_begin)
+{
+  while (a_begin < a_text.size() && (a_text[a_begin] == '#' || a_text[a_begin] == ' ' || a_text[a_begin] == '\t')) {
+    a_begin++;
+  }
+
+  size_t end = a_text.find('\n', a_begin);
+
+  end = (end == std::string::npos) ? a_text.size() : end;
+
+  while (end > a_begin && std::isspace(static_cast<unsigned char>(a_text[end - 1])) != 0) {
+    end--;
+  }
+
+  return a_text.substr(a_begin, end - a_begin);
+}
+
+/**
+ * @brief The start of the line holding a byte.
+ */
+inline size_t
+lineStartOf(const std::string& a_text, size_t a_at)
+{
+  while (a_at > 0 && a_text[a_at - 1] != '\n') {
+    a_at--;
+  }
+
+  return a_at;
+}
+
+/**
+ * @brief Where the first character that is not a space or a tab is on the line starting at a byte (the line's end for
+ * none).
+ */
+inline size_t
+firstWordOf(const std::string& a_text, size_t a_start)
+{
+  while (a_start < a_text.size() && (a_text[a_start] == ' ' || a_text[a_start] == '\t' || a_text[a_start] == '\r')) {
+    a_start++;
+  }
+
+  return a_start;
+}
+
+/**
+ * @brief A param's group and description (Param::m_group, Param::m_description), from the comments around it: the
+ * group is the comment on the first line of the run of lines holding it (lines up to a blank one), the description the
+ * comment ending its line.
+ * @param[in]  a_text        The file's text.
+ * @param[in]  a_statement   Where the param's statement is.
+ * @param[out] a_group       The group, "" for none.
+ * @param[out] a_description The description, "" for none.
+ */
+inline void
+paramNotes(const std::string& a_text, const Span& a_statement, std::string& a_group, std::string& a_description)
+{
+  const size_t line = lineStartOf(a_text, a_statement.m_begin);
+  size_t       top  = line;
+
+  while (top > 0) {
+    const size_t above = lineStartOf(a_text, top - 1);
+    const size_t word  = firstWordOf(a_text, above);
+
+    if (word >= a_text.size() || a_text[word] == '\n') {
+      break;
+    }
+
+    top = above;
+  }
+
+  const size_t head = firstWordOf(a_text, top);
+
+  a_group = (top != line && head < a_text.size() && a_text[head] == '#') ? commentWords(a_text, head) : std::string();
+
+  const size_t after = firstWordOf(a_text, a_statement.m_end);
+
+  a_description = (after < a_text.size() && a_text[after] == '#') ? commentWords(a_text, after) : std::string();
+}
+
+/**
  * @brief Thrown when a value with an error of its own is used: the error is reported once, where it is.
  */
 struct Poisoned
@@ -878,6 +964,8 @@ template <class T>
 inline RegionNames
 Model<T>::names() const
 {
+  (void)this->index();
+
   std::vector<std::pair<const ModelDomain*, DomainSetup>> domains;
 
   for (const ModelDomain& domain : m_domains) {
@@ -1957,8 +2045,10 @@ private:
 
     Param param;
 
-    param.m_name  = a_statement.m_name;
-    param.m_span  = a_statement.m_nameSpan;
+    param.m_name = a_statement.m_name;
+    param.m_span = a_statement.m_nameSpan;
+
+    LanguageDetail::paramNotes(a_file.m_text, a_statement.m_span, param.m_group, param.m_description);
     param.m_value = a_file.m_text.substr(a_statement.m_expr.m_span.m_begin,
                                          a_statement.m_expr.m_span.m_end - a_statement.m_expr.m_span.m_begin);
 
@@ -4176,13 +4266,22 @@ private:
       }
     }
 
-    if (m_objectStatement == nullptr && !this->failed()) {
-      const Span where = m_sources.empty() ? Span{} : Span{m_sources[0].m_name, 0, 0, 0, 0};
+    // A model without an object is empty, as a modeler starts one: its params, materials, couplings and view are read;
+    // a domain, which names the object's regions, needs it.
+    const bool empty = m_objectStatement == nullptr;
 
-      this->error(where, "the model has no object: write 'object <shape>'");
+    if (empty) {
+      for (const Stmt* statement : m_domains) {
+        this->error(statement->m_nameSpan,
+                    "domain '" + statement->m_name + "': the model has no object: write 'object <shape>'");
+      }
     }
 
     this->stopOnErrors();
+
+    if (empty) {
+      return this->finishEmpty();
+    }
 
     try {
       m_model.m_object = realize(*m_object);
@@ -4215,6 +4314,35 @@ private:
       m_model.m_view = this->properties(m_viewStatement->m_properties, "the view", m_viewStatement->m_span);
 
       this->checkView();
+    }
+
+    this->stopOnErrors();
+
+    for (const Diagnostic& d : m_diagnostics) {
+      m_model.m_warnings.push_back(d);
+    }
+
+    m_model.m_sources.assign(m_sources.begin(), m_sources.end());
+
+    return std::move(m_model);
+  }
+
+  /**
+   * @brief Finish an empty model: its materials' properties checked, its couplings (which name no domain it can have)
+   * and its view read.
+   * @return The model; an Error with every diagnostic when it has errors.
+   */
+  Model<T>
+  finishEmpty()
+  {
+    for (const Stmt* statement : m_materials) {
+      (void)this->properties(statement->m_properties, "material '" + statement->m_name + "'", statement->m_nameSpan);
+    }
+
+    this->resolveCouplings();
+
+    if (m_viewStatement != nullptr) {
+      m_model.m_view = this->properties(m_viewStatement->m_properties, "the view", m_viewStatement->m_span);
     }
 
     this->stopOnErrors();
