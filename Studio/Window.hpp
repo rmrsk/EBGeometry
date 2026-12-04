@@ -746,6 +746,9 @@ private:
       else if (key == "source") {
         m_showSource = value != 0.0F;
       }
+      else if (key == "paper") {
+        m_paper = value != 0.0F;
+      }
       else if (key == "shadows") {
         m_shadows = value != 0.0F;
       }
@@ -783,6 +786,7 @@ private:
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
         << "source = " << int(m_showSource) << "\n"
+        << "paper = " << int(m_paper) << "\n"
         << "shadows = " << int(m_shadows) << "\n"
         << "ambient_occlusion = " << int(m_occlusion) << "\n"
         << "rays_per_side = " << m_raysPerSide << "\n";
@@ -1062,6 +1066,7 @@ private:
       ImGui::MenuItem("Outliner", nullptr, &m_showOutliner);
       ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
       ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
+      ImGui::MenuItem("Millimeter paper on the section plane", nullptr, &m_paper);
 
       this->styleMenus();
 
@@ -1288,7 +1293,7 @@ private:
     // The frame, and the model's text and the messages under it.
     ImGui::BeginChild("middle", ImVec2(middle, size.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
 
-    frame(a_viewer, ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y));
+    frame(a_viewer, ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y), a_model.m_units);
 
     if (m_showSource) {
       splitter("##bottom", false, ImVec2(middle, gap), m_bottom, -1.0F);
@@ -1353,7 +1358,7 @@ private:
   // over its buttons) goes to the viewer.
   template <class S>
   void
-  frame(EBGeometry::Render::Viewer<S>& a_viewer, const ImVec2 a_size)
+  frame(EBGeometry::Render::Viewer<S>& a_viewer, const ImVec2 a_size, const std::string& a_units)
   {
     using namespace EBGeometry;
 
@@ -1395,6 +1400,9 @@ private:
       }
     }
 
+    // The millimeter paper on the section plane, and its rulers, which the frame's buttons and axes stay clear of.
+    const ImVec2 margin = paper(a_viewer, draw, a_size, a_units);
+
     // The axes as the camera sees them, in the frame's lower left corner: x red, y green, z blue, each labeled past its
     // tip, the farthest drawn first.
     {
@@ -1408,7 +1416,7 @@ private:
 
       const float  unit   = ImGui::GetFontSize();
       const float  length = 2.0F * unit;
-      const ImVec2 center(m_frameAt.x + 3.0F * unit, m_frameAt.y + a_size.y - 3.0F * unit);
+      const ImVec2 center(m_frameAt.x + margin.x + 3.0F * unit, m_frameAt.y + a_size.y - 3.0F * unit);
       const ImU32  colors[3] = {IM_COL32(230, 70, 70, 255), IM_COL32(80, 190, 80, 255), IM_COL32(90, 130, 240, 255)};
       const char*  labels[3] = {"X", "Y", "Z"};
 
@@ -1480,7 +1488,7 @@ private:
                    {"Reset", Render::Key::R},
                    {"Slice", Render::Key::Z}};
 
-    ImGui::SetCursorPos(ImGui::GetStyle().ItemSpacing);
+    ImGui::SetCursorPos(ImVec2(margin.x + ImGui::GetStyle().ItemSpacing.x, margin.y + ImGui::GetStyle().ItemSpacing.y));
 
     for (const auto& button : buttons) {
       if (ImGui::SmallButton(button.m_label)) {
@@ -1495,6 +1503,339 @@ private:
     m_overFrame = ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive();
 
     ImGui::EndChild();
+  }
+
+  // A number on a ruler or in the readout: as short as reads well.
+  static std::string
+  shortNumber(const double a_value)
+  {
+    char text[32];
+
+    std::snprintf(text, sizeof(text), "%.4g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
+
+    return text;
+  }
+
+  // An axis's name when a direction is one ("x", "-z"), else "".
+  template <class T>
+  static std::string
+  axisName(const EBGeometry::Vec3T<T>& a_direction)
+  {
+    for (int k = 0; k < 3; k++) {
+      if (std::abs(std::abs(double(a_direction[k])) - 1.0) < 1e-6) {
+        return std::string(a_direction[k] < T(0) ? "-" : "") + "xyz"[k];
+      }
+    }
+
+    return "";
+  }
+
+  // Millimeter paper on the section plane: lines every step (a power of ten, the finest at least a few screen units
+  // apart), every fifth one darker and every tenth darker still, at whole multiples of the step in the plane's own
+  // coordinates. Those are the scene's coordinates along the plane's two directions, which are the scene's axes for a
+  // plane across one (a plane at an angle takes two directions square to its normal, from the axes). Rulers along the
+  // frame's top and left edges number the darkest lines, and the point under the cursor is read out in the scene's
+  // coordinates, with the units the view block names. Drawn over the frame where the whole frame looks onto the plane
+  // (the slice view, or a plane facing the camera); returns the room the rulers take at the frame's top left.
+  template <class S>
+  ImVec2
+  paper(EBGeometry::Render::Viewer<S>& a_viewer, ImDrawList* a_draw, const ImVec2 a_size, const std::string& a_units)
+  {
+    using namespace EBGeometry;
+    using T = ShapePrecision<S>;
+
+    Vec3T<T> point;
+    Vec3T<T> normal;
+
+    if (!m_paper || !a_viewer.sectionPlane(point, normal)) {
+      return ImVec2(0.0F, 0.0F);
+    }
+
+    // The plane's directions: from the axes, then turned to read left to right and bottom to top on screen.
+    Vec3T<T> forward;
+    Vec3T<T> right;
+    Vec3T<T> up;
+
+    a_viewer.camera().frame(forward, right, up);
+
+    const Vec3T<T> helper = (std::abs(normal[1]) < T(0.9)) ? Vec3T<T>(T(0), T(1), T(0)) : Vec3T<T>(T(0), T(0), T(1));
+
+    Vec3T<T> u = cross(helper, normal);
+
+    u = u / u.length();
+
+    Vec3T<T> v = cross(normal, u);
+
+    u = (dot(u, right) < T(0)) ? -u : u;
+    v = (dot(v, up) < T(0)) ? -v : v;
+
+    // The plane's origin: the scene's origin moved onto it, so that a plane across an axis reads the scene's
+    // coordinates.
+    const Vec3T<T> origin = dot(point, normal) * normal;
+
+    // Screen units from a point of the plane, its coordinates (a, b), and back.
+    const auto onScreen = [&](const double a_a, const double a_b, ImVec2& a_at) {
+      float x = 0.0F;
+      float y = 0.0F;
+
+      if (!a_viewer.project(origin + T(a_a) * u + T(a_b) * v, x, y)) {
+        return false;
+      }
+
+      a_at = ImVec2(m_frameAt.x + x / m_scale, m_frameAt.y + y / m_scale);
+
+      return true;
+    };
+
+    const auto onPlane = [&](const ImVec2 a_at, double& a_a, double& a_b) {
+      Vec3T<T> from;
+      Vec3T<T> along;
+
+      a_viewer.ray((a_at.x - m_frameAt.x) * m_scale, (a_at.y - m_frameAt.y) * m_scale, from, along);
+
+      const T rate = dot(along, normal);
+
+      if (std::abs(rate) < T(1e-6)) {
+        return false;
+      }
+
+      const T t = dot(point - from, normal) / rate;
+
+      if (!a_viewer.camera().m_orthographic && t < T(0)) {
+        return false;
+      }
+
+      const Vec3T<T> hit = from + t * along;
+
+      a_a = double(dot(hit - origin, u));
+      a_b = double(dot(hit - origin, v));
+
+      return true;
+    };
+
+    // The part of the plane the frame shows: its corners met with the plane, all four, or no paper.
+    const ImVec2 corners[4] = {m_frameAt,
+                               ImVec2(m_frameAt.x + a_size.x, m_frameAt.y),
+                               ImVec2(m_frameAt.x, m_frameAt.y + a_size.y),
+                               ImVec2(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y)};
+
+    double aLow  = 1e300;
+    double aHigh = -1e300;
+    double bLow  = 1e300;
+    double bHigh = -1e300;
+
+    for (const ImVec2& corner : corners) {
+      double a = 0.0;
+      double b = 0.0;
+
+      if (!onPlane(corner, a, b)) {
+        return ImVec2(0.0F, 0.0F);
+      }
+
+      aLow  = std::min(aLow, a);
+      aHigh = std::max(aHigh, a);
+      bLow  = std::min(bLow, b);
+      bHigh = std::max(bHigh, b);
+    }
+
+    // The step: a power of ten, the finest lines at least six screen units apart.
+    double middleA = 0.5 * (aLow + aHigh);
+    double middleB = 0.5 * (bLow + bHigh);
+
+    ImVec2 here;
+    ImVec2 there;
+
+    if (!onScreen(middleA, middleB, here) || !onScreen(middleA + 1.0, middleB, there)) {
+      return ImVec2(0.0F, 0.0F);
+    }
+
+    const double perUnit = std::max(double(std::hypot(there.x - here.x, there.y - here.y)), 1e-12);
+    const double finest  = 6.0 * double(ImGui::GetStyle().FontScaleDpi);
+    const double step    = std::pow(10.0, std::ceil(std::log10(finest / perUnit)));
+
+    // The lines, in the theme's accent of a pale cyan, the finest faint.
+    const ImU32 faint  = IM_COL32(110, 200, 225, 45);
+    const ImU32 middle = IM_COL32(110, 200, 225, 85);
+    const ImU32 strong = IM_COL32(110, 200, 225, 150);
+    const float width  = ImGui::GetStyle().FontScaleDpi;
+
+    const auto classOf = [](const long a_index) { return (a_index % 10 == 0) ? 2 : (a_index % 5 == 0) ? 1 : 0; };
+
+    const long aFirst = long(std::ceil(aLow / step));
+    const long aLast  = long(std::floor(aHigh / step));
+    const long bFirst = long(std::ceil(bLow / step));
+    const long bLast  = long(std::floor(bHigh / step));
+
+    if (aLast - aFirst > 2000 || bLast - bFirst > 2000) {
+      return ImVec2(0.0F, 0.0F);
+    }
+
+    // Each line's ends on screen, for the rulers too.
+    struct Line
+    {
+      ImVec2 m_from;
+      ImVec2 m_to;
+      double m_value;
+      int    m_class;
+    };
+
+    std::vector<Line> across;
+    std::vector<Line> along;
+
+    for (long i = aFirst; i <= aLast; i++) {
+      Line line{ImVec2(), ImVec2(), double(i) * step, classOf(i)};
+
+      if (onScreen(line.m_value, bLow, line.m_from) && onScreen(line.m_value, bHigh, line.m_to)) {
+        across.push_back(line);
+      }
+    }
+
+    for (long i = bFirst; i <= bLast; i++) {
+      Line line{ImVec2(), ImVec2(), double(i) * step, classOf(i)};
+
+      if (onScreen(aLow, line.m_value, line.m_from) && onScreen(aHigh, line.m_value, line.m_to)) {
+        along.push_back(line);
+      }
+    }
+
+    for (int c = 0; c < 3; c++) {
+      for (const std::vector<Line>* lines : {&across, &along}) {
+        for (const Line& line : *lines) {
+          if (line.m_class == c) {
+            a_draw->AddLine(line.m_from, line.m_to, (c == 2) ? strong : (c == 1) ? middle : faint, width);
+          }
+        }
+      }
+    }
+
+    // The rulers: a band along the top numbering the lines across it, one along the left numbering the others.
+    const float  unit = ImGui::GetFontSize();
+    const float  high = 1.4F * unit;
+    const float  wide = ImGui::CalcTextSize("-00000").x + 0.6F * unit;
+    const ImU32  band = ImGui::GetColorU32(ImGuiCol_WindowBg, 0.92F);
+    const ImU32  ink  = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImU32  mark = ImGui::GetColorU32(ImGuiCol_SliderGrab);
+    const ImVec2 inner(m_frameAt.x + wide, m_frameAt.y + high);
+
+    a_draw->AddRectFilled(m_frameAt, ImVec2(m_frameAt.x + a_size.x, inner.y), band);
+    a_draw->AddRectFilled(ImVec2(m_frameAt.x, inner.y), ImVec2(inner.x, m_frameAt.y + a_size.y), band);
+
+    // Where a line meets the ruler's edge: across, at x along the top edge; along, at y along the left edge.
+    const auto meet = [](const Line& a_line, const bool a_top, const ImVec2 a_edge, float& a_at) {
+      const float from = a_top ? a_line.m_from.y : a_line.m_from.x;
+      const float to   = a_top ? a_line.m_to.y : a_line.m_to.x;
+      const float edge = a_top ? a_edge.y : a_edge.x;
+
+      if ((from - edge) * (to - edge) > 0.0F || from == to) {
+        return false;
+      }
+
+      const float f = (edge - from) / (to - from);
+
+      a_at = a_top ? a_line.m_from.x + f * (a_line.m_to.x - a_line.m_from.x)
+                   : a_line.m_from.y + f * (a_line.m_to.y - a_line.m_from.y);
+
+      return true;
+    };
+
+    for (const Line& line : across) {
+      float x = 0.0F;
+
+      if (!meet(line, true, inner, x) || x < inner.x) {
+        continue;
+      }
+
+      const float length = high * ((line.m_class == 2) ? 0.55F : (line.m_class == 1) ? 0.35F : 0.2F);
+
+      a_draw->AddLine(ImVec2(x, inner.y), ImVec2(x, inner.y - length), ink, width);
+
+      if (line.m_class == 2) {
+        const std::string text = shortNumber(line.m_value);
+
+        a_draw->AddText(ImVec2(x + 0.15F * unit, m_frameAt.y), ink, text.c_str());
+      }
+    }
+
+    for (const Line& line : along) {
+      float y = 0.0F;
+
+      if (!meet(line, false, inner, y) || y < inner.y) {
+        continue;
+      }
+
+      const float length = wide * ((line.m_class == 2) ? 0.3F : (line.m_class == 1) ? 0.2F : 0.12F);
+
+      a_draw->AddLine(ImVec2(inner.x, y), ImVec2(inner.x - length, y), ink, width);
+
+      if (line.m_class == 2) {
+        const std::string text = shortNumber(line.m_value);
+
+        a_draw->AddText(ImVec2(m_frameAt.x + 0.15F * unit, y - unit), ink, text.c_str());
+      }
+    }
+
+    // The corner: the plane's two directions and the units.
+    const std::string uName = axisName(u);
+    const std::string vName = axisName(v);
+    const std::string head  = (uName.empty() ? "u" : uName) + "  " + (vName.empty() ? "v" : vName);
+
+    a_draw->AddText(ImVec2(m_frameAt.x + 0.15F * unit, m_frameAt.y), mark, head.c_str());
+
+    if (!a_units.empty()) {
+      a_draw->AddText(ImVec2(m_frameAt.x + 0.15F * unit, m_frameAt.y + high), mark, a_units.c_str());
+    }
+
+    // The point under the cursor: a cross through it, its places on the rulers, and its coordinates beside it.
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    double       a     = 0.0;
+    double       b     = 0.0;
+
+    if (m_overFrame && mouse.x > inner.x && mouse.y > inner.y && onPlane(mouse, a, b)) {
+      ImVec2 left;
+      ImVec2 rightEnd;
+      ImVec2 bottom;
+      ImVec2 top;
+
+      if (onScreen(aLow, b, left) && onScreen(aHigh, b, rightEnd) && onScreen(a, bLow, bottom) &&
+          onScreen(a, bHigh, top)) {
+        a_draw->AddLine(left, rightEnd, mark, width);
+        a_draw->AddLine(bottom, top, mark, width);
+      }
+
+      a_draw->AddTriangleFilled(ImVec2(mouse.x, inner.y),
+                                ImVec2(mouse.x - 0.3F * unit, inner.y - 0.45F * unit),
+                                ImVec2(mouse.x + 0.3F * unit, inner.y - 0.45F * unit),
+                                mark);
+      a_draw->AddTriangleFilled(ImVec2(inner.x, mouse.y),
+                                ImVec2(inner.x - 0.45F * unit, mouse.y - 0.3F * unit),
+                                ImVec2(inner.x - 0.45F * unit, mouse.y + 0.3F * unit),
+                                mark);
+
+      const Vec3T<T> at = origin + T(a) * u + T(b) * v;
+
+      std::string text = "x " + shortNumber(double(at[0])) + "   y " + shortNumber(double(at[1])) + "   z " +
+                         shortNumber(double(at[2])) + (a_units.empty() ? "" : "  " + a_units);
+
+      if (uName.empty() || vName.empty()) {
+        text += "\n(u, v) = (" + shortNumber(a) + ", " + shortNumber(b) + ")";
+      }
+
+      ImGui::PushFont(m_mono, 0.0F);
+
+      const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+      const ImVec2 at0(std::min(mouse.x + 0.8F * unit, m_frameAt.x + a_size.x - size.x - 0.6F * unit),
+                       std::min(mouse.y + 0.8F * unit, m_frameAt.y + a_size.y - size.y - 0.6F * unit));
+
+      a_draw->AddRectFilled(ImVec2(at0.x - 0.3F * unit, at0.y - 0.2F * unit),
+                            ImVec2(at0.x + size.x + 0.3F * unit, at0.y + size.y + 0.2F * unit),
+                            band,
+                            0.2F * unit);
+      a_draw->AddText(at0, ink, text.c_str());
+
+      ImGui::PopFont();
+    }
+
+    return ImVec2(wide, high);
   }
 
   // The messages, pinned first, and the model's text files, a tab each.
@@ -2158,6 +2499,9 @@ private:
 
   // Whether the floor follows the theme.
   bool m_lookFollows = true;
+
+  // Whether the section plane is drawn as millimeter paper, with rulers and the cursor's coordinates.
+  bool m_paper = true;
 
   // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and one
   // ray per pixel.
