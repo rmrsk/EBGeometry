@@ -994,7 +994,7 @@ private:
 
           if (ImGui::BeginTabItem("Surface groups")) {
             ImGui::BeginChild("groups");
-            pickingPane(a_viewer);
+            surfaceGroupsPane(a_viewer, a_model.m_numRegions);
             ImGui::EndChild();
             ImGui::EndTabItem();
           }
