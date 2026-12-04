@@ -58,70 +58,15 @@ inline constexpr const char* regionBVHUses =
 inline const std::vector<std::string>&
 builtinNames()
 {
-  static const std::vector<std::string> names{"plane",
-                                              "sphere",
-                                              "box",
-                                              "torus",
-                                              "cylinder",
-                                              "infinite_cylinder",
-                                              "capsule",
-                                              "infinite_cone",
-                                              "cone",
-                                              "rounded_box",
-                                              "perlin",
-                                              "rounded_cylinder",
-                                              "ellipsoid",
-                                              "capped_cone",
-                                              "round_cone",
-                                              "polygon_prism",
-                                              "tube",
-                                              "capped_torus",
-                                              "cut_sphere",
-                                              "cut_hollow_sphere",
-                                              "wedge",
-                                              "tetrahedron",
-                                              "octahedron",
-                                              "dodecahedron",
-                                              "icosahedron",
-                                              "pyramid",
-                                              "convex_polyhedron",
-                                              "box_frame",
-                                              "hyperboloid",
-                                              "hyperboloid_two_sheets",
-                                              "paraboloid",
-                                              "superellipsoid",
-                                              "solid_angle",
-                                              "vesica",
-                                              "helix",
-                                              "lattice",
-                                              "profile",
-                                              "arc",
-                                              "quad",
-                                              "cubic",
-                                              "revolve",
-                                              "extrude",
-                                              "mesh",
-                                              "meshes",
-                                              "union",
-                                              "bvh_union",
-                                              "smooth_union",
-                                              "intersection",
-                                              "smooth_intersection",
-                                              "difference",
-                                              "bvh_difference",
-                                              "smooth_difference",
-                                              "complement",
-                                              "translate",
-                                              "rotate",
-                                              "scale",
-                                              "reflect",
-                                              "offset",
-                                              "annular",
-                                              "elongate",
-                                              "blur",
-                                              "mollify",
-                                              "repeat",
-                                              "label"};
+  static const std::vector<std::string> names = [] {
+    std::vector<std::string> all;
+
+    for (const BuiltinSpec& spec : builtins()) {
+      all.emplace_back(spec.m_name);
+    }
+
+    return all;
+  }();
 
   return names;
 }
@@ -589,40 +534,12 @@ struct Poisoned
 /**
  * @brief What an argument of a built-in must be.
  */
-enum class Kind : uint8_t
-{
-  Number,       ///< A number.
-  Vector,       ///< A vector.
-  String,       ///< A string.
-  Bool,         ///< true or false.
-  Shape,        ///< A shape.
-  Axis,         ///< "x", "y" or "z".
-  AxisOrVector, ///< An axis or a vector.
-  Count,        ///< A whole number, 0 or more.
-  Profile,      ///< A profile, from profile(...).
-  Shapes        ///< The remaining positional arguments, each a shape.
-};
+using Kind = ArgKind;
 
 /**
- * @brief An argument of a built-in: its name and kind, and whether it may be left out.
+ * @brief An argument of a built-in.
  */
-struct Spec
-{
-  /**
-   * @brief The name.
-   */
-  const char* m_name;
-
-  /**
-   * @brief The kind.
-   */
-  Kind m_kind;
-
-  /**
-   * @brief Whether it may be left out.
-   */
-  bool m_optional = false;
-};
+using Spec = ArgSpec;
 
 } // namespace LanguageDetail
 
@@ -1647,6 +1564,70 @@ private:
     for (size_t k = 0; k < sites.size(); k++) {
       sites[k].m_uses = static_cast<uint32_t>(places[k].size());
     }
+
+    this->findNodeCalls();
+  }
+
+  /**
+   * @brief The object's nodes, in ExprIndex's numbering.
+   * @param[in]     a_node  The node.
+   * @param[in,out] a_nodes The nodes.
+   */
+  static void
+  nodesInOrder(const ExprDetail::Node<T>& a_node, std::vector<const ExprDetail::Node<T>*>& a_nodes)
+  {
+    a_nodes.push_back(&a_node);
+
+    for (const Expr<T>& child : a_node.m_children) {
+      nodesInOrder(child.node(), a_nodes);
+    }
+  }
+
+  /**
+   * @brief Find the call making each node of the object (Model::m_nodeCalls): the widest call whose shape is that very
+   * node; for a node no call made as it is (a labeled shape, a region's operand, named for its overlay), a leaf's shape
+   * call, or else its site's.
+   */
+  void
+  findNodeCalls()
+  {
+    std::unordered_map<const ExprDetail::Node<T>*, Span> made;
+
+    for (const auto& [span, shape] : m_calls) {
+      if (!shape->m_expr.has_value()) {
+        continue;
+      }
+
+      const auto [at, added] = made.emplace(&shape->m_expr->node(), span);
+
+      if (!added && span.m_end - span.m_begin > at->second.m_end - at->second.m_begin) {
+        at->second = span;
+      }
+    }
+
+    const ExprIndex<T>& index = *m_model.m_index;
+
+    std::vector<const ExprDetail::Node<T>*> nodes;
+
+    nodesInOrder(m_model.m_object->node(), nodes);
+
+    m_model.m_nodeCalls.assign(index.getNumNodes(), Span{});
+
+    for (uint32_t n = 0; n < index.getNumNodes() && n < nodes.size(); n++) {
+      const auto                         at   = made.find(nodes[n]);
+      const typename ExprIndex<T>::Node& node = index.getNode(n);
+
+      if (at != made.end()) {
+        m_model.m_nodeCalls[n] = at->second;
+      }
+      else if (node.m_numLeaves == 1U && index.getLeafNode(node.m_firstLeaf) == n &&
+               m_model.siteOfLeaf(node.m_firstLeaf) != nullptr) {
+        m_model.m_nodeCalls[n] = m_model.siteOfLeaf(node.m_firstLeaf)->m_span;
+      }
+      else if (m_model.siteOfNode(n) != nullptr) {
+        m_model.m_nodeCalls[n] = m_model.siteOfNode(n)->m_span;
+      }
+    }
   }
 
   /**
@@ -2331,6 +2312,17 @@ private:
     throw Error(a_node.m_span,
                 std::string("cannot compute ") + LanguageDetail::valueTypeName<T>(a.m_type) + " " + symbol + " " +
                   LanguageDetail::valueTypeName<T>(b.m_type));
+  }
+
+  /**
+   * @brief A built-in's arguments, from the table every call is checked against.
+   * @param[in] a_name The built-in's name.
+   * @return Its arguments.
+   */
+  static const Specs&
+  argsOf(std::string_view a_name)
+  {
+    return Language::builtin(a_name)->m_args;
   }
 
   /**
@@ -3112,33 +3104,28 @@ private:
 
     // Shapes.
     if (name == "plane") {
-      const Bound b = this->bind(a_call, name, {{"point", Kind::Vector}, {"normal", Kind::Vector}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name, PlaneSDF<T>(vector(b.m_values[0]), vector(b.m_values[1])), {}, span);
     }
     if (name == "sphere") {
-      const Bound b = this->bind(a_call, name, {{"center", Kind::Vector}, {"radius", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name, SphereSDF<T>(vector(b.m_values[0]), number(b.m_values[1])), {}, span);
     }
     if (name == "box") {
-      const Bound b = this->bind(a_call, name, {{"lo_corner", Kind::Vector}, {"hi_corner", Kind::Vector}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name, BoxSDF<T>(vector(b.m_values[0]), vector(b.m_values[1])), partNames(name), span);
     }
     if (name == "torus") {
-      const Bound b =
-        this->bind(a_call,
-                   name,
-                   {{"center", Kind::Vector}, {"major_radius", Kind::Number}, {"minor_radius", Kind::Number}},
-                   a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(
         name, TorusSDF<T>(vector(b.m_values[0]), number(b.m_values[1]), number(b.m_values[2])), {}, span);
     }
     if (name == "cylinder") {
-      const Bound b = this->bind(
-        a_call, name, {{"center1", Kind::Vector}, {"center2", Kind::Vector}, {"radius", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          CylinderSDF<T>(vector(b.m_values[0]), vector(b.m_values[1]), number(b.m_values[2])),
@@ -3146,15 +3133,13 @@ private:
                          span);
     }
     if (name == "infinite_cylinder") {
-      const Bound b =
-        this->bind(a_call, name, {{"center", Kind::Vector}, {"radius", Kind::Number}, {"axis", Kind::Axis}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(
         name, InfiniteCylinderSDF<T>(vector(b.m_values[0]), number(b.m_values[1]), axis(b.m_values[2])), {}, span);
     }
     if (name == "capsule") {
-      const Bound b =
-        this->bind(a_call, name, {{"tip1", Kind::Vector}, {"tip2", Kind::Vector}, {"radius", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          CapsuleSDF<T>(vector(b.m_values[0]), vector(b.m_values[1]), number(b.m_values[2])),
@@ -3162,20 +3147,18 @@ private:
                          span);
     }
     if (name == "infinite_cone") {
-      const Bound b = this->bind(a_call, name, {{"tip", Kind::Vector}, {"angle", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name, InfiniteConeSDF<T>(vector(b.m_values[0]), number(b.m_values[1])), {}, span);
     }
     if (name == "cone") {
-      const Bound b =
-        this->bind(a_call, name, {{"tip", Kind::Vector}, {"height", Kind::Number}, {"angle", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(
         name, ConeSDF<T>(vector(b.m_values[0]), number(b.m_values[1]), number(b.m_values[2])), partNames(name), span);
     }
     if (name == "rounded_box") {
-      const Bound b = this->bind(
-        a_call, name, {{"center", Kind::Vector}, {"size", Kind::Vector}, {"curvature", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          RoundedBoxSDF<T>(vector(b.m_values[0]), vector(b.m_values[1]), number(b.m_values[2])),
@@ -3183,13 +3166,7 @@ private:
                          span);
     }
     if (name == "perlin") {
-      const Bound b = this->bind(a_call,
-                                 name,
-                                 {{"noise_amplitude", Kind::Number},
-                                  {"noise_frequency", Kind::Vector},
-                                  {"noise_persistence", Kind::Number},
-                                  {"noise_octaves", Kind::Count}},
-                                 a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          PerlinSDF<T>(number(b.m_values[0]),
@@ -3200,11 +3177,7 @@ private:
                          span);
     }
     if (name == "rounded_cylinder") {
-      const Bound b = this->bind(
-        a_call,
-        name,
-        {{"center", Kind::Vector}, {"radius", Kind::Number}, {"curvature", Kind::Number}, {"height", Kind::Number}},
-        a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          RoundedCylinderSDF<T>(
@@ -3213,16 +3186,12 @@ private:
                          span);
     }
     if (name == "ellipsoid") {
-      const Bound b = this->bind(a_call, name, {{"center", Kind::Vector}, {"radii", Kind::Vector}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name, EllipsoidSDF<T>(vector(b.m_values[0]), vector(b.m_values[1])), {}, span);
     }
     if (name == "capped_cone" || name == "round_cone") {
-      const Bound b = this->bind(
-        a_call,
-        name,
-        {{"center1", Kind::Vector}, {"center2", Kind::Vector}, {"radius1", Kind::Number}, {"radius2", Kind::Number}},
-        a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const Vec3T<T> c1 = vector(b.m_values[0]);
       const Vec3T<T> c2 = vector(b.m_values[1]);
@@ -3236,14 +3205,7 @@ private:
       return this->plain(name, RoundConeSDF<T>(c1, c2, r1, r2), partNames(name), span);
     }
     if (name == "polygon_prism") {
-      const Bound b = this->bind(a_call,
-                                 name,
-                                 {{"center1", Kind::Vector},
-                                  {"center2", Kind::Vector},
-                                  {"radius", Kind::Number},
-                                  {"sides", Kind::Count},
-                                  {"vertex_direction", Kind::Vector}},
-                                 a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const auto sides = static_cast<unsigned>(b.m_values[3]->m_number);
 
@@ -3260,13 +3222,7 @@ private:
         span);
     }
     if (name == "tube") {
-      const Bound b = this->bind(a_call,
-                                 name,
-                                 {{"center1", Kind::Vector},
-                                  {"center2", Kind::Vector},
-                                  {"inner_radius", Kind::Number},
-                                  {"outer_radius", Kind::Number}},
-                                 a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(
         name,
@@ -3275,13 +3231,7 @@ private:
         span);
     }
     if (name == "capped_torus") {
-      const Bound b = this->bind(a_call,
-                                 name,
-                                 {{"center", Kind::Vector},
-                                  {"major_radius", Kind::Number},
-                                  {"minor_radius", Kind::Number},
-                                  {"angle", Kind::Number}},
-                                 a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(
         name,
@@ -3290,8 +3240,7 @@ private:
         span);
     }
     if (name == "cut_sphere") {
-      const Bound b = this->bind(
-        a_call, name, {{"center", Kind::Vector}, {"radius", Kind::Number}, {"height", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          CutSphereSDF<T>(vector(b.m_values[0]), number(b.m_values[1]), number(b.m_values[2])),
@@ -3299,11 +3248,7 @@ private:
                          span);
     }
     if (name == "cut_hollow_sphere") {
-      const Bound b = this->bind(
-        a_call,
-        name,
-        {{"center", Kind::Vector}, {"radius", Kind::Number}, {"height", Kind::Number}, {"thickness", Kind::Number}},
-        a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          CutHollowSphereSDF<T>(
@@ -3312,12 +3257,12 @@ private:
                          span);
     }
     if (name == "wedge") {
-      const Bound b = this->bind(a_call, name, {{"tip", Kind::Vector}, {"angle", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name, WedgeSDF<T>(vector(b.m_values[0]), number(b.m_values[1])), partNames(name), span);
     }
     if (name == "tetrahedron" || name == "octahedron" || name == "dodecahedron" || name == "icosahedron") {
-      const Bound b = this->bind(a_call, name, {{"center", Kind::Vector}, {"radius", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const Vec3T<T> center = vector(b.m_values[0]);
       const T        radius = number(b.m_values[1]);
@@ -3331,14 +3276,7 @@ private:
       return this->plain(name, solid, partNames(name, solid.getNumFaces()), span);
     }
     if (name == "pyramid") {
-      const Bound b = this->bind(a_call,
-                                 name,
-                                 {{"base_center", Kind::Vector},
-                                  {"apex", Kind::Vector},
-                                  {"radius", Kind::Number},
-                                  {"sides", Kind::Count},
-                                  {"vertex_direction", Kind::Vector}},
-                                 a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const auto sides = static_cast<unsigned>(b.m_values[3]->m_number);
 
@@ -3350,21 +3288,21 @@ private:
         span);
     }
     if (name == "revolve") {
-      const Bound b = this->bind(a_call, name, {{"profile", Kind::Profile}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const ProfileSDF<T> solid = ProfileSDF<T>::revolve(*b.m_values[0]->m_profile);
 
       return this->plain(name, solid, partNames(name, solid.getNumParts()), span);
     }
     if (name == "extrude") {
-      const Bound b = this->bind(a_call, name, {{"profile", Kind::Profile}, {"height", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const ProfileSDF<T> solid = ProfileSDF<T>::extrude(*b.m_values[0]->m_profile, number(b.m_values[1]));
 
       return this->plain(name, solid, partNames(name, solid.getNumParts() - 2U), span);
     }
     if (name == "convex_polyhedron") {
-      const Bound b = this->bind(a_call, name, {{"planes", Kind::Shapes}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       std::vector<PlaneSDF<T>> planes;
 
@@ -3383,8 +3321,7 @@ private:
         name, ConvexPolyhedronSDF<T>(planes), partNames(name, static_cast<uint32_t>(planes.size())), span);
     }
     if (name == "box_frame") {
-      const Bound b = this->bind(
-        a_call, name, {{"lo_corner", Kind::Vector}, {"hi_corner", Kind::Vector}, {"thickness", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          BoxFrameSDF<T>(vector(b.m_values[0]), vector(b.m_values[1]), number(b.m_values[2])),
@@ -3393,11 +3330,7 @@ private:
     }
     if (name == "hyperboloid" || name == "hyperboloid_two_sheets") {
       const bool  one = name == "hyperboloid";
-      const Bound b =
-        this->bind(a_call,
-                   name,
-                   {{"center", Kind::Vector}, {one ? "waist" : "tip_distance", Kind::Number}, {"angle", Kind::Number}},
-                   a_args);
+      const Bound b   = this->bind(a_call, name, argsOf(name), a_args);
 
       const Vec3T<T> center = vector(b.m_values[0]);
       const T        size   = number(b.m_values[1]);
@@ -3410,16 +3343,12 @@ private:
                          span);
     }
     if (name == "paraboloid") {
-      const Bound b = this->bind(a_call, name, {{"tip", Kind::Vector}, {"tip_radius", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name, QuadricSDF<T>::paraboloid(vector(b.m_values[0]), number(b.m_values[1])), {}, span);
     }
     if (name == "superellipsoid") {
-      const Bound b = this->bind(
-        a_call,
-        name,
-        {{"center", Kind::Vector}, {"radii", Kind::Vector}, {"exponent1", Kind::Number}, {"exponent2", Kind::Number}},
-        a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          SuperellipsoidSDF<T>(
@@ -3428,8 +3357,7 @@ private:
                          span);
     }
     if (name == "solid_angle") {
-      const Bound b =
-        this->bind(a_call, name, {{"center", Kind::Vector}, {"radius", Kind::Number}, {"angle", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          SolidAngleSDF<T>(vector(b.m_values[0]), number(b.m_values[1]), number(b.m_values[2])),
@@ -3437,22 +3365,13 @@ private:
                          span);
     }
     if (name == "vesica") {
-      const Bound b =
-        this->bind(a_call, name, {{"tip1", Kind::Vector}, {"tip2", Kind::Vector}, {"radius", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(
         name, VesicaSDF<T>(vector(b.m_values[0]), vector(b.m_values[1]), number(b.m_values[2])), {}, span);
     }
     if (name == "helix") {
-      const Bound b = this->bind(a_call,
-                                 name,
-                                 {{"center1", Kind::Vector},
-                                  {"center2", Kind::Vector},
-                                  {"helix_radius", Kind::Number},
-                                  {"turns", Kind::Number},
-                                  {"tube_radius", Kind::Number},
-                                  {"start_direction", Kind::Vector}},
-                                 a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return this->plain(name,
                          HelixSDF<T>(vector(b.m_values[0]),
@@ -3465,8 +3384,7 @@ private:
                          span);
     }
     if (name == "lattice") {
-      const Bound b = this->bind(
-        a_call, name, {{"kind", Kind::String}, {"cell_size", Kind::Vector}, {"thickness", Kind::Number}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       using LK = typename LatticeSDF<T>::Kind;
 
@@ -3499,7 +3417,7 @@ private:
 
     // Operations.
     if (name == "union" || name == "bvh_union" || name == "intersection") {
-      const Bound b = this->bind(a_call, name, {{"shapes", Kind::Shapes}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       this->atLeastTwo(a_call, name, b);
 
@@ -3521,13 +3439,7 @@ private:
     if (name == "smooth_union" || name == "smooth_intersection") {
       const bool unite = name == "smooth_union";
 
-      Specs specs{{"shapes", Kind::Shapes}, {"smooth", Kind::Number}, {"blend", Kind::String, true}};
-
-      if (unite) {
-        specs.push_back({"bvh", Kind::Bool, true});
-      }
-
-      const Bound b = this->bind(a_call, name, specs, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       this->atLeastTwo(a_call, name, b);
 
@@ -3553,14 +3465,7 @@ private:
     if (name == "difference" || name == "bvh_difference" || name == "smooth_difference") {
       const bool smooth = name == "smooth_difference";
 
-      Specs specs{{"a", Kind::Shape}, {"shapes", Kind::Shapes}};
-
-      if (smooth) {
-        specs.push_back({"smooth", Kind::Number});
-        specs.push_back({"blend", Kind::String, true});
-      }
-
-      const Bound b = this->bind(a_call, name, specs, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       if (b.m_shapes.empty()) {
         throw Error(span, name + " takes a shape and one or more shapes to remove from it");
@@ -3594,28 +3499,12 @@ private:
                      partition);
     }
     if (name == "complement") {
-      const Bound b = this->bind(a_call, name, {{"a", Kind::Shape}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return composed(Complement(operand(b.m_values[0], name, false)), span, false, b.m_values[0]->m_shape->m_names);
     }
     if (name == "translate" || name == "scale" || name == "reflect" || name == "rotate") {
-      Specs specs{{"a", Kind::Shape}};
-
-      if (name == "translate") {
-        specs.push_back({"shift", Kind::Vector});
-      }
-      else if (name == "scale") {
-        specs.push_back({"factor", Kind::Number});
-      }
-      else if (name == "reflect") {
-        specs.push_back({"axis", Kind::Axis});
-      }
-      else {
-        specs.push_back({"degrees", Kind::Number});
-        specs.push_back({"axis", Kind::AxisOrVector});
-      }
-
-      const Bound b = this->bind(a_call, name, specs, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const Expr<T> a         = operand(b.m_values[0], name, true);
       const bool    partition = b.m_values[0]->m_shape->m_partition;
@@ -3648,10 +3537,7 @@ private:
       return moved(Rotate(a, number(b.m_values[1]), axis(b.m_values[2])));
     }
     if (name == "offset" || name == "annular" || name == "elongate") {
-      const Kind  kind = name == "elongate" ? Kind::Vector : Kind::Number;
-      const char* arg  = name == "offset" ? "offset" : (name == "annular" ? "delta" : "elongation");
-
-      const Bound b = this->bind(a_call, name, {{"a", Kind::Shape}, {arg, kind}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const Expr<T> a     = operand(b.m_values[0], name, false);
       const auto&   names = b.m_values[0]->m_shape->m_names;
@@ -3666,8 +3552,7 @@ private:
       return composed(Elongate(a, vector(b.m_values[1])), span, false, names);
     }
     if (name == "blur") {
-      const Bound b =
-        this->bind(a_call, name, {{"a", Kind::Shape}, {"blur", Kind::Number}, {"alpha", Kind::Number, true}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       const T alpha = b.m_values[2] != nullptr ? number(b.m_values[2]) : T(0.5);
 
@@ -3677,8 +3562,7 @@ private:
                       b.m_values[0]->m_shape->m_names);
     }
     if (name == "mollify") {
-      const Bound b =
-        this->bind(a_call, name, {{"a", Kind::Shape}, {"dist", Kind::Number}, {"samples", Kind::Count}}, a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return composed(Mollify(operand(b.m_values[0], name, false),
                               number(b.m_values[1]),
@@ -3688,11 +3572,7 @@ private:
                       b.m_values[0]->m_shape->m_names);
     }
     if (name == "repeat") {
-      const Bound b = this->bind(
-        a_call,
-        name,
-        {{"a", Kind::Shape}, {"period", Kind::Vector}, {"repeat_lo", Kind::Vector}, {"repeat_hi", Kind::Vector}},
-        a_args);
+      const Bound b = this->bind(a_call, name, argsOf(name), a_args);
 
       return composed(
         FiniteRepetition(
@@ -3738,14 +3618,7 @@ private:
   V
   mesh(const Node& a_call, const std::vector<Arg>& a_args)
   {
-    const Bound b = this->bind(a_call,
-                               "mesh",
-                               {{"file", Kind::String},
-                                {"kind", Kind::String, true},
-                                {"groups", Kind::Bool, true},
-                                {"on_defect", Kind::String, true},
-                                {"parts", Kind::String, true}},
-                               a_args);
+    const Bound b = this->bind(a_call, "mesh", argsOf("mesh"), a_args);
 
     const std::string kind   = b.m_values[1] != nullptr ? b.m_values[1]->m_string : "triangles";
     const bool        groups = b.m_values[2] == nullptr || b.m_values[2]->m_number != 0.0;
@@ -3900,13 +3773,7 @@ private:
   V
   meshes(const Node& a_call, const std::vector<Arg>& a_args)
   {
-    const Bound b = this->bind(a_call,
-                               "meshes",
-                               {{"pattern", Kind::String},
-                                {"kind", Kind::String, true},
-                                {"groups", Kind::Bool, true},
-                                {"on_defect", Kind::String, true}},
-                               a_args);
+    const Bound b = this->bind(a_call, "meshes", argsOf("meshes"), a_args);
 
     const std::filesystem::path pattern(b.m_values[0]->m_string);
     const std::string           name   = pattern.filename().string();

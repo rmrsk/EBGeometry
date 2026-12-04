@@ -25,6 +25,7 @@
 
 // Our includes
 #include "../EBGeometry.hpp"
+#include "EBGeometry_LanguageBuiltins.hpp"
 #include "EBGeometry_LanguageSyntax.hpp"
 
 namespace EBGeometry {
@@ -41,6 +42,9 @@ namespace LanguageDetail {
 
 template <class T>
 class Reader;
+
+template <class T>
+class Editor;
 
 } // namespace LanguageDetail
 
@@ -1227,6 +1231,9 @@ private:
   template <class U>
   friend class LanguageDetail::Reader;
 
+  template <class U>
+  friend class LanguageDetail::Editor;
+
   /**
    * @brief An empty model, which only the reader makes and fills.
    */
@@ -1314,6 +1321,12 @@ private:
    * @brief Each node's site, or ShapeSite::None.
    */
   std::vector<uint32_t> m_nodeSiteOf;
+
+  /**
+   * @brief Where the call making each node is written (line 0 for none): the call that made exactly that node, else
+   * for a leaf its shape's call, else its site's. What an edit of the model's text changes.
+   */
+  std::vector<Span> m_nodeCalls;
 
   /**
    * @brief The parsed files.
