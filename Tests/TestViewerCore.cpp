@@ -469,6 +469,17 @@ TEMPLATE_TEST_CASE("Viewer: the panel of a view of regions shows, hides and name
 
   CHECK(listed);
 
+  // A click picks the part of a surface, until the panel's Region asks for regions.
+  CHECK(!viewer.selection().m_pickRegions);
+
+  viewer.act(Render::PanelAction::PickMode, 1U);
+
+  CHECK(viewer.selection().m_pickRegions);
+
+  viewer.act(Render::PanelAction::PickMode, 0U);
+
+  CHECK(!viewer.selection().m_pickRegions);
+
   // A region's box cycles: shown, translucent, hidden, shown again.
   CHECK(viewer.settings().m_regions.isVisible(2U, 3U));
 

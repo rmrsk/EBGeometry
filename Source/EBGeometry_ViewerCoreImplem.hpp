@@ -3345,6 +3345,7 @@ public:
     selection.m_picked       = m_picked;
     selection.m_hit          = m_pick;
     selection.m_currentGroup = m_currentGroup;
+    selection.m_pickRegions  = m_pickMode == PickMode::Region;
 
     return selection;
   }

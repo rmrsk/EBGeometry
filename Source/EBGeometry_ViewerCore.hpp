@@ -404,6 +404,12 @@ struct Selection
    * @brief The surface group added to (a view of regions).
    */
   uint32_t m_currentGroup = 0;
+
+  /**
+   * @brief Whether a click picks the region there (a view of regions), else the part of the surface clicked
+   * (PanelAction::PickMode sets it).
+   */
+  bool m_pickRegions = false;
 };
 
 /**
