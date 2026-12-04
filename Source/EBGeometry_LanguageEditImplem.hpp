@@ -355,6 +355,80 @@ public:
     return std::nullopt;
   }
 
+  /**
+   * @brief Follow a node to the call of a built-in with arguments: through the values it names and the labels put on
+   * it.
+   * @param[in]     a_model The model.
+   * @param[in,out] a_file  The file the node is in.
+   * @param[in,out] a_call  The node; the call when found.
+   * @return Whether found.
+   */
+  static bool
+  toBuiltinCall(const Model<T>& a_model, const Syntax::File*& a_file, const Node*& a_call)
+  {
+    for (size_t depth = 0; a_call != nullptr && a_file != nullptr && depth < 256; depth++) {
+      if (a_call->m_kind == NK::Name) {
+        const Syntax::Statement* value = definition(a_model, a_call->m_text);
+
+        a_file = value != nullptr ? file(a_model, value->m_span.m_file) : nullptr;
+        a_call = value != nullptr ? &value->m_expr : nullptr;
+
+        continue;
+      }
+      if (a_call->m_kind != NK::Call && a_call->m_kind != NK::Method) {
+        return false;
+      }
+      if (a_call->m_text == "label") {
+        a_call = a_call->m_children.empty() ? nullptr : &a_call->m_children[0];
+
+        continue;
+      }
+
+      return Language::builtin(a_call->m_text) != nullptr;
+    }
+
+    return false;
+  }
+
+  static std::optional<CallArguments>
+  argumentsOf(const Model<T>& a_model, const uint32_t a_node)
+  {
+    const Span* at = callOf(a_model, a_node);
+
+    if (at == nullptr) {
+      return std::nullopt;
+    }
+
+    const std::optional<Found> found = find(a_model, *at);
+
+    if (!found.has_value()) {
+      return std::nullopt;
+    }
+
+    const Syntax::File* in   = found->m_file;
+    const Node*         call = &found->node();
+
+    if (!toBuiltinCall(a_model, in, call)) {
+      return std::nullopt;
+    }
+
+    const BuiltinSpec&     spec  = *Language::builtin(call->m_text);
+    const std::vector<int> slots = bound(*call, spec);
+
+    CallArguments arguments;
+
+    arguments.m_builtin = call->m_text;
+    arguments.m_span    = call->m_span;
+
+    for (size_t i = 0; i < spec.m_args.size(); i++) {
+      const bool given = slots[i] >= 0 && spec.m_args[i].m_kind != ArgKind::Shapes;
+
+      arguments.m_values.push_back(given ? text(*in, call->m_children[static_cast<size_t>(slots[i])].m_span) : "");
+    }
+
+    return arguments;
+  }
+
   static std::optional<TextEdit>
   setArgument(const Model<T>& a_model, const uint32_t a_node, std::string_view a_argument, std::string_view a_value)
   {
@@ -375,28 +449,11 @@ public:
 
     // Down through the shapes the calls operate on, and the values they name, to a call taking the argument.
     for (size_t depth = 0; call != nullptr && depth < 256; depth++) {
-      if (call->m_kind == NK::Name) {
-        const Syntax::Statement* value = definition(a_model, call->m_text);
-
-        in   = value != nullptr ? file(a_model, value->m_span.m_file) : nullptr;
-        call = (value != nullptr && in != nullptr) ? &value->m_expr : nullptr;
-
-        continue;
-      }
-      if (call->m_kind != NK::Call && call->m_kind != NK::Method) {
+      if (!toBuiltinCall(a_model, in, call)) {
         return std::nullopt;
-      }
-      if (call->m_text == "label") {
-        call = call->m_children.empty() ? nullptr : &call->m_children[0];
-
-        continue;
       }
 
       const BuiltinSpec* spec = Language::builtin(call->m_text);
-
-      if (spec == nullptr) {
-        return std::nullopt;
-      }
 
       const std::vector<int> slots = bound(*call, *spec);
 
@@ -960,6 +1017,13 @@ std::optional<TextEdit>
 setArgument(const Model<T>& a_model, const uint32_t a_node, std::string_view a_argument, std::string_view a_value)
 {
   return LanguageDetail::Editor<T>::setArgument(a_model, a_node, a_argument, a_value);
+}
+
+template <class T>
+std::optional<CallArguments>
+argumentsOf(const Model<T>& a_model, const uint32_t a_node)
+{
+  return LanguageDetail::Editor<T>::argumentsOf(a_model, a_node);
 }
 
 template <class T>

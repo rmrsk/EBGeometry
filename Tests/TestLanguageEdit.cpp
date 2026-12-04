@@ -151,6 +151,17 @@ TEMPLATE_TEST_CASE("LanguageEdit: an argument of the call making a node, given, 
   CHECK_THAT(appliedAndRead<T>(text, {*corner}),
              Catch::Matchers::ContainsSubstring("translate(box((0, 0, 0), (2, 2, 2)), (2, 0, 0))"));
 
+  // The calls' arguments as written, one left out.
+  const auto box  = Language::argumentsOf(model, leafNode(model, 1));
+  const auto blur = Language::argumentsOf(model, parentOf(model, leafNode(model, 2)));
+
+  REQUIRE(box.has_value());
+  REQUIRE(blur.has_value());
+  CHECK(box->m_builtin == "box");
+  CHECK(box->m_values == std::vector<std::string>{"(0, 0, 0)", "(1, 1, 1)"});
+  CHECK(blur->m_values == std::vector<std::string>{"sphere((5, 0, 0), 1)", "0.1", ""});
+  CHECK(Language::argumentsOf(model, 0)->m_values == std::vector<std::string>{""});
+
   // Not taken by the call nor below it.
   CHECK_FALSE(Language::setArgument(model, moved, "radius", "1").has_value());
 
