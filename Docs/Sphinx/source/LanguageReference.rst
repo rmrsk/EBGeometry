@@ -35,7 +35,7 @@ Statements
    file        := "ebg" INTEGER NEWLINE { statement NEWLINE }
    statement   := [ "param" ] name "=" expr                     # a value; a param may be overridden
                 | name "." "label" "(" args ")"                   # labels for the shape a name holds, wherever used
-                | "object" [ name "=" ] expr                     # the model, once; named, also a value
+                | "object" [ name "=" ] expr                     # the model, at most once; named, also a value
                 | "material" name [ properties ]
                 | "domain" name "{" { domain_item NEWLINE } "}"
                 | "couple" name "=" ( "volume" | "surface" ) "(" name "." name "," name "." name ")" [ properties ]

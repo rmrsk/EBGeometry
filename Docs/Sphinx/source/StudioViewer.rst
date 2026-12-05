@@ -68,6 +68,38 @@ the model in any editor and save, and the window follows. When the model's own f
 holds unsaved changes, it asks which to keep. A model with errors keeps the last one that read, and reports the
 first error in the messages; ``ebgstudio check`` lists them all.
 
+Building a model
+----------------
+
+The window writes the model's text as it is built, in memory until it is saved, each change one step that Ctrl + Z
+takes back. File > New starts an empty model, a file with no ``object`` yet:
+
+* **Create > Shape** lists every built-in shape. A dialog asks for its name and its arguments, filled in for the
+  scene (placed at its middle, sized to it), and Create adds it as a new value of that name. The first shape of an
+  empty model becomes its object; a later one goes into the node selected in the CSG tree (a new operand of a union or
+  a difference, or a new region of an overlay), and with nothing selected into the object, which becomes a union of
+  its shapes. **Create > Mesh from a file** does the same with ``mesh(file)``.
+* **Model > Make regions** makes the object's top level regions, an overlay with a region for each shape of its
+  union, named after it, for a model of several materials or a domain's subdomains.
+* **Create > Move, Change, Combine** (or the inspector's *Operation* button) wrap the selected node in an operation:
+  ``translate(node, shift)``, ``offset(node, distance)``, ``difference(node, others)``. A node of a named value is
+  changed where the value is defined, so every use of it changes. **Delete** takes the node out of what holds it;
+  deleting the whole object leaves the model empty.
+* **The inspector** shows the arguments of the call making the selected node, each in a field: type a new value and
+  leave the field, and it is written into the text. Right-click a field to *Make a parameter* of its value: a param
+  holding it, which the argument then reads.
+* **Params**: *Create > Parameter* (or *+ New parameter* in the Parameters tab) adds one, in a group. The Parameters
+  tab lists the params under their groups, each with its value, its description and where it is read; double-click a
+  name to rename it wherever it is read, and remove a param nothing reads. A group is the comment heading the param's
+  block of lines in the text, a description the comment ending its line (see :ref:`Chap:LanguageModels`).
+* **Double-click** a region's or a material's name in the Regions tab to rename it: everywhere the model's own files
+  use it as that (the region's overlay, subdomains and selectors; the material's statement and regions), not in a file
+  that includes the model.
+
+A change that makes the model wrong (a value that is not a number, a param that is not defined) is taken back, with the
+reason in the messages. While the text typed in the source pane does not read, the model shown is the one it last read,
+and the builder changes nothing until the error in the text is fixed.
+
 Making surface groups
 ---------------------
 

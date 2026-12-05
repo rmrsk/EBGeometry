@@ -13,14 +13,17 @@
 #define EBGEOMETRY_STUDIO_WINDOW_HPP
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "imgui.h"
@@ -29,6 +32,7 @@
 
 #include "EBGeometry.hpp"
 #include "Panels.hpp"
+#include "Source/EBGeometry_LanguageEdit.hpp"
 #include "Theme.hpp"
 #include "portable-file-dialogs.h"
 
@@ -614,11 +618,15 @@ public:
       ImGui_ImplSDL2_NewFrame();
       ImGui::NewFrame();
 
+      m_panes = &a_model;
+
       menuBar(a_viewer);
       layout(a_viewer, a_model);
       statusBar(a_viewer);
       question(a_viewer);
       dialogs();
+      createDialog();
+      paramDialog();
 
       if (m_showKeys) {
         ImGui::SetNextWindowSize(ImVec2(460.0F, 500.0F), ImGuiCond_FirstUseEver);
@@ -988,6 +996,656 @@ private:
     }
   }
 
+  // Where new shapes go and how big they are made: the middle of the scene's box and a quarter of its largest side
+  // (the origin and 1 for no box, or one too large to be the scene's).
+  void
+  sceneScale(double a_center[3], double& a_size) const
+  {
+    a_size = 1.0;
+
+    for (int k = 0; k < 3; k++) {
+      a_center[k] = 0.0;
+    }
+
+    if (m_panes == nullptr) {
+      return;
+    }
+
+    double largest = 0.0;
+
+    for (int k = 0; k < 3; k++) {
+      largest = std::max(largest, m_panes->m_boxHigh[k] - m_panes->m_boxLow[k]);
+    }
+
+    if (!(largest > 0.0) || largest > 1e12) {
+      return;
+    }
+
+    for (int k = 0; k < 3; k++) {
+      a_center[k] = 0.5 * (m_panes->m_boxLow[k] + m_panes->m_boxHigh[k]);
+    }
+
+    a_size = 0.25 * largest;
+  }
+
+  // A number as a field shows it: short.
+  static std::string
+  numberText(const double a_value)
+  {
+    char text[32];
+
+    std::snprintf(text, sizeof(text), "%.3g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
+
+    return text;
+  }
+
+  // A vector as the language writes it.
+  static std::string
+  vectorText(const double a_x, const double a_y, const double a_z)
+  {
+    return "(" + numberText(a_x) + ", " + numberText(a_y) + ", " + numberText(a_z) + ")";
+  }
+
+  // An argument's value in a new call, sized to the scene: points at its middle (two ends apart along z), lengths a
+  // fraction of its size, angles and counts that make a plain shape. "" leaves an optional argument out.
+  std::string
+  defaultValue(const EBGeometry::Language::ArgSpec& a_arg) const
+  {
+    using EBGeometry::Language::ArgKind;
+
+    const std::string name(a_arg.m_name);
+
+    double c[3];
+    double s = 1.0;
+
+    this->sceneScale(c, s);
+
+    if (a_arg.m_optional) {
+      return "";
+    }
+
+    const auto has = [&](const char* a_part) { return name.find(a_part) != std::string::npos; };
+
+    switch (a_arg.m_kind) {
+    case ArgKind::Vector: {
+      if (name == "lo_corner" || name == "repeat_lo") {
+        return name == "repeat_lo" ? "(-1, -1, -1)" : vectorText(c[0] - s, c[1] - s, c[2] - s);
+      }
+      if (name == "hi_corner" || name == "repeat_hi") {
+        return name == "repeat_hi" ? "(1, 1, 1)" : vectorText(c[0] + s, c[1] + s, c[2] + s);
+      }
+      if (name == "center1" || name == "tip1" || name == "base_center") {
+        return vectorText(c[0], c[1], c[2] - s);
+      }
+      if (name == "center2" || name == "tip2" || name == "apex") {
+        return vectorText(c[0], c[1], c[2] + s);
+      }
+      if (has("direction") || name == "normal") {
+        return name == "normal" ? "(0, 0, 1)" : "(1, 0, 0)";
+      }
+      if (name == "size" || name == "radii" || name == "cell_size") {
+        return vectorText(s, s, s);
+      }
+      if (name == "period") {
+        return vectorText(3.0 * s, 3.0 * s, 3.0 * s);
+      }
+      if (name == "noise_frequency") {
+        return "(1, 1, 1)";
+      }
+      if (name == "shift" || name == "elongation") {
+        return vectorText(s, 0.0, 0.0);
+      }
+
+      return vectorText(c[0], c[1], c[2]);
+    }
+    case ArgKind::Number: {
+      if (name == "angle") {
+        return "30";
+      }
+      if (name == "degrees") {
+        return "45";
+      }
+      if (name == "turns") {
+        return "3";
+      }
+      if (has("exponent")) {
+        return "2";
+      }
+      if (name == "factor") {
+        return "2";
+      }
+      if (name == "noise_amplitude" || name == "noise_persistence") {
+        return "0.5";
+      }
+      if (name == "height") {
+        return numberText(2.0 * s);
+      }
+      if (name == "minor_radius" || name == "tube_radius" || name == "inner_radius" || name == "radius2" ||
+          name == "waist" || name == "tip_distance" || name == "tip_radius") {
+        return numberText(0.5 * s);
+      }
+      if (name == "thickness" || name == "smooth" || name == "curvature" || name == "offset" || name == "delta" ||
+          name == "blur" || name == "dist") {
+        return numberText(0.1 * s);
+      }
+
+      return numberText(s);
+    }
+    case ArgKind::Count: {
+      return name == "sides" ? "6" : (name == "samples" ? "2" : "4");
+    }
+    case ArgKind::Axis:
+    case ArgKind::AxisOrVector: {
+      return "\"z\"";
+    }
+    case ArgKind::String: {
+      return name == "kind" ? "\"gyroid\"" : "\"\"";
+    }
+    case ArgKind::Bool: {
+      return "false";
+    }
+    case ArgKind::Profile: {
+      return "profile((0, 0), (" + numberText(s) + ", 0), (" + numberText(s) + ", " + numberText(2.0 * s) + "), (0, " +
+             numberText(2.0 * s) + "))";
+    }
+    case ArgKind::Shape:
+    case ArgKind::Shapes: {
+      return "";
+    }
+    }
+
+    return "";
+  }
+
+  // A name for a new shape that no node of the tree is named: its built-in's name with the first free number.
+  std::string
+  freeName(const std::string& a_base) const
+  {
+    for (int k = 1;; k++) {
+      const std::string name  = a_base + std::to_string(k);
+      bool              taken = false;
+
+      if (m_panes != nullptr) {
+        for (const TreeNode& node : m_panes->m_tree) {
+          taken = taken || (", " + node.m_names + ",").find(", " + name + ",") != std::string::npos;
+        }
+      }
+
+      if (!taken) {
+        return name;
+      }
+    }
+  }
+
+  // Open the Create dialog for a call: a new shape, or an operation on the selected node.
+  void
+  startForm(const EBGeometry::Language::BuiltinSpec& a_spec, const bool a_wrap)
+  {
+    m_form        = Form();
+    m_form.m_spec = &a_spec;
+    m_form.m_wrap = a_wrap;
+    m_form.m_into = (m_panes != nullptr && m_node < m_panes->m_tree.size()) ? m_node : NoNode;
+    m_form.m_name = a_wrap ? std::string() : this->freeName(a_spec.m_name);
+    m_form.m_open = true;
+
+    for (const EBGeometry::Language::ArgSpec& arg : a_spec.m_args) {
+      m_form.m_values.push_back(this->defaultValue(arg));
+    }
+  }
+
+  // Whether an argument of the form is the selected node itself (the first operand of an operation it is wrapped in).
+  bool
+  isOperand(const size_t a_arg) const
+  {
+    using EBGeometry::Language::ArgKind;
+
+    return m_form.m_wrap && a_arg == 0 && m_form.m_spec->m_args[0].m_kind == ArgKind::Shape;
+  }
+
+  // The form's arguments as a call gives them: in order by position up to the first one left out, or a list of shapes,
+  // and by key after it; nothing, with the reason, when one needed is empty.
+  std::optional<std::vector<std::pair<std::string, std::string>>>
+  formArguments(std::string& a_error) const
+  {
+    using EBGeometry::Language::ArgKind;
+
+    std::vector<std::pair<std::string, std::string>> arguments;
+
+    bool keyed = false;
+
+    for (size_t i = 0; i < m_form.m_spec->m_args.size(); i++) {
+      const EBGeometry::Language::ArgSpec& arg   = m_form.m_spec->m_args[i];
+      const std::string&                   value = m_form.m_values[i];
+
+      if (this->isOperand(i)) {
+        continue;
+      }
+      if (value.find_first_not_of(" \t") == std::string::npos) {
+        if (!arg.m_optional) {
+          a_error = std::string("'") + arg.m_name + "' is needed";
+
+          return std::nullopt;
+        }
+
+        keyed = true;
+
+        continue;
+      }
+
+      arguments.emplace_back((keyed || arg.m_optional) ? std::string(arg.m_name) : std::string(), value);
+
+      keyed = keyed || arg.m_optional || arg.m_kind == ArgKind::Shapes;
+    }
+
+    return arguments;
+  }
+
+  // The Create menu's model part: shapes by kind, a mesh from a file, operations on the selected node, its removal.
+  void
+  createMenu()
+  {
+    using namespace EBGeometry::Language;
+
+    const bool selected = m_panes != nullptr && m_node < m_panes->m_tree.size();
+
+    ImGui::TextDisabled("%s", selected ? "Into the selected node" : "Into the object");
+
+    if (ImGui::BeginMenu("Shape")) {
+      for (const BuiltinSpec& spec : builtins()) {
+        if (spec.m_kind == BuiltinKind::Shape && ImGui::MenuItem(spec.m_name)) {
+          this->startForm(spec, false);
+        }
+      }
+
+      ImGui::EndMenu();
+    }
+
+    if (ImGui::MenuItem("Mesh from a file...")) {
+      const std::vector<std::string> chosen =
+        pfd::open_file("A mesh", this->folder(), {"Meshes", "*.stl *.ply *.obj *.vtk", "All files", "*"}).result();
+
+      if (!chosen.empty()) {
+        std::error_code   ec;
+        const std::string relative = std::filesystem::relative(chosen.front(), this->folder(), ec).generic_string();
+        std::string       stem     = std::filesystem::path(chosen.front()).stem().string();
+
+        for (char& c : stem) {
+          c = (std::isalnum(static_cast<unsigned char>(c)) != 0) ? c : '_';
+        }
+
+        if (stem.empty() || std::isdigit(static_cast<unsigned char>(stem[0])) != 0) {
+          stem = "mesh_" + stem;
+        }
+
+        this->startForm(*builtin("mesh"), false);
+
+        m_form.m_name      = stem;
+        m_form.m_values[0] = "\"" + (ec || relative.empty() ? chosen.front() : relative) + "\"";
+      }
+    }
+
+    if (ImGui::MenuItem("Parameter...")) {
+      this->startParamForm(NoNode, "", "1");
+    }
+
+    ImGui::SeparatorText("On the selected node");
+
+    this->operationMenus(selected);
+  }
+
+  // The operations a selected node can be wrapped in, by kind, and its removal.
+  void
+  operationMenus(const bool a_selected)
+  {
+    using namespace EBGeometry::Language;
+
+    const std::pair<const char*, BuiltinKind> kinds[] = {
+      {"Move", BuiltinKind::Transform}, {"Change", BuiltinKind::Modifier}, {"Combine", BuiltinKind::Combination}};
+
+    for (const auto& [title, kind] : kinds) {
+      if (ImGui::BeginMenu(title, a_selected)) {
+        for (const BuiltinSpec& spec : builtins()) {
+          if (spec.m_kind == kind && ImGui::MenuItem(spec.m_name)) {
+            this->startForm(spec, true);
+          }
+        }
+
+        ImGui::EndMenu();
+      }
+    }
+
+    if (ImGui::MenuItem("Delete", nullptr, false, a_selected && m_node != 0U)) {
+      Build build;
+
+      build.m_action = Build::Action::Remove;
+      build.m_node   = m_node;
+
+      this->build(build);
+    }
+  }
+
+  // Ask the program to build a change into the text; why not, in the messages.
+  void
+  build(const Build& a_build)
+  {
+    const std::string error = m_session->m_build ? m_session->m_build(a_build) : std::string("no model to change");
+
+    if (!error.empty()) {
+      this->note(error);
+    }
+  }
+
+  // A name no param, value or node of the tree has: the base, or the base with the first free number.
+  std::string
+  freeParamName(const std::string& a_base) const
+  {
+    const auto taken = [&](const std::string& a_name) {
+      if (m_panes == nullptr) {
+        return false;
+      }
+
+      for (const ParamItem& param : m_panes->m_params) {
+        if (param.m_name == a_name) {
+          return true;
+        }
+      }
+
+      for (const TreeNode& node : m_panes->m_tree) {
+        if ((", " + node.m_names + ",").find(", " + a_name + ",") != std::string::npos) {
+          return true;
+        }
+      }
+
+      return false;
+    };
+
+    if (!taken(a_base)) {
+      return a_base;
+    }
+
+    for (int k = 2;; k++) {
+      if (!taken(a_base + std::to_string(k))) {
+        return a_base + std::to_string(k);
+      }
+    }
+  }
+
+  // Open the Parameter dialog: a new param, or (a_node and a_argument given) one made of an argument's value.
+  void
+  startParamForm(const uint32_t a_node, const std::string& a_argument, const std::string& a_value)
+  {
+    m_paramForm            = ParamForm();
+    m_paramForm.m_node     = a_node;
+    m_paramForm.m_argument = a_argument;
+    m_paramForm.m_value    = a_value;
+    m_paramForm.m_open     = true;
+
+    // Named after the value the node is, and the argument: ball_radius; else the argument; else param.
+    std::string base = a_argument.empty() ? "param" : a_argument;
+
+    if (m_panes != nullptr && a_node < m_panes->m_tree.size() && !m_panes->m_tree[a_node].m_names.empty()) {
+      const std::string& names = m_panes->m_tree[a_node].m_names;
+
+      base = names.substr(0, names.find(',')) + "_" + base;
+    }
+
+    m_paramForm.m_name = this->freeParamName(base);
+  }
+
+  // The Parameter dialog: the param's name, value and group (one of the model's, or a new one), and Add or Cancel.
+  void
+  paramDialog()
+  {
+    const char* id = "Parameter##param";
+
+    if (m_paramForm.m_open && !ImGui::IsPopupOpen(id)) {
+      ImGui::OpenPopup(id);
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(26.0F * ImGui::GetFontSize(), 0.0F));
+
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+      return;
+    }
+
+    const bool made = m_paramForm.m_node != NoNode;
+
+    if (made) {
+      ImGui::TextWrapped("A param of the value of '%s', which the argument then reads", m_paramForm.m_argument.c_str());
+    }
+    else {
+      ImGui::TextUnformatted("A new param");
+    }
+
+    bool entered = false;
+
+    if (ImGui::BeginTable("param", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed);
+      ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthStretch);
+
+      const auto row = [&](const char* a_label, std::string& a_text, const bool a_focus) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(a_label);
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-1.0F);
+
+        if (a_focus && ImGui::IsWindowAppearing()) {
+          ImGui::SetKeyboardFocusHere();
+        }
+
+        ImGui::PushID(a_label);
+
+        entered = PanelsDetail::inputString("##field", a_text, ImGuiInputTextFlags_EnterReturnsTrue) || entered;
+
+        ImGui::PopID();
+      };
+
+      row("name", m_paramForm.m_name, true);
+      row("value", m_paramForm.m_value, false);
+      row("group", m_paramForm.m_group, false);
+
+      ImGui::EndTable();
+    }
+
+    // The model's groups, to pick one.
+    std::vector<std::string> groups;
+
+    if (m_panes != nullptr) {
+      for (const ParamItem& param : m_panes->m_params) {
+        if (!param.m_group.empty() && std::find(groups.begin(), groups.end(), param.m_group) == groups.end()) {
+          groups.push_back(param.m_group);
+        }
+      }
+    }
+
+    if (!groups.empty()) {
+      ImGui::TextDisabled("Groups:");
+
+      for (const std::string& group : groups) {
+        ImGui::SameLine();
+
+        if (ImGui::SmallButton(group.c_str())) {
+          m_paramForm.m_group = group;
+        }
+      }
+    }
+
+    if (!m_paramForm.m_error.empty()) {
+      ImGui::TextWrapped("%s", m_paramForm.m_error.c_str());
+    }
+
+    const bool add = ImGui::Button("Add") || entered;
+
+    ImGui::SameLine();
+
+    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+
+    if (add) {
+      Build build;
+
+      build.m_action = made ? Build::Action::MakeParam : Build::Action::AddParam;
+      build.m_node   = m_paramForm.m_node;
+      build.m_name   = made ? m_paramForm.m_argument : m_paramForm.m_name;
+      build.m_param  = m_paramForm.m_name;
+      build.m_value  = m_paramForm.m_value;
+      build.m_group  = m_paramForm.m_group;
+
+      const std::string error = m_session->m_build ? m_session->m_build(build) : std::string("no model to change");
+
+      if (error.empty()) {
+        m_paramForm.m_open = false;
+
+        ImGui::CloseCurrentPopup();
+      }
+      else {
+        m_paramForm.m_error = error;
+      }
+    }
+    else if (cancel) {
+      m_paramForm.m_open = false;
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
+  // The Create dialog: the call's name, each argument's field (filled for the scene), and Create or Cancel. Shapes go
+  // where the menu said (the selected node, or the object); an operation wraps the selected node.
+  void
+  createDialog()
+  {
+    using EBGeometry::Language::ArgKind;
+
+    const char* id = "Create##call";
+
+    if (m_form.m_open && !ImGui::IsPopupOpen(id)) {
+      ImGui::OpenPopup(id);
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(30.0F * ImGui::GetFontSize(), 0.0F));
+
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+      return;
+    }
+
+    const EBGeometry::Language::BuiltinSpec& spec = *m_form.m_spec;
+
+    if (m_form.m_wrap) {
+      ImGui::Text("%s the selected node", spec.m_name);
+    }
+    else {
+      ImGui::Text("A new %s", spec.m_name);
+    }
+
+    bool entered = false;
+
+    if (ImGui::BeginTable("arguments", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+
+      if (!m_form.m_wrap) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted("name");
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-1.0F);
+
+        if (ImGui::IsWindowAppearing()) {
+          ImGui::SetKeyboardFocusHere();
+        }
+
+        entered = PanelsDetail::inputString("##name", m_form.m_name, ImGuiInputTextFlags_EnterReturnsTrue) || entered;
+      }
+
+      for (size_t i = 0; i < spec.m_args.size(); i++) {
+        if (this->isOperand(i)) {
+          continue;
+        }
+
+        const EBGeometry::Language::ArgSpec& arg = spec.m_args[i];
+
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+
+        // The list of shapes an operation combines the node with: the names of values, or calls.
+        const char* label = (arg.m_kind == ArgKind::Shapes) ? (m_form.m_wrap ? "with" : "shapes") : arg.m_name;
+
+        if (arg.m_optional) {
+          ImGui::TextDisabled("%s", label);
+        }
+        else {
+          ImGui::TextUnformatted(label);
+        }
+
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-1.0F);
+
+        entered =
+          PanelsDetail::inputString("##value", m_form.m_values[i], ImGuiInputTextFlags_EnterReturnsTrue) || entered;
+
+        if (arg.m_optional && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("May be left empty");
+        }
+
+        ImGui::PopID();
+      }
+
+      ImGui::EndTable();
+    }
+
+    if (!m_form.m_error.empty()) {
+      ImGui::TextWrapped("%s", m_form.m_error.c_str());
+    }
+
+    const bool create = ImGui::Button(m_form.m_wrap ? "Apply" : "Create") || entered;
+
+    ImGui::SameLine();
+
+    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+
+    if (create) {
+      const auto arguments = this->formArguments(m_form.m_error);
+
+      if (arguments.has_value()) {
+        Build build;
+
+        build.m_node = m_form.m_into;
+
+        if (m_form.m_wrap) {
+          build.m_action    = Build::Action::Wrap;
+          build.m_name      = spec.m_name;
+          build.m_arguments = *arguments;
+        }
+        else {
+          build.m_action = Build::Action::AddShape;
+          build.m_name   = m_form.m_name;
+          build.m_value  = EBGeometry::Language::callText(spec, *arguments);
+        }
+
+        const std::string error = m_session->m_build ? m_session->m_build(build) : std::string("no model to change");
+
+        if (error.empty()) {
+          m_form.m_open = false;
+
+          ImGui::CloseCurrentPopup();
+        }
+        else {
+          m_form.m_error = error;
+        }
+      }
+    }
+    else if (cancel) {
+      m_form.m_open = false;
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
   // The menu bar: the file, editing, what is shown, what can be made, the model, help.
   template <class S>
   void
@@ -1109,8 +1767,12 @@ private:
       ImGui::EndMenu();
     }
 
-    if constexpr (hasRegionVisibility<S>) {
-      if (ImGui::BeginMenu("Create")) {
+    if (ImGui::BeginMenu("Create")) {
+      this->createMenu();
+
+      if constexpr (hasRegionVisibility<S>) {
+        ImGui::SeparatorText("Surface groups");
+
         if (ImGui::MenuItem("Surface group...")) {
           a_viewer.act(Render::PanelAction::NewGroup);
         }
@@ -1132,11 +1794,30 @@ private:
         if (ImGui::MenuItem("The surfaces in no group")) {
           a_viewer.act(Render::PanelAction::AddRest);
         }
-
-        ImGui::EndMenu();
       }
 
+      ImGui::EndMenu();
+    }
+
+    if constexpr (hasRegionVisibility<S>) {
       if (ImGui::BeginMenu("Model")) {
+        const bool regions = m_panes != nullptr && !m_panes->m_empty && !m_panes->m_tree.empty() &&
+                             m_panes->m_tree[0].m_operation != "Overlay";
+
+        if (ImGui::MenuItem("Make regions", nullptr, false, regions)) {
+          Build build;
+
+          build.m_action = Build::Action::MakeRegions;
+
+          this->build(build);
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("The object's top level as regions of an overlay, one for each shape of its union");
+        }
+
+        ImGui::Separator();
+
         if (ImGui::MenuItem("Pick surfaces")) {
           a_viewer.act(Render::PanelAction::PickMode, 0U);
         }
@@ -1313,7 +1994,9 @@ private:
         if (ImGui::BeginTabItem("Parameters")) {
           ImGui::BeginChild("params");
           ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          paramsPane(a_model.m_params, *m_session, m_fileNote);
+          if (paramsPane(a_model.m_params, *m_session, m_fileNote)) {
+            this->startParamForm(NoNode, "", "1");
+          }
           ImGui::PopItemWidth();
           ImGui::EndChild();
           ImGui::EndTabItem();
@@ -1394,6 +2077,16 @@ private:
       else {
         draw->AddLine(from, to, color, side);
       }
+    }
+
+    // An empty model: how to begin, in the middle of the frame.
+    if (a_model.m_empty) {
+      const char*  hint = "An empty model: Create > Shape adds its first shape";
+      const ImVec2 wide = ImGui::CalcTextSize(hint);
+
+      draw->AddText(ImVec2(m_frameAt.x + 0.5F * (a_size.x - wide.x), m_frameAt.y + 0.45F * a_size.y),
+                    ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                    hint);
     }
 
     // The grid lines on the section plane's cut, and the rulers, which the frame's buttons and axes stay clear of.
@@ -2033,6 +2726,90 @@ private:
     ImGui::EndTabBar();
   }
 
+  // The arguments of the call making the selected node, a field each (a shape it operates on is a node of its own, below
+  // it in the tree): its text as written, typed over and written into the model's text when the field is left; an
+  // argument left out shows empty, and is added by key when typed.
+  void
+  arguments(const TreeNode& a_node)
+  {
+    using EBGeometry::Language::ArgKind;
+
+    if (a_node.m_call.empty()) {
+      return;
+    }
+
+    ImGui::SeparatorText(a_node.m_call.c_str());
+
+    if (!ImGui::BeginTable("call", 2, ImGuiTableFlags_SizingStretchProp)) {
+      return;
+    }
+
+    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+
+    for (const ArgField& arg : a_node.m_args) {
+      if (arg.m_kind == ArgKind::Shape || arg.m_kind == ArgKind::Shapes) {
+        continue;
+      }
+
+      const std::string key = std::to_string(m_node) + "/" + a_node.m_call + "/" + arg.m_name;
+
+      ImGui::PushID(arg.m_name.c_str());
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+
+      if (arg.m_optional) {
+        ImGui::TextDisabled("%s", arg.m_name.c_str());
+      }
+      else {
+        ImGui::TextUnformatted(arg.m_name.c_str());
+      }
+
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-1.0F);
+
+      std::string shown = (m_argEditing == key) ? m_argText : arg.m_value;
+
+      PanelsDetail::inputString("##value", shown);
+
+      if (ImGui::IsItemActive()) {
+        m_argEditing = key;
+        m_argText    = shown;
+      }
+
+      // Right-clicked, its value made a param that the argument reads.
+      if (ImGui::BeginPopupContextItem("argument")) {
+        if (ImGui::MenuItem("Make a parameter...", nullptr, false, !arg.m_value.empty())) {
+          this->startParamForm(m_node, arg.m_name, arg.m_value);
+        }
+
+        ImGui::EndPopup();
+      }
+
+      if (ImGui::IsItemDeactivatedAfterEdit() && m_argEditing == key) {
+        m_argEditing.clear();
+
+        if (shown != arg.m_value && shown.find_first_not_of(" \t") != std::string::npos) {
+          Build build;
+
+          build.m_action = Build::Action::SetArgument;
+          build.m_node   = m_node;
+          build.m_name   = arg.m_name;
+          build.m_value  = shown;
+
+          this->build(build);
+        }
+      }
+      else if (ImGui::IsItemDeactivated() && m_argEditing == key) {
+        m_argEditing.clear();
+      }
+
+      ImGui::PopID();
+    }
+
+    ImGui::EndTable();
+  }
+
   // What is selected: the node of the CSG tree, and what the viewer has picked.
   template <class S>
   void
@@ -2060,6 +2837,19 @@ private:
         if (ImGui::SmallButton("Show")) {
           select(a_model.m_tree, m_node);
         }
+      }
+
+      this->arguments(node);
+
+      // What can be done to it: the operations it can be wrapped in, its removal.
+      if (ImGui::Button("Operation...")) {
+        ImGui::OpenPopup("operations");
+      }
+
+      if (ImGui::BeginPopup("operations")) {
+        this->operationMenus(true);
+
+        ImGui::EndPopup();
       }
     }
     else {
@@ -2597,10 +3387,48 @@ private:
 
   // The selected node of the CSG tree, the node of the last pick, and whether the panes go to the selected node (this
   // frame, and the next).
-  uint32_t m_node    = NoNode;
-  uint32_t m_picked  = NoNode;
-  bool     m_reveal  = false;
-  bool     m_pending = false;
+  uint32_t m_node = NoNode;
+
+  // The model's panes as last drawn: the tree the Create menu and the inspector act on, and the box new shapes are
+  // sized by.
+  const ModelPanes* m_panes = nullptr;
+
+  // A call being made in the Create dialog: a new shape (its name, put into the node m_into), or an operation the
+  // node m_into is wrapped in; each argument's text, "" for one left out.
+  struct Form
+  {
+    const EBGeometry::Language::BuiltinSpec* m_spec = nullptr;
+    bool                                     m_wrap = false;
+    uint32_t                                 m_into = NoNode;
+    std::string                              m_name;
+    std::vector<std::string>                 m_values;
+    std::string                              m_error;
+    bool                                     m_open = false;
+  };
+
+  Form m_form;
+
+  // A param being made in the Parameter dialog: its name, value and group; for one made of an argument's value, the node
+  // and the argument that read it.
+  struct ParamForm
+  {
+    std::string m_name;
+    std::string m_value;
+    std::string m_group;
+    uint32_t    m_node = NoNode;
+    std::string m_argument;
+    std::string m_error;
+    bool        m_open = false;
+  };
+
+  ParamForm m_paramForm;
+
+  // The inspector's argument being typed in (its node and name), and its text.
+  std::string m_argEditing;
+  std::string m_argText;
+  uint32_t    m_picked  = NoNode;
+  bool        m_reveal  = false;
+  bool        m_pending = false;
 
   // The model's text files, the one shown, and whether the window chooses the source pane's tab this frame.
   std::vector<SourceFile> m_sources;
