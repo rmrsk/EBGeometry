@@ -27,7 +27,7 @@ The panes stand side by side around the frame:
   and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU) and
   *Section plane*.
 
-The menus hold the rest: File (New, Open, Save, Save as, Close model; save the frame as an image, print the view, Quit
+The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print the view, Quit
 or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and the text size, the views), Create (surface
 groups), Model (what a click picks, showing regions) and Help (the keys). The studio's own dark and light themes and
 Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at one ray per
@@ -57,9 +57,15 @@ group) and what is typed in its tab (tick *Edit* to type in it; the model is rea
 text there, and File > Save (Ctrl + S) writes it. Its name in the title is marked while it has unsaved changes, and a
 copy of them is kept in a hidden file beside it (``.model.ebg.backup``), offered back when the model is opened again
 after the window was closed without saving. Ctrl + Z and Ctrl + Y undo and redo each change the window writes (typing
-in the text has the field's own undo). Quitting, opening
-another model or closing this one asks first to save what is unsaved. ``ebgstudio`` with no model opens the window
-empty: File > New starts a model, File > Open (Ctrl + O) opens one.
+in the text has the field's own undo). Closing the model, or quitting, asks first to save what is unsaved.
+``ebgstudio`` with no model opens the window empty: File > New (Ctrl + N) starts a model, File > Open (Ctrl + O)
+opens one.
+
+Several models can be open at once. File > New and File > Open put the model in a tab of its own, after the menus,
+and leave the one shown open in its tab (a new model left empty gives its tab up instead; a file open already is
+shown in its tab). A click on a tab shows its model: each tab keeps its text with its unsaved changes, its undo
+steps and its camera, and only the model shown is read and rendered, so a tab's model is read again when it is
+shown. File > Close model closes the tab shown, and quitting asks about the unsaved changes in the other tabs.
 
 The window also reads the model again whenever one of its files changes on disk (an included file, or a mesh it
 reads), keeping the camera and what is shown (the settings, the section plane, the exploded view, the active domain,
