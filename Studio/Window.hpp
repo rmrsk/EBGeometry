@@ -634,6 +634,7 @@ public:
       dialogs();
       createDialog();
       paramDialog();
+      combineDialog();
 
       if (m_showKeys) {
         ImGui::SetNextWindowSize(ImVec2(460.0F, 500.0F), ImGuiCond_FirstUseEver);
@@ -1254,8 +1255,13 @@ private:
     using namespace EBGeometry::Language;
 
     const bool selected = m_panes != nullptr && m_node < m_panes->m_tree.size();
+    const bool empty    = m_panes == nullptr || m_panes->m_empty;
+    const bool into     = selected && m_panes->m_tree[m_node].holdsShapes();
 
-    ImGui::TextDisabled("%s", selected ? "Into the selected node" : "Into the object");
+    ImGui::TextDisabled("%s",
+                        empty  ? "The model's object"
+                        : into ? "Into the selected combination"
+                               : "A part (select a combination to put it into)");
 
     if (ImGui::BeginMenu("Shape")) {
       for (const BuiltinSpec& spec : builtins()) {
@@ -1293,6 +1299,14 @@ private:
 
     if (ImGui::MenuItem("Parameter...")) {
       this->startParamForm(NoNode, "", "1");
+    }
+
+    if (ImGui::MenuItem("Combine...", nullptr, false, !empty || (m_panes != nullptr && !m_panes->m_parts.empty()))) {
+      this->startCombine();
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("Shapes of the object (Ctrl + click in the tree marks several) and parts, in one combination");
     }
 
     ImGui::SeparatorText("On the selected node");
@@ -1399,6 +1413,27 @@ private:
     m_paramForm.m_name = this->freeParamName(base);
   }
 
+  // Open the Parameter dialog on a param of the model, to change its name, value, group and description.
+  void
+  startParamEdit(const std::string& a_name)
+  {
+    if (m_panes == nullptr) {
+      return;
+    }
+
+    for (const ParamItem& param : m_panes->m_params) {
+      if (param.m_name == a_name) {
+        m_paramForm               = ParamForm();
+        m_paramForm.m_edit        = a_name;
+        m_paramForm.m_name        = a_name;
+        m_paramForm.m_value       = param.m_value;
+        m_paramForm.m_group       = param.m_group;
+        m_paramForm.m_description = param.m_description;
+        m_paramForm.m_open        = true;
+      }
+    }
+  }
+
   // The Parameter dialog: the param's name, value and group (one of the model's, or a new one), and Add or Cancel.
   void
   paramDialog()
@@ -1417,8 +1452,13 @@ private:
 
     const bool made = m_paramForm.m_node != NoNode;
 
+    const bool edited = !m_paramForm.m_edit.empty();
+
     if (made) {
       ImGui::TextWrapped("A param of the value of '%s', which the argument then reads", m_paramForm.m_argument.c_str());
+    }
+    else if (edited) {
+      ImGui::Text("The param '%s'", m_paramForm.m_edit.c_str());
     }
     else {
       ImGui::TextUnformatted("A new param");
@@ -1452,6 +1492,10 @@ private:
       row("value", m_paramForm.m_value, false);
       row("group", m_paramForm.m_group, false);
 
+      if (edited) {
+        row("description", m_paramForm.m_description, false);
+      }
+
       ImGui::EndTable();
     }
 
@@ -1482,7 +1526,7 @@ private:
       ImGui::TextWrapped("%s", m_paramForm.m_error.c_str());
     }
 
-    const bool add = ImGui::Button("Add") || entered;
+    const bool add = ImGui::Button(edited ? "Apply" : "Add") || entered;
 
     ImGui::SameLine();
 
@@ -1491,12 +1535,13 @@ private:
     if (add) {
       Build build;
 
-      build.m_action = made ? Build::Action::MakeParam : Build::Action::AddParam;
+      build.m_action = edited ? Build::Action::EditParam : made ? Build::Action::MakeParam : Build::Action::AddParam;
       build.m_node   = m_paramForm.m_node;
-      build.m_name   = made ? m_paramForm.m_argument : m_paramForm.m_name;
+      build.m_name   = edited ? m_paramForm.m_edit : made ? m_paramForm.m_argument : m_paramForm.m_name;
       build.m_param  = m_paramForm.m_name;
       build.m_value  = m_paramForm.m_value;
       build.m_group  = m_paramForm.m_group;
+      build.m_description = m_paramForm.m_description;
 
       const std::string error = m_session->m_build ? m_session->m_build(build) : std::string("no model to change");
 
@@ -1511,6 +1556,290 @@ private:
     }
     else if (cancel) {
       m_paramForm.m_open = false;
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
+  // The combinations a Combine dialog offers.
+  static std::vector<const EBGeometry::Language::BuiltinSpec*>
+  combinations()
+  {
+    std::vector<const EBGeometry::Language::BuiltinSpec*> found;
+
+    for (const EBGeometry::Language::BuiltinSpec& spec : EBGeometry::Language::builtins()) {
+      if (spec.m_kind == EBGeometry::Language::BuiltinKind::Combination) {
+        found.push_back(&spec);
+      }
+    }
+
+    return found;
+  }
+
+  // A node as the tree labels it.
+  std::string
+  nodeLabel(const uint32_t a_node) const
+  {
+    const TreeNode& node = m_panes->m_tree[a_node];
+
+    return node.m_names.empty() ? node.m_operation : node.m_operation + "  " + node.m_names;
+  }
+
+  // Open the Combine dialog: the nodes marked in the tree (else the selected one) and the parts ticked, ticked; the
+  // object's top level and the other parts offered.
+  void
+  startCombine()
+  {
+    if (m_panes == nullptr) {
+      return;
+    }
+
+    m_combine        = CombineForm();
+    m_combine.m_open = true;
+
+    const auto offer = [&](const uint32_t a_node, const bool a_ticked) {
+      for (const auto& [node, ticked] : m_combine.m_nodes) {
+        if (node == a_node) {
+          return;
+        }
+      }
+
+      if (a_node < m_panes->m_tree.size()) {
+        m_combine.m_nodes.emplace_back(a_node, a_ticked);
+      }
+    };
+
+    for (const uint32_t node : m_marked) {
+      offer(node, true);
+    }
+
+    if (m_marked.empty() && m_node < m_panes->m_tree.size()) {
+      offer(m_node, true);
+    }
+
+    if (!m_panes->m_tree.empty() && m_panes->m_tree[0].holdsShapes()) {
+      for (uint32_t n = 1; n < m_panes->m_tree.size(); n++) {
+        if (m_panes->m_tree[n].m_parent == 0U) {
+          offer(n, false);
+        }
+      }
+    }
+    else if (!m_panes->m_tree.empty()) {
+      offer(0U, false);
+    }
+
+    for (const std::string& part : m_panes->m_parts) {
+      m_combine.m_parts.emplace_back(part, std::find(m_ticked.begin(), m_ticked.end(), part) != m_ticked.end());
+    }
+
+    this->resetCombineValues();
+  }
+
+  // The fields of the operation's arguments other than its shapes.
+  void
+  resetCombineValues()
+  {
+    const auto specs = combinations();
+
+    m_combine.m_values.assign(specs[static_cast<size_t>(m_combine.m_operation)]->m_args.size(), std::string());
+  }
+
+  // The Combine dialog: the operation, the shapes to combine (ticked: nodes of the object, in the order given, then
+  // parts), its name and its other arguments, and Combine or Cancel. The combination goes where the first node ticked
+  // is; with none, it is a new part.
+  void
+  combineDialog()
+  {
+    using EBGeometry::Language::ArgKind;
+
+    const char* id = "Combine##shapes";
+
+    if (m_combine.m_open && !ImGui::IsPopupOpen(id)) {
+      ImGui::OpenPopup(id);
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(30.0F * ImGui::GetFontSize(), 0.0F));
+
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+      return;
+    }
+
+    const auto specs = combinations();
+
+    std::vector<std::string> names;
+
+    for (const auto* spec : specs) {
+      names.emplace_back(spec->m_name);
+    }
+
+    ImGui::SetNextItemWidth(-1.0F);
+
+    if (PanelsDetail::combo("##operation", m_combine.m_operation, names)) {
+      this->resetCombineValues();
+    }
+
+    const EBGeometry::Language::BuiltinSpec& spec = *specs[static_cast<size_t>(m_combine.m_operation)];
+
+    ImGui::TextDisabled("Where the first shape ticked is%s",
+                        spec.m_args[0].m_kind == ArgKind::Shape ? "; the others are taken from it" : "");
+
+    const auto shapes = [&]() {
+      std::string ticked;
+
+      for (const auto& [node, on] : m_combine.m_nodes) {
+        ticked += on ? (ticked.empty() ? "" : ", ") + this->nodeLabel(node) : std::string();
+      }
+      for (const auto& [part, on] : m_combine.m_parts) {
+        ticked += on ? (ticked.empty() ? "" : ", ") + part : std::string();
+      }
+
+      return ticked.empty() ? std::string("(none)") : ticked;
+    };
+
+    ImGui::SetNextItemWidth(-1.0F);
+
+    if (ImGui::BeginCombo("##shapes", shapes().c_str(), ImGuiComboFlags_HeightLarge)) {
+      for (size_t i = 0; i < m_combine.m_nodes.size(); i++) {
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::Checkbox(this->nodeLabel(m_combine.m_nodes[i].first).c_str(), &m_combine.m_nodes[i].second);
+        ImGui::PopID();
+      }
+
+      if (!m_combine.m_parts.empty()) {
+        ImGui::SeparatorText("Parts");
+      }
+
+      for (size_t i = 0; i < m_combine.m_parts.size(); i++) {
+        ImGui::PushID(static_cast<int>(1000 + i));
+
+        bool on = m_combine.m_parts[i].second;
+
+        if (ImGui::Checkbox(m_combine.m_parts[i].first.c_str(), &on)) {
+          m_combine.m_parts[i].second = on;
+        }
+
+        ImGui::PopID();
+      }
+
+      ImGui::EndCombo();
+    }
+
+    bool entered = false;
+
+    if (ImGui::BeginTable("combine", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed);
+      ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthStretch);
+
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextDisabled("name");
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-1.0F);
+
+      entered = PanelsDetail::inputString("##name", m_combine.m_name, ImGuiInputTextFlags_EnterReturnsTrue) || entered;
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("May be left empty: given, the combination is a value of that name");
+      }
+
+      for (size_t i = 0; i < spec.m_args.size(); i++) {
+        const EBGeometry::Language::ArgSpec& arg = spec.m_args[i];
+
+        if (arg.m_kind == ArgKind::Shape || arg.m_kind == ArgKind::Shapes) {
+          continue;
+        }
+
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+
+        if (arg.m_optional) {
+          ImGui::TextDisabled("%s", arg.m_name);
+        }
+        else {
+          ImGui::TextUnformatted(arg.m_name);
+        }
+
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-1.0F);
+
+        entered =
+          PanelsDetail::inputString("##value", m_combine.m_values[i], ImGuiInputTextFlags_EnterReturnsTrue) || entered;
+
+        ImGui::PopID();
+      }
+
+      ImGui::EndTable();
+    }
+
+    if (!m_combine.m_error.empty()) {
+      ImGui::TextWrapped("%s", m_combine.m_error.c_str());
+    }
+
+    const bool combine = ImGui::Button("Combine") || entered;
+
+    ImGui::SameLine();
+
+    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+
+    if (combine) {
+      Build build;
+
+      build.m_action = Build::Action::Combine;
+      build.m_name   = spec.m_name;
+      build.m_param  = m_combine.m_name;
+
+      for (const auto& [node, on] : m_combine.m_nodes) {
+        if (on) {
+          build.m_nodes.push_back(node);
+        }
+      }
+      for (const auto& [part, on] : m_combine.m_parts) {
+        if (on) {
+          build.m_parts.push_back(part);
+        }
+      }
+
+      m_combine.m_error.clear();
+
+      for (size_t i = 0; i < spec.m_args.size(); i++) {
+        const bool        shape = spec.m_args[i].m_kind == ArgKind::Shape || spec.m_args[i].m_kind == ArgKind::Shapes;
+        const std::string value = m_combine.m_values[i];
+
+        if (shape) {
+          continue;
+        }
+        if (value.find_first_not_of(" \t") == std::string::npos) {
+          if (!spec.m_args[i].m_optional) {
+            m_combine.m_error = std::string("'") + spec.m_args[i].m_name + "' is needed";
+          }
+
+          continue;
+        }
+
+        build.m_arguments.emplace_back(spec.m_args[i].m_name, value);
+      }
+
+      const std::string error = !m_combine.m_error.empty() ? m_combine.m_error
+                                : m_session->m_build       ? m_session->m_build(build)
+                                                           : std::string("no model to change");
+
+      if (error.empty()) {
+        m_combine.m_open = false;
+
+        m_marked.clear();
+        m_ticked.clear();
+
+        ImGui::CloseCurrentPopup();
+      }
+      else {
+        m_combine.m_error = error;
+      }
+    }
+    else if (cancel) {
+      m_combine.m_open = false;
 
       ImGui::CloseCurrentPopup();
     }
@@ -1627,7 +1956,11 @@ private:
           build.m_arguments = *arguments;
         }
         else {
-          build.m_action = Build::Action::AddShape;
+          // Into a combination or an overlay selected, or the first shape the object; else a part.
+          const bool into = m_panes != nullptr && (m_panes->m_empty || (m_form.m_into < m_panes->m_tree.size() &&
+                                                                        m_panes->m_tree[m_form.m_into].holdsShapes()));
+
+          build.m_action = into ? Build::Action::AddShape : Build::Action::AddValue;
           build.m_name   = m_form.m_name;
           build.m_value  = EBGeometry::Language::callText(spec, *arguments);
         }
@@ -1823,6 +2156,18 @@ private:
           ImGui::SetTooltip("The object's top level as regions of an overlay, one for each shape of its union");
         }
 
+        if (ImGui::MenuItem("Tidy parameters", nullptr, false, m_panes != nullptr && !m_panes->m_params.empty())) {
+          Build build;
+
+          build.m_action = Build::Action::TidyParams;
+
+          this->build(build);
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("The params gathered into one block per group, after the groups whose params they read");
+        }
+
         ImGui::Separator();
 
         if (ImGui::MenuItem("Pick surfaces")) {
@@ -1984,11 +2329,43 @@ private:
         if (ImGui::BeginTabItem("CSG tree")) {
           ImGui::BeginChild("tree");
 
-          const uint32_t clicked = treePane(a_model.m_tree, m_node, m_reveal);
+          const TreeAction action = treePane(a_model.m_tree, m_node, m_marked, m_reveal);
 
-          if (clicked != NoNode) {
-            select(a_model.m_tree, clicked);
+          if (action.m_clicked != NoNode && action.m_ctrl) {
+            // Marked with Ctrl: the selected node first, then each node clicked (clicked again, unmarked).
+            if (m_marked.empty() && m_node < a_model.m_tree.size() && m_node != action.m_clicked) {
+              m_marked.push_back(m_node);
+            }
+
+            const auto at = std::find(m_marked.begin(), m_marked.end(), action.m_clicked);
+
+            if (at != m_marked.end()) {
+              m_marked.erase(at);
+            }
+            else {
+              m_marked.push_back(action.m_clicked);
+            }
           }
+          else if (action.m_clicked != NoNode) {
+            m_marked.clear();
+
+            select(a_model.m_tree, action.m_clicked);
+          }
+
+          if (action.m_moved != NoNode) {
+            Build build;
+
+            build.m_action = Build::Action::MoveNode;
+            build.m_node   = action.m_moved;
+            build.m_into   = action.m_into;
+            build.m_index  = action.m_index;
+
+            m_marked.clear();
+
+            this->build(build);
+          }
+
+          partsPane(a_model.m_parts, m_ticked);
 
           ImGui::EndChild();
           ImGui::EndTabItem();
@@ -2052,8 +2429,13 @@ private:
         if (ImGui::BeginTabItem("Parameters")) {
           ImGui::BeginChild("params");
           ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          if (paramsPane(a_model.m_params, *m_session, m_fileNote)) {
+          std::string edit;
+
+          if (paramsPane(a_model.m_params, *m_session, m_fileNote, edit)) {
             this->startParamForm(NoNode, "", "1");
+          }
+          if (!edit.empty()) {
+            this->startParamEdit(edit);
           }
           ImGui::PopItemWidth();
           ImGui::EndChild();
@@ -3548,9 +3930,32 @@ private:
     std::string m_argument;
     std::string m_error;
     bool        m_open = false;
+
+    // A param edited: its name as it is ("" for a new one), and its description.
+    std::string m_edit;
+    std::string m_description;
   };
 
   ParamForm m_paramForm;
+
+  // The nodes marked in the CSG tree (Ctrl + click) and the parts ticked: what Combine starts with.
+  std::vector<uint32_t>    m_marked;
+  std::vector<std::string> m_ticked;
+
+  // Shapes being combined in the Combine dialog: the operation, each node and part offered and whether it is ticked
+  // (in the order the combination takes them), the value it is named ("" for none), the operation's other arguments.
+  struct CombineForm
+  {
+    int                                       m_operation = 0;
+    std::vector<std::pair<uint32_t, bool>>    m_nodes;
+    std::vector<std::pair<std::string, bool>> m_parts;
+    std::string                               m_name;
+    std::vector<std::string>                  m_values;
+    std::string                               m_error;
+    bool                                      m_open = false;
+  };
+
+  CombineForm m_combine;
 
   // The inspector's argument being typed in (its node and name), and its text.
   std::string m_argEditing;
