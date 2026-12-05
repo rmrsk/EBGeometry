@@ -86,6 +86,16 @@ struct TreeAction
   uint32_t m_moved   = NoNode;
   uint32_t m_into    = NoNode;
   uint32_t m_index   = 0;
+
+  // A node right-clicked, for its menu.
+  uint32_t m_menu = NoNode;
+};
+
+// A material the model declares: its name and its properties, each a key and its value as written.
+struct MaterialItem
+{
+  std::string                                      m_name;
+  std::vector<std::pair<std::string, std::string>> m_properties;
 };
 
 // A param of the model, as the Parameters pane shows it: its name, its value as text, its type ("number", "vector",
@@ -118,8 +128,19 @@ struct ModelPanes
   std::vector<ParamItem>   m_params;
   std::string              m_units;
 
-  // The parts: values that are shapes the object does not use (yet), by name.
+  // The values that are shapes the object does not use, by name.
   std::vector<std::string> m_parts;
+
+  // Whether the object's top level is a scene of bodies (a union written in the object statement, or an overlay of
+  // regions) rather than one body, and whether it is an overlay; its regions with their materials, in order; the
+  // materials declared.
+  bool                                             m_scene   = false;
+  bool                                             m_overlay = false;
+  std::vector<std::pair<std::string, std::string>> m_regions;
+  std::vector<MaterialItem>                        m_materials;
+
+  // The node of each leaf (a shape of the object, as the tape numbers them): what a click on a surface picks.
+  std::vector<uint32_t> m_leafNodes;
 
   // Whether the model is empty (no object yet): the frame shows how to begin.
   bool m_empty = false;
@@ -1398,7 +1419,8 @@ inline TreeAction
 treePane(const std::vector<TreeNode>& a_tree,
          const uint32_t               a_selected,
          const std::vector<uint32_t>& a_marked,
-         const bool                   a_reveal)
+         const bool                   a_reveal,
+         const bool                   a_scene = false)
 {
   TreeAction action;
 
@@ -1470,10 +1492,16 @@ treePane(const std::vector<TreeNode>& a_tree,
 
   const auto draw = [&](const auto& a_self, const uint32_t a_node) -> void {
     const TreeNode& node  = a_tree[a_node];
+    const bool      scene = a_scene && a_node == 0U;
     std::string     label = node.m_operation;
 
     if (!node.m_names.empty()) {
       label += "  " + node.m_names;
+    }
+
+    // The scene: its bodies, not a node of its own.
+    if (scene) {
+      label = "Scene: " + std::to_string(children[0].size()) + (children[0].size() == 1U ? " body" : " bodies");
     }
 
     ImGuiTreeNodeFlags flags =
@@ -1483,7 +1511,10 @@ treePane(const std::vector<TreeNode>& a_tree,
       flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     }
 
-    if (a_node == a_selected || std::find(a_marked.begin(), a_marked.end(), a_node) != a_marked.end()) {
+    if (scene) {
+      flags |= ImGuiTreeNodeFlags_DefaultOpen;
+    }
+    else if (a_node == a_selected || std::find(a_marked.begin(), a_marked.end(), a_node) != a_marked.end()) {
       flags |= ImGuiTreeNodeFlags_Selected;
     }
 
@@ -1494,9 +1525,12 @@ treePane(const std::vector<TreeNode>& a_tree,
     const bool open =
       ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<intptr_t>(a_node)), flags, "%s", label.c_str());
 
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && !scene) {
       action.m_clicked = a_node;
       action.m_ctrl    = ImGui::GetIO().KeyCtrl;
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !scene) {
+      action.m_menu = a_node;
     }
 
     if (a_node != 0U && ImGui::BeginDragDropSource()) {
@@ -1521,7 +1555,7 @@ treePane(const std::vector<TreeNode>& a_tree,
       ImGui::SetScrollHereY(0.5F);
     }
 
-    if (ImGui::IsItemHovered()) {
+    if (ImGui::IsItemHovered() && !scene) {
       ImGui::SetTooltip("%s%s%u %s",
                         node.m_file.c_str(),
                         node.m_line > 0U ? (":" + std::to_string(node.m_line) + "\n").c_str() : "\n",
@@ -1545,21 +1579,29 @@ treePane(const std::vector<TreeNode>& a_tree,
   return action;
 }
 
-// The model's parts: the values that are shapes the object does not use, which Create > Combine combines with it. A
-// part clicked is ticked for Combine (or unticked).
-inline void
+// The values that are shapes the object does not use: each with a button adding it to the scene. A value clicked is
+// ticked for Combine (or unticked). Returns the value whose button was pressed ("" for none).
+inline std::string
 partsPane(const std::vector<std::string>& a_parts, std::vector<std::string>& a_ticked)
 {
-  ImGui::SeparatorText("Parts");
+  std::string added;
 
   if (a_parts.empty()) {
-    ImGui::TextDisabled("None: a shape made with no combination selected is a part");
-
-    return;
+    return added;
   }
+
+  ImGui::SeparatorText("Unused");
 
   for (const std::string& part : a_parts) {
     const auto ticked = std::find(a_ticked.begin(), a_ticked.end(), part);
+
+    ImGui::PushID(part.c_str());
+
+    if (ImGui::SmallButton("Add to scene")) {
+      added = part;
+    }
+
+    ImGui::SameLine();
 
     if (ImGui::Selectable(part.c_str(), ticked != a_ticked.end())) {
       if (ticked != a_ticked.end()) {
@@ -1571,9 +1613,13 @@ partsPane(const std::vector<std::string>& a_parts, std::vector<std::string>& a_t
     }
 
     if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Not drawn: the object does not use it. Create > Combine... combines it with the object");
+      ImGui::SetTooltip("A value the object does not use: not drawn");
     }
+
+    ImGui::PopID();
   }
+
+  return added;
 }
 
 // A text file of the model, with line numbers: the lines from a_first to a_last (from 1; 0 for none) are marked, and
