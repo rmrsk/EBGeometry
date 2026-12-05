@@ -96,8 +96,9 @@ takes back. File > New starts an empty model, a file with no ``object`` yet:
   use it as that (the region's overlay, subdomains and selectors; the material's statement and regions), not in a file
   that includes the model.
 
-A change that makes the model wrong (a value that is not a number, say) is reported in the messages, and the model
-stays as it last read until the change is taken back or fixed.
+A change that makes the model wrong (a value that is not a number, a param that is not defined) is taken back, with the
+reason in the messages. While the text typed in the source pane does not read, the model shown is the one it last read,
+and the builder changes nothing until the error in the text is fixed.
 
 Making surface groups
 ---------------------

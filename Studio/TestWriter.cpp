@@ -295,7 +295,7 @@ TEST_CASE("Writer: no write over a file changed on disk since it was read", "[St
   names.setSurfaceGroup(0, 1, "outer");
 
   CHECK(writer.edited(names, model.domain("flow").setup()).empty());
-  CHECK_THAT(writer.note(), Catch::Matchers::ContainsSubstring("changed on disk since it was read"));
+  CHECK_THAT(writer.note(), Catch::Matchers::ContainsSubstring("has changed since the model was last read"));
   CHECK_THAT(text(folder + "/setup.ebg"), Catch::Matchers::EndsWith("# edited by hand\n"));
   CHECK_FALSE(writer.undo());
 }
