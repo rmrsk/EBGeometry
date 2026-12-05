@@ -59,7 +59,7 @@ public:
     m_backedUp = *text;
     m_stamp    = stampOf(a_path);
 
-    m_generation++;
+    m_generation = nextGeneration();
 
     return true;
   }
@@ -75,8 +75,8 @@ public:
     m_backedUp = NewModel;
     m_stamp    = {};
 
-    m_generation++;
-    m_changed = std::chrono::steady_clock::now();
+    m_generation = nextGeneration();
+    m_changed    = std::chrono::steady_clock::now();
   }
 
   // The path the model is read under.
@@ -114,7 +114,7 @@ public:
     return m_text;
   }
 
-  // A number that changes with the text (and with each file opened).
+  // A number that changes with the text, and differs between documents.
   uint64_t
   generation() const noexcept
   {
@@ -131,8 +131,8 @@ public:
 
     m_text = std::move(a_text);
 
-    m_generation++;
-    m_changed = std::chrono::steady_clock::now();
+    m_generation = nextGeneration();
+    m_changed    = std::chrono::steady_clock::now();
   }
 
   // Whether a path is the document's file (as the model names it, or another path to the same file).
@@ -209,7 +209,7 @@ public:
 
     // Saved under another name, the model is read again under it (its text's places name the file).
     if (a_path != m_path) {
-      m_generation++;
+      m_generation = nextGeneration();
     }
 
     m_path     = a_path;
@@ -326,6 +326,16 @@ public:
   }
 
 private:
+  // A number no document has had: a new document's text never has the number another's had, so that what follows the
+  // numbers (the source pane's tabs) sees it change.
+  static uint64_t
+  nextGeneration() noexcept
+  {
+    static uint64_t last = 0;
+
+    return ++last;
+  }
+
   static std::filesystem::file_time_type
   stampOf(const std::string& a_path)
   {
