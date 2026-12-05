@@ -1562,8 +1562,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     // The edits are made from the model's spans, which index the text it was read from: a model shown while the text
     // does not read, or before a change to it reads, would put them in the wrong places.
     if (current->m_text != session.m_document.text()) {
-      return std::string("the text has changed since the model was last read: the change can be made once it reads ") +
-             "again (an error in it is shown in Messages)";
+      return std::string("the text does not read yet (the bar over the frame says why): fix it, or go back to the ") +
+             "last text that read, and the change can be made";
     }
 
     const Language::Model<T>& model = *current->m_model;
@@ -1837,6 +1837,36 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       return refusal;
     }
 
+    // The model's own file, as the edits leave it, must still parse: an edit that does not is not written. (An edit
+    // that parses but does not read, a param named nowhere, is written and then taken back once read; see the reload.)
+    {
+      const std::string& path = model.sources().empty() ? std::string() : model.sources().front().m_name;
+      std::string        text = current->m_text;
+
+      std::vector<Language::TextEdit> own;
+
+      for (const Language::TextEdit& edit : edits) {
+        if (edit.m_file == path) {
+          own.push_back(edit);
+        }
+      }
+
+      std::stable_sort(
+        own.begin(), own.end(), [](const Language::TextEdit& a_first, const Language::TextEdit& a_second) {
+          return a_first.m_begin > a_second.m_begin;
+        });
+
+      for (const Language::TextEdit& edit : own) {
+        text.replace(edit.m_begin, edit.m_end - edit.m_begin, edit.m_text);
+      }
+
+      try {
+        (void)Language::Syntax::parse(text, path);
+      } catch (const Language::Error& e) {
+        return "not changed: the change would not parse (" + e.diagnostics().front().str() + ")";
+      }
+    }
+
     std::vector<Studio::Edit> written;
 
     for (const Language::TextEdit& edit : edits) {
@@ -1950,6 +1980,19 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     // Saved under another name: the writer follows it.
     if (writer.path() != document.path()) {
       writer.moveTo(document.path());
+    }
+
+    // The last text that read, put back over text that does not read: one step, which undo takes back.
+    if (session.m_request == Studio::Request::Revert) {
+      session.m_request = Studio::Request::None;
+
+      if (current->m_text != document.text() && !current->m_model->sources().empty()) {
+        const std::string path = current->m_model->sources().front().m_name;
+
+        writer.restore(path, current->m_text);
+
+        note = writer.note();
+      }
     }
 
     // The last model closed: the window is left empty. Another tab's model is shown instead of one closed.
@@ -2087,6 +2130,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
 
     const bool read = readInto(document, fromDisk ? "reloading" : nullptr, files);
+
+    session.m_unread = read ? std::string() : readError;
 
     // A build that leaves the model unreadable (an argument naming no param, say) is taken back, so that the text stays
     // one the model is read from and the next build has spans to edit.
