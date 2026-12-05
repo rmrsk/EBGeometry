@@ -15,14 +15,17 @@ The panes stand side by side around the frame:
   shown hides the panel; choosing any mode shows it.
 
   * *Create*: the creator over the CSG tree (see `Building a model`_).
-  * *Pick*: what a click in the model picks, each level of it from the body down to the shape clicked, and the viewer's
-    picking (what a click picks, the pieces of surface, the probe).
-  * *Materials*: *Regions* (the active domain, and each region shown, hidden or translucent, with its material and
-    color; click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK, and the color is written into
-    the ``view`` block), *Materials* (each region's material, chosen from a list or made new, and each material's
-    properties, changed, taken out or added; *+ New material* makes one; an object with no regions offers *Make
-    regions* first) and *Surface groups* (what a click picks, what is picked and the ways to add it to the current
-    group, the groups with their selectors, and what the surfaces are colored by; see below), over the CSG tree.
+  * *Materials*, the bulk: *Regions* (the active domain, and each region shown, hidden or translucent, with its
+    material and color; click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK, and the color is
+    written into the ``view`` block) and *Materials* (each region's material, chosen from a list or made new, and each
+    material's properties, changed, taken out or added; *+ New material* makes one; an object with no regions offers
+    *Make regions* first), over the CSG tree.
+  * *Surfaces*: *Picked* (what a click in the model picks, each level of it from the body down to the shape clicked,
+    the tiles moving or changing it, and the viewer's picking: what a click picks, the pieces of surface, the probe),
+    *All surfaces* (every label with the shapes carrying it, each label renamed in place, and the shapes with no label,
+    each labeled with *Label...* when a value names it) and *Surface groups* (what a click picks, what is picked and
+    the ways to add it to the current group, the groups with their selectors, and what the surfaces are colored by;
+    see below).
   * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
     written into the text when it is let go.
   * *View*: *Render* (the view, what colors the regions, the look, shadows, ambient occlusion, the floor and how much a
@@ -144,16 +147,16 @@ overlay; an object of one body is the scene of that body. It is not a node of it
 Picking a shape
 ---------------
 
-In the Pick mode, a click in the model picks the shape clicked, not its whole body: the left panel lists its levels,
-from its body down to it (a click on one selects it), and the inspector shows what it is.
+In the Surfaces mode, a click in the model picks the shape clicked, not its whole body: its *Picked* tab lists its
+levels, from its body down to it (a click on one selects it), and the inspector shows what it is.
 
 * **Its arguments**, as for any selected node: typed, and written into the text.
-* **Moved or changed**: the Pick panel's move and modifier tiles wrap the shape picked (``translate(ball, shift)``,
+* **Moved or changed**: the *Picked* tab's move and modifier tiles wrap the shape picked (``translate(ball, shift)``,
   ``scale(ball, factor)``), or each shape picked when Ctrl + click picked several, with a form for the operation's
   arguments.
 * **Its surface's label**, renamed in place: everywhere the model's files use it (the label statements, the
-  ``label()`` selectors). A surface with no label gets one when it is added to a surface group (Materials > Surface
-  groups).
+  ``label()`` selectors). A surface with no label gets one with *Label...* in the *All surfaces* tab (a shape a value
+  names), or when it is added to a surface group.
 * **Its region**: the region's material, chosen from the materials the model declares or names, or a new one made
   for it (*New material...*), or none. The material's properties are listed below it: type a value to change it, *x*
   takes it out, and a property is added by its name and value. An object with no regions offers *Make regions*
@@ -169,8 +172,8 @@ Making surface groups
 A domain's surface groups say what a program computes on each piece of surface (an inlet, a wall, a held potential).
 They can be written in the setup file, or made in the window by pointing at surfaces:
 
-1. Choose the active domain in the Regions tab: its surfaces are tinted, and the Surface groups tab lists its surface
-   groups.
+1. Choose the active domain in the Regions tab (the Materials mode): its surfaces are tinted, and the Surface groups
+   tab (the Surfaces mode) lists its surface groups.
 2. Click a surface group in the Surface groups tab to make it current, or *+ New surface group* to start one (its name
    asked in a dialog).
 3. Click a surface: the part clicked is picked (a cylinder's cap, a box's face; on a mesh, the face group clicked, or

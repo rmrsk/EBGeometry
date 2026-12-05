@@ -400,7 +400,8 @@ struct Build
     AddToScene,  // The value m_name added to the scene as a body.
     AddMaterial, // A material m_name with the properties m_arguments.
     SetMaterial, // The region m_name given the material m_value ("" for none).
-    SetProperty  // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
+    SetProperty, // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
+    LabelShape   // The shape value m_name's surfaces labeled m_value: a label statement after its definition.
   };
 
   enum class Renamed

@@ -17,13 +17,14 @@
 
 namespace Studio {
 
-// What the left panel shows: the creator over the tree, what is picked (its levels and surfaces), the regions and
-// surface groups over the tree, the params, the render settings and the section plane.
+// What the left panel shows: the creator over the tree; the bulk (regions and their materials) over the tree; the
+// surfaces (what a click picks, every surface with its label, the surface groups); the params; the render settings and
+// the section plane.
 enum class Mode : int
 {
   Create = 0,
-  Pick,
   Materials,
+  Surfaces,
   Params,
   View,
   Count
@@ -714,7 +715,7 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
 
     break;
   }
-  case Mode::Pick: {
+  case Mode::Surfaces: {
     const ImVec2 cursor[7] = {P(-0.55F, -0.9F),
                               P(0.55F, 0.15F),
                               P(0.05F, 0.2F),
@@ -728,13 +729,18 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
     break;
   }
   case Mode::Materials: {
-    const ImVec2 a[4] = {P(0, -0.9F), P(0.85F, -0.45F), P(0, 0.0F), P(-0.85F, -0.45F)};
-    const ImVec2 b[4] = {P(0, -0.45F), P(0.85F, 0.0F), P(0, 0.45F), P(-0.85F, 0.0F)};
-    const ImVec2 c[4] = {P(0, 0.0F), P(0.85F, 0.45F), P(0, 0.9F), P(-0.85F, 0.45F)};
+    // A block: the bulk a region fills.
+    const ImVec2 top[4]   = {P(0, -0.9F), P(0.85F, -0.45F), P(0, 0.0F), P(-0.85F, -0.45F)};
+    const ImVec2 left[4]  = {P(-0.85F, -0.45F), P(0, 0.0F), P(0, 0.95F), P(-0.85F, 0.5F)};
+    const ImVec2 right[4] = {P(0, 0.0F), P(0.85F, -0.45F), P(0.85F, 0.5F), P(0, 0.95F)};
+    const ImVec4 line     = ImGui::ColorConvertU32ToFloat4(a_line);
 
-    a_list->AddPolyline(c, 4, a_line, ImDrawFlags_Closed, w);
-    a_list->AddPolyline(b, 4, a_line, ImDrawFlags_Closed, w);
-    a_list->AddPolyline(a, 4, a_line, ImDrawFlags_Closed, w);
+    a_list->AddConvexPolyFilled(left, 4, ImGui::GetColorU32(ImVec4(line.x, line.y, line.z, 0.55F * line.w)));
+    a_list->AddConvexPolyFilled(right, 4, ImGui::GetColorU32(ImVec4(line.x, line.y, line.z, 0.3F * line.w)));
+    a_list->AddConvexPolyFilled(top, 4, ImGui::GetColorU32(ImVec4(line.x, line.y, line.z, 0.8F * line.w)));
+    a_list->AddPolyline(top, 4, a_line, ImDrawFlags_Closed, w);
+    a_list->AddPolyline(left, 4, a_line, ImDrawFlags_Closed, w);
+    a_list->AddPolyline(right, 4, a_line, ImDrawFlags_Closed, w);
 
     break;
   }
