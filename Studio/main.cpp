@@ -1104,7 +1104,10 @@ panesOf(const Language::Model<T>& a_model,
   }
 
   for (uint32_t leaf = 0; a_model.hasObject() && leaf < index.getNumLeaves(); leaf++) {
+    const SurfaceLabelId label = index.getSurfaceLabel(leaf);
+
     panes.m_leafNodes.push_back(index.getLeafNode(leaf));
+    panes.m_leafLabels.push_back(label.isNone() ? std::string() : index.getSurfaceLabelName(label));
   }
 
   for (uint32_t n = 0; n < panes.m_tree.size(); n++) {
@@ -1762,6 +1765,30 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       refusal = "the region '" + a_build.m_name + "' is not given the material '" + a_build.m_value +
                 "': no overlay has the region, or it has that material already";
+
+      break;
+    }
+    case Action::LabelShape: {
+      // A label statement, `name.label("label")`, on the line after the value's definition.
+      refusal = "'" + a_build.m_name +
+                "' is not labeled: no value of that name, or the label holds a quote, a backslash "
+                "or a line break";
+
+      const bool text = !a_build.m_value.empty() && a_build.m_value.find_first_of("\"\\\n") == std::string::npos;
+
+      for (const Language::Syntax::File& f : model.sources()) {
+        for (const Language::Syntax::Statement& statement : f.m_statements) {
+          const bool value = statement.m_kind == Language::Syntax::StatementKind::Value && !statement.m_param &&
+                             statement.m_name == a_build.m_name;
+
+          if (value && text && edits.empty()) {
+            edits.push_back(Language::TextEdit{f.m_name,
+                                               statement.m_span.m_end,
+                                               statement.m_span.m_end,
+                                               "\n" + a_build.m_name + ".label(\"" + a_build.m_value + "\")"});
+          }
+        }
+      }
 
       break;
     }

@@ -142,6 +142,9 @@ struct ModelPanes
   // The node of each leaf (a shape of the object, as the tape numbers them): what a click on a surface picks.
   std::vector<uint32_t> m_leafNodes;
 
+  // The label of each leaf's surfaces ("" for none).
+  std::vector<std::string> m_leafLabels;
+
   // Whether the model is empty (no object yet): the frame shows how to begin.
   bool m_empty = false;
 

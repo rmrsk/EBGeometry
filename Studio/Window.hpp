@@ -668,7 +668,7 @@ public:
 
         // In the creator a click picks a whole body (Ctrl + click marks several, to combine); in Pick, the shape
         // clicked.
-        if (picked < a_model.m_tree.size() && m_mode != Mode::Pick) {
+        if (picked < a_model.m_tree.size() && m_mode != Mode::Surfaces) {
           const uint32_t body = this->bodyOf(a_model, picked);
 
           if (io.KeyCtrl) {
@@ -2003,7 +2003,7 @@ private:
       const bool        node  = m_panes != nullptr && m_form.m_into < m_panes->m_tree.size();
       const std::string label = node ? this->nodeLabel(m_form.m_into) : std::string();
 
-      if (m_form.m_wrap && m_mode == Mode::Pick && m_pickedNodes.size() > 1U) {
+      if (m_form.m_wrap && m_mode == Mode::Surfaces && m_pickedNodes.size() > 1U) {
         ImGui::TextDisabled("wraps each of the %zu shapes picked", m_pickedNodes.size());
       }
       else if (m_form.m_wrap) {
@@ -2121,7 +2121,7 @@ private:
           build.m_arguments = *arguments;
 
           // In Pick, every shape picked.
-          if (m_form.m_inline && m_mode == Mode::Pick && !m_pickedNodes.empty()) {
+          if (m_form.m_inline && m_mode == Mode::Surfaces && !m_pickedNodes.empty()) {
             build.m_nodes = m_pickedNodes;
           }
         }
@@ -2481,9 +2481,10 @@ private:
   activityBar(const float a_height)
   {
     static const char* const titles[] = {"Create (Ctrl+1): shapes, combinations and operations, over the CSG tree",
-                                         "Pick (Ctrl+2): a click in the model picks a shape and its surface, which the "
-                                         "inspector shows and changes",
-                                         "Materials (Ctrl+3): regions and surface groups, over the CSG tree",
+                                         "Materials (Ctrl+2): the bulk, the regions and their materials, over the CSG "
+                                         "tree",
+                                         "Surfaces (Ctrl+3): a click picks a shape and its surface; every surface with "
+                                         "its label; the surface groups",
                                          "Parameters (Ctrl+4)",
                                          "View (Ctrl+5): render settings and the section plane"};
 
@@ -2583,13 +2584,6 @@ private:
             ImGui::EndTabItem();
           }
 
-          if (ImGui::BeginTabItem("Surface groups")) {
-            ImGui::BeginChild("groups");
-            surfaceGroupsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-          }
-
           ImGui::EndTabBar();
         }
       }
@@ -2606,10 +2600,33 @@ private:
 
       break;
     }
-    case Mode::Pick: {
-      ImGui::BeginChild("pick");
-      this->pickPane(a_viewer, a_model);
-      ImGui::EndChild();
+    case Mode::Surfaces: {
+      if (ImGui::BeginTabBar("surfaces tabs")) {
+        if (ImGui::BeginTabItem("Picked")) {
+          ImGui::BeginChild("pick");
+          this->pickPane(a_viewer, a_model);
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("All surfaces")) {
+          ImGui::BeginChild("surfaces");
+          this->surfacesPane(a_model);
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
+        if constexpr (hasRegionVisibility<S>) {
+          if (ImGui::BeginTabItem("Surface groups")) {
+            ImGui::BeginChild("groups");
+            surfaceGroupsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+          }
+        }
+
+        ImGui::EndTabBar();
+      }
 
       break;
     }
@@ -4253,7 +4270,7 @@ private:
       ImGui::TextDisabled("No label");
     }
 
-    ImGui::TextDisabled("Materials > Surface groups adds it to a group, labeling it first if needed");
+    ImGui::TextDisabled("Surfaces > Surface groups adds it to a group, labeling it first if needed");
 
     // The region and its material.
     ImGui::SeparatorText("Region");
@@ -4538,6 +4555,151 @@ private:
     }
 
     ImGui::PopID();
+  }
+
+  // Every surface of the object, by label: each label renamed in place, with the shapes that carry it (a click selects
+  // one); then the shapes with no label, each labeled here when it is a named value (Label...).
+  void
+  surfacesPane(const ModelPanes& a_model)
+  {
+    if (a_model.m_leafNodes.empty()) {
+      ImGui::TextDisabled("No surfaces: the model is empty");
+
+      return;
+    }
+
+    // The labels, in the order first met, and the leaves of each ("" for none).
+    std::vector<std::string>                     labels;
+    std::map<std::string, std::vector<uint32_t>> leaves;
+
+    for (uint32_t leaf = 0; leaf < a_model.m_leafNodes.size(); leaf++) {
+      const std::string label = leaf < a_model.m_leafLabels.size() ? a_model.m_leafLabels[leaf] : std::string();
+
+      if (leaves.count(label) == 0U) {
+        labels.push_back(label);
+      }
+
+      leaves[label].push_back(leaf);
+    }
+
+    const auto shapeRow = [&](const uint32_t a_leaf) {
+      const uint32_t node = a_model.m_leafNodes[a_leaf];
+
+      ImGui::PushID(static_cast<int>(a_leaf));
+
+      if (ImGui::Selectable(this->nodeLabel(node).c_str(), node == m_node)) {
+        select(a_model.m_tree, node);
+      }
+
+      ImGui::PopID();
+    };
+
+    ImGui::SeparatorText("Labeled");
+
+    bool any = false;
+
+    for (const std::string& label : labels) {
+      if (label.empty()) {
+        continue;
+      }
+
+      any = true;
+
+      ImGui::PushID(label.c_str());
+      ImGui::SetNextItemWidth(-1.0F);
+
+      if (const auto renamed = this->editField("surface label/" + label, label)) {
+        Build build;
+
+        build.m_action = Build::Action::Rename;
+        build.m_rename = Build::Renamed::Label;
+        build.m_name   = label;
+        build.m_value  = *renamed;
+
+        this->build(build);
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("The label: type a new one to rename it wherever the model's files use it");
+      }
+
+      ImGui::Indent();
+
+      for (const uint32_t leaf : leaves[label]) {
+        shapeRow(leaf);
+      }
+
+      ImGui::Unindent();
+      ImGui::PopID();
+    }
+
+    if (!any) {
+      ImGui::TextDisabled("None yet");
+    }
+
+    if (leaves.count("") == 0U) {
+      return;
+    }
+
+    ImGui::SeparatorText("Without a label");
+
+    for (const uint32_t leaf : leaves[""]) {
+      const uint32_t    node  = a_model.m_leafNodes[leaf];
+      const std::string value = a_model.m_tree[node].m_names.substr(0, a_model.m_tree[node].m_names.find(','));
+
+      ImGui::PushID(static_cast<int>(leaf));
+      ImGui::BeginDisabled(value.empty());
+
+      if (ImGui::SmallButton("Label...")) {
+        m_labelValue = value;
+        m_labelText  = value;
+        ImGui::OpenPopup("label shape");
+      }
+
+      ImGui::EndDisabled();
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("%s",
+                          value.empty() ? "A shape no value names: adding it to a surface group (Surface groups) "
+                                          "names and labels it"
+                                        : "Give its surfaces a label, written as a label statement");
+      }
+
+      ImGui::SameLine();
+      shapeRow(leaf);
+
+      if (ImGui::BeginPopup("label shape")) {
+        ImGui::Text("A label for %s", m_labelValue.c_str());
+        ImGui::SetNextItemWidth(14.0F * ImGui::GetFontSize());
+
+        if (ImGui::IsWindowAppearing()) {
+          ImGui::SetKeyboardFocusHere();
+        }
+
+        const bool entered = PanelsDetail::inputString("##label", m_labelText, ImGuiInputTextFlags_EnterReturnsTrue);
+
+        if ((ImGui::Button("Label") || entered) && !m_labelText.empty()) {
+          Build build;
+
+          build.m_action = Build::Action::LabelShape;
+          build.m_name   = m_labelValue;
+          build.m_value  = m_labelText;
+
+          this->build(build);
+          ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Cancel")) {
+          ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+      }
+
+      ImGui::PopID();
+    }
   }
 
   // The Materials tab: each region with its material (chosen or made), then each material with its properties, and a
@@ -5162,6 +5324,10 @@ private:
   bool                               m_newMaterialOpen = false;
   std::map<std::string, std::string> m_newKeys;
   std::map<std::string, std::string> m_newValues;
+
+  // A shape being labeled from All surfaces: its value, and the label typed.
+  std::string m_labelValue;
+  std::string m_labelText;
 
   // The nodes of the shapes picked in the model, in the order picked.
   std::vector<uint32_t> m_pickedNodes;
