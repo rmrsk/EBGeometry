@@ -168,8 +168,8 @@ which reports an edit that makes the model wrong as any error.
 * ``wrap(model, node, operation, arguments)``: a node wrapped in an operation, ``translate(node, (1, 0, 0))`` or
   ``difference(node, holes)``.
 * ``remove(model, node)``: a node taken out of its combination or its overlay.
-* ``rename(model, NameKind::Region, from, to)``: a region, a material, a surface group or a param renamed wherever the
-  model's own files use it as that.
+* ``rename(model, NameKind::Region, from, to)``: a region, a material, a surface group, a param or a surface label
+  renamed wherever the model's own files use it as that.
 * ``makeRegions(model)``: the object's top level made regions, an overlay with a region for each operand of its union.
 * ``addParam(model, name, value, group)``: a param, put into its group (see :ref:`Chap:LanguageModels`);
   ``usesOf(model, name)`` lists where a value or a param is read, and ``removeParam(model, name)`` removes a param
@@ -179,13 +179,21 @@ which reports an edit that makes the model wrong as any error.
   within a group or into another; ``tidyParams(model)`` gathers the params into one block per group.
 * ``addValue(model, call, name)``: a part, a value the object does not use (yet); ``unusedValues(model)`` lists them.
 * ``combine(model, nodes, parts, operation, name, arguments)``: nodes of the object and parts combined, the combination
-  where the first node was; the other nodes are taken out of where they were.
+  where the first node was; the other nodes are taken out of where they were. A node that is already a combination of
+  the operation (a union, for a union) takes the others instead, so combining a union with another shape adds it to
+  the union rather than making a union of a union.
 * ``moveNode(model, node, into, index)``: a node moved to another place among its combination's operands (or its
   overlay's regions), or into another combination or overlay.
+* ``addMaterial(model, name, properties)``: a material with its properties; ``setMaterial(model, region, material)``
+  gives a region a material (or takes it away); ``setProperty(model, PropertyOf::Material, domain, name, key, value)``
+  sets, adds or takes out a property of a material, a subdomain, a surface group or a coupling.
+
+When a moved or combined shape reads a value defined further down the file than where it goes, the value's line moves
+up with it, so the model still reads.
 
 The edits that can be refused (the last four, and the param edits) return an
 `EditResult <doxygen/html/structEBGeometry_1_1Language_1_1EditResult.html>`__: the edits, or the reason in words (a
-param moved above a line that reads it, a node moved into itself, a value used where it is not yet defined), for a
+param moved above a line that reads it, a node moved into itself, a param read where it is not yet defined), for a
 program to show.
 
 A model may be empty, a file with no ``object`` as a modeler starts one: ``hasObject()`` tells, and ``object()``,

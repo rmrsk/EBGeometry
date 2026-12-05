@@ -802,6 +802,9 @@ instantiateFunctionTemplates()
     (void)Language::addValue(model, "sphere((0, 0, 0), 1)", "ball");
     (void)Language::unusedValues(model);
     (void)Language::combine(model, {0}, {"ball"}, "union", "", {});
+    (void)Language::addMaterial(model, "steel", {{"density", "7850"}});
+    (void)Language::setMaterial(model, "a", "steel");
+    (void)Language::setProperty(model, Language::PropertyOf::Material, "", "steel", "density", "8000");
     (void)model.hasObject();
     (void)model.template regions<Vec3T<T>>(
       languagePool, [](const Language::Properties& a_p) { return a_p.template vector<T>("v", Vec3T<T>::zeros()); });
