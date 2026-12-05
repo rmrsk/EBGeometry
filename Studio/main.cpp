@@ -999,6 +999,9 @@ struct Loaded
   RegionNames                             m_names;
   Stamps                                  m_stamps;
 
+  // The main file's text the model was read from: the text the model's spans index.
+  std::string m_text;
+
   // Each domain's own object, compiled, for the viewer's cost views of a domain shown alone.
   std::vector<std::unique_ptr<StudioTape>>                 m_domainTapes;
   std::vector<Render::DomainShape<RegionView<StudioTape>>> m_domains;
@@ -1023,6 +1026,8 @@ load(const std::string&                                  a_path,
      const Stamps&                                       a_before)
 {
   auto loaded = std::make_unique<Loaded>();
+
+  loaded->m_text = a_text;
 
   // A model the language reads can still exceed what the tape takes (its call depth, its stack): an error, not the end
   // of the viewer.
@@ -1290,8 +1295,15 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   // A change the window asks for, built into the text from the model as it was read (the edits of
   // EBGeometry_LanguageEdit.hpp), as one step undo takes back.
-  session.m_build = [&current, &writer](const Studio::Build& a_build) -> std::string {
+  session.m_build = [&current, &session, &writer](const Studio::Build& a_build) -> std::string {
     using Action = Studio::Build::Action;
+
+    // The edits are made from the model's spans, which index the text it was read from: a model shown while the text
+    // does not read, or before a change to it reads, would put them in the wrong places.
+    if (current->m_text != session.m_document.text()) {
+      return std::string("the text has changed since the model was last read: the change can be made once it reads ") +
+             "again (an error in it is shown in Messages)";
+    }
 
     const Language::Model<T>& model = *current->m_model;
 
@@ -1686,7 +1698,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     if (wasEmpty && current->m_model->hasObject()) {
       viewer.key(Render::Key::R, Render::Modifiers());
     }
-    stamps  = current->m_stamps;
+    stamps = current->m_stamps;
 
     if (another) {
       session.m_document = std::move(*nextDocument);
