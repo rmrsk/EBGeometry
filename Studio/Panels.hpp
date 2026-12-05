@@ -899,13 +899,15 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
 }
 
 // The regions and materials of a view of regions: the active domain, each region shown, translucent or hidden, with its
-// material and color, a highlight of its surfaces; the exploded view.
+// material and color, a highlight of its surfaces; the exploded view. a_materialCell, given, draws each region's material
+// cell (region k, from 1) in place of its name.
 template <class S>
 void
-regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
-            const uint32_t                 a_numRegions,
-            Session&                       a_session,
-            std::string&                   a_note)
+regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
+            const uint32_t                       a_numRegions,
+            Session&                             a_session,
+            std::string&                         a_note,
+            const std::function<void(uint32_t)>& a_materialCell = {})
 {
   using namespace EBGeometry;
   using T = ShapePrecision<S>;
@@ -960,15 +962,17 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
   bool changed = false;
 
-  const ImGuiTableFlags flags =
-    ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
+  // With a material cell of the caller's, the table is as tall as its rows (what holds it scrolls) and the cell has a
+  // share of the width; alone, it scrolls in the space left.
+  const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit |
+                                (a_materialCell ? ImGuiTableFlags_None : ImGuiTableFlags_ScrollY);
 
   if (ImGui::BeginTable("regions", 5, flags, ImVec2(0.0F, 0.0F))) {
     ImGui::TableSetupColumn("");
     ImGui::TableSetupColumn("Shown");
     ImGui::TableSetupColumn("Translucent");
-    ImGui::TableSetupColumn("Region", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Material");
+    ImGui::TableSetupColumn("Region", ImGuiTableColumnFlags_WidthStretch, 1.0F);
+    ImGui::TableSetupColumn("Material", a_materialCell ? ImGuiTableColumnFlags_WidthStretch : 0, 1.0F);
     ImGui::TableHeadersRow();
 
     for (uint32_t k = 1; k < a_numRegions; k++) {
@@ -1116,7 +1120,11 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
       ImGui::TableNextColumn();
 
-      if (material != RegionNames::None) {
+      // The material: drawn by the caller (a choice of it), else its name, renamed when double-clicked.
+      if (a_materialCell) {
+        a_materialCell(k);
+      }
+      else if (material != RegionNames::None) {
         const std::string& of = names.material(material, false);
 
         if (const auto to = PanelsDetail::renamable(of, "material " + of + "#" + std::to_string(k), false, clicked)) {

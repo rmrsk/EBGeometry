@@ -2569,23 +2569,14 @@ private:
         this->creatorPane();
       }
       else if constexpr (hasRegionVisibility<S>) {
-        if (ImGui::BeginTabBar("materials tabs")) {
-          if (ImGui::BeginTabItem("Regions")) {
-            ImGui::BeginChild("regions");
-            regionsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
+        // The regions, each with its material chosen in its row; then the materials and their properties.
+        regionsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote, [&](const uint32_t a_region) {
+          if (a_model.m_overlay && a_region >= 1U && a_region <= a_model.m_regions.size()) {
+            this->materialChoice(a_model, a_model.m_regions[a_region - 1U].first);
           }
+        });
 
-          if (ImGui::BeginTabItem("Materials")) {
-            ImGui::BeginChild("materials");
-            this->materialsPane(a_model);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-          }
-
-          ImGui::EndTabBar();
-        }
+        this->materialsPane(a_model);
       }
       else {
         ImGui::TextDisabled("This model has no regions");
@@ -2649,27 +2640,16 @@ private:
     }
     case Mode::View:
     default: {
-      if (ImGui::BeginTabBar("view tabs")) {
-        if (ImGui::BeginTabItem("Render")) {
-          ImGui::BeginChild("render");
-          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          renderPane(a_viewer);
-          ImGui::PopItemWidth();
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        if (ImGui::BeginTabItem("Section plane")) {
-          ImGui::BeginChild("section");
-          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          sectionPane(a_viewer, m_grid);
-          ImGui::PopItemWidth();
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        ImGui::EndTabBar();
-      }
+      // The render settings, then the section plane under them.
+      ImGui::BeginChild("view");
+      ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+      ImGui::SeparatorText("Render");
+      renderPane(a_viewer);
+      ImGui::Spacing();
+      ImGui::SeparatorText("Section plane");
+      sectionPane(a_viewer, m_grid);
+      ImGui::PopItemWidth();
+      ImGui::EndChild();
 
       break;
     }
@@ -4702,8 +4682,8 @@ private:
     }
   }
 
-  // The Materials tab: each region with its material (chosen or made), then each material with its properties, and a
-  // new one; an object with no regions offers to make them first.
+  // The materials, under the regions: each with its name (renamed in place) and its properties, and a new one; an
+  // object with no regions offers to make them first.
   void
   materialsPane(const ModelPanes& a_model)
   {
@@ -4719,25 +4699,6 @@ private:
         this->build(build);
       }
     }
-    else {
-      ImGui::SeparatorText("Regions");
-
-      if (ImGui::BeginTable("region materials", 2, ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("region", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("material", ImGuiTableColumnFlags_WidthStretch);
-
-        for (const auto& [region, material] : a_model.m_regions) {
-          ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImGui::AlignTextToFramePadding();
-          ImGui::TextUnformatted(region.c_str());
-          ImGui::TableNextColumn();
-          this->materialChoice(a_model, region);
-        }
-
-        ImGui::EndTable();
-      }
-    }
 
     ImGui::SeparatorText("Materials");
 
@@ -4748,9 +4709,29 @@ private:
     this->newMaterialPopup();
 
     for (const std::string& material : materialNames(a_model)) {
+      ImGui::PushID(material.c_str());
+
       if (ImGui::CollapsingHeader(material.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("name");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1.0F);
+
+        if (const auto renamed = this->editField("material name/" + material, material)) {
+          Build build;
+
+          build.m_action = Build::Action::Rename;
+          build.m_rename = Build::Renamed::Material;
+          build.m_name   = material;
+          build.m_value  = *renamed;
+
+          this->build(build);
+        }
+
         this->materialEditor(a_model, material);
       }
+
+      ImGui::PopID();
     }
   }
 
