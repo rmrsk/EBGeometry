@@ -15,11 +15,11 @@ The panes stand side by side around the frame:
   shown hides the panel; choosing any mode shows it.
 
   * *Create*: the creator over the CSG tree (see `Building a model`_).
-  * *Materials*, the bulk: *Regions* (the active domain, and each region shown, hidden or translucent, with its
-    material and color; click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK, and the color is
-    written into the ``view`` block) and *Materials* (each region's material, chosen from a list or made new, and each
-    material's properties, changed, taken out or added; *+ New material* makes one; an object with no regions offers
-    *Make regions* first), over the CSG tree.
+  * *Materials*, the bulk: the active domain, the exploded view, and each region shown, hidden or translucent, with its
+    color (click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the
+    ``view`` block) and its material, chosen in its row from the model's materials or made new; under them, each
+    material with its name and properties, changed, taken out or added, and *+ New material*. An object with no regions
+    offers *Make regions* first. The CSG tree is under it all.
   * *Surfaces*: *Picked* (what a click in the model picks, each level of it from the body down to the shape clicked,
     the tiles moving or changing it, and the viewer's picking: what a click picks, the pieces of surface, the probe),
     *All surfaces* (every label with the shapes carrying it, each label renamed in place, and the shapes with no label,
@@ -28,8 +28,9 @@ The panes stand side by side around the frame:
     see below).
   * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
     written into the text when it is let go.
-  * *View*: *Render* (the view, what colors the regions, the look, shadows, ambient occlusion, the floor and how much a
-    mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU) and *Section plane*.
+  * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
+    and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU), and
+    under them the section plane.
 
 * **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
   each does and the names the text gives it. Clicking a node selects it and shows its line in the text; a right click
@@ -55,7 +56,7 @@ asks (a name to give, say) opens a dialog.
 The section plane
 -----------------
 
-The *Section plane* tab cuts the model with a plane: across x, y or z, or at any angle (its two angles, or its normal
+The section plane, under the render settings in the View mode, cuts the model with a plane: across x, y or z, or at any angle (its two angles, or its normal
 and a point typed in), through the point last picked, along the picked surface's normal, or facing the camera. The
 cut's face, the sheet the plane is drawn on and the lines of equal distance to the surface each take a color; the
 slice view (Z) looks at the plane straight on.
@@ -140,9 +141,9 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   would put a param after a line reading it is refused, with the reason in Messages. A param nothing reads can be
   removed. A group is the comment heading the param's block of lines in the text, a description the comment ending
   its line (see :ref:`Chap:LanguageModels`).
-* **Double-click** a region's or a material's name in the Regions tab to rename it: everywhere the model's own files
-  use it as that (the region's overlay, subdomains and selectors; the material's statement and regions), not in a file
-  that includes the model.
+* **Rename** a region by double-clicking its name in the Materials mode, or a material by typing a new name in its
+  *name* field: everywhere the model's own files use it as that (the region's overlay, subdomains and selectors; the
+  material's statement and regions), not in a file that includes the model.
 
 Picking a shape
 ---------------
@@ -160,7 +161,7 @@ levels, from its body down to it (a click on one selects it), and the inspector 
 * **Its region**: the region's material, chosen from the materials the model declares or names, or a new one made
   for it (*New material...*), or none. The material's properties are listed below it: type a value to change it, *x*
   takes it out, and a property is added by its name and value. An object with no regions offers *Make regions*
-  first. The Materials tab of the Materials mode does the same for every region and material at once.
+  first. The Materials mode does the same for every region and material at once.
 
 A change that makes the model wrong (a value that is not a number, a param that is not defined) is taken back, with the
 reason in the messages. While the text typed in the source pane does not read, the model shown is the one it last read,
@@ -172,7 +173,7 @@ Making surface groups
 A domain's surface groups say what a program computes on each piece of surface (an inlet, a wall, a held potential).
 They can be written in the setup file, or made in the window by pointing at surfaces:
 
-1. Choose the active domain in the Regions tab (the Materials mode): its surfaces are tinted, and the Surface groups
+1. Choose the active domain in the Materials mode: its surfaces are tinted, and the Surface groups
    tab (the Surfaces mode) lists its surface groups.
 2. Click a surface group in the Surface groups tab to make it current, or *+ New surface group* to start one (its name
    asked in a dialog).
