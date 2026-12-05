@@ -444,12 +444,12 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
     ImGui::SameLine();
 
-    Render::Modifiers ctrl;
+    Render::Modifiers shift;
 
-    ctrl.m_ctrl = true;
+    shift.m_shift = true;
 
-    if (ImGui::Button("Clean cutaway (Ctrl + N)")) {
-      a_viewer.key(Render::Key::N, ctrl);
+    if (ImGui::Button("Clean cutaway (Shift + N)")) {
+      a_viewer.key(Render::Key::N, shift);
     }
 
     if constexpr (hasRegionVisibility<S>) {

@@ -1517,15 +1517,11 @@ private:
   // Whether the floor follows the theme.
   bool m_lookFollows = true;
 
-  // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and two
-  // rays per side (four per pixel) where a GPU renders, one on the host.
-  bool m_shadows   = true;
-  bool m_occlusion = true;
-#if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
-  uint32_t m_raysPerSide = 2;
-#else
+  // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and one
+  // ray per pixel.
+  bool     m_shadows     = true;
+  bool     m_occlusion   = true;
   uint32_t m_raysPerSide = 1;
-#endif
 
   // The panes shown, and their sizes (screen units): the outliner's and the inspector's widths, the source pane's height
   // and the inspector's.
