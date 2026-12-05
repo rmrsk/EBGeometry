@@ -723,7 +723,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed = PanelsDetail::slider("Ambient", settings.m_ambient, 0.0F, 1.5F) || changed;
     changed = PanelsDetail::resetTo("ambient", settings.m_ambient, defaults.m_ambient) || changed;
     changed = PanelsDetail::slider("Fill light", settings.m_fillIntensity, 0.0F, 1.5F) || changed;
-    changed = PanelsDetail::resetTo("fill", settings.m_fillIntensity, defaults.m_fillIntensity) || changed;
+    changed = PanelsDetail::resetTo("light fill", settings.m_fillIntensity, defaults.m_fillIntensity) || changed;
     changed = PanelsDetail::slider("Highlights", settings.m_specular, 0.0F, 1.5F) || changed;
     changed = PanelsDetail::resetTo("specular", settings.m_specular, defaults.m_specular) || changed;
     changed = PanelsDetail::slider("Tightness", settings.m_shininess, 2.0F, 512.0F, "%.0f") || changed;
@@ -1017,7 +1017,7 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
     changed = PanelsDetail::slider("Cut face opacity", settings.m_cutOpacity, 0.0F, 1.0F) || changed;
     changed = PanelsDetail::resetTo("cut opacity", settings.m_cutOpacity, defaults.m_cutOpacity) || changed;
     changed = PanelsDetail::slider("Fill", settings.m_sectionFill, 0.0F, 1.0F) || changed;
-    changed = PanelsDetail::resetTo("fill", settings.m_sectionFill, defaults.m_sectionFill) || changed;
+    changed = PanelsDetail::resetTo("section fill", settings.m_sectionFill, defaults.m_sectionFill) || changed;
     changed = PanelsDetail::slider("Contour width", settings.m_contourWidth, 0.0F, 10.0F, "%.1f px") || changed;
     changed = PanelsDetail::resetTo("contour width", settings.m_contourWidth, defaults.m_contourWidth) || changed;
     changed = ImGui::Checkbox("Fill outside the shape", &settings.m_sectionFillOutside) || changed;

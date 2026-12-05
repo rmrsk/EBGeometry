@@ -1527,6 +1527,10 @@ private:
   {
     const char* id = "Parameter##param";
 
+    // An inline form the details panel no longer shows (another mode, or the panel hidden) is left, not kept unseen.
+    if (m_paramForm.m_inline && !(this->detailsShown() && m_mode == Mode::Params)) {
+      m_paramForm = ParamForm();
+    }
     if (m_paramForm.m_inline) {
       return;
     }
@@ -4389,6 +4393,15 @@ private:
   void
   materialDetails(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
   {
+    // A material chosen in the list clears the highlight, so that a click on any region's name shows it again.
+    if (m_clearHighlight) {
+      m_clearHighlight = false;
+
+      if (a_viewer.settings().m_regions.m_highlightRegions != 0U) {
+        a_viewer.act(EBGeometry::Render::PanelAction::HighlightRegion, 64U);
+      }
+    }
+
     // A region clicked (highlighted) since: it is shown instead of the material.
     const uint64_t highlight = a_viewer.settings().m_regions.m_highlightRegions;
 
@@ -4404,6 +4417,14 @@ private:
 
     for (uint32_t k = 1; k < 64U && k <= a_model.m_regions.size(); k++) {
       region = highlight == (uint64_t(1) << k) ? a_model.m_regions[k - 1U].first : region;
+    }
+
+    // A material shown that the model no longer has (renamed or taken out in the text) is let go.
+    const std::vector<std::string> materials = materialNames(a_model);
+
+    if (!m_detailMaterial.empty() &&
+        std::find(materials.begin(), materials.end(), m_detailMaterial) == materials.end()) {
+      m_detailMaterial.clear();
     }
 
     if (!m_detailMaterial.empty()) {
@@ -4422,9 +4443,15 @@ private:
         build.m_name   = m_detailMaterial;
         build.m_value  = *renamed;
 
-        this->build(build);
+        // Shown under its new name only once renamed.
+        const std::string error = m_session->m_build ? m_session->m_build(build) : std::string("no model to change");
 
-        m_detailMaterial = *renamed;
+        if (error.empty()) {
+          m_detailMaterial = *renamed;
+        }
+        else {
+          this->note(error);
+        }
       }
 
       this->materialEditor(a_model, m_detailMaterial);
@@ -4977,6 +5004,7 @@ private:
       if (this->detailsShown()) {
         if (ImGui::Selectable(material.c_str(), material == m_detailMaterial)) {
           m_detailMaterial = material;
+          m_clearHighlight = true;
         }
 
         ImGui::PopID();
@@ -5593,7 +5621,8 @@ private:
   // The material the Materials mode's details show ("" for the region highlighted), and the highlight last seen (a new
   // one shows its region instead).
   std::string m_detailMaterial;
-  uint64_t    m_lastHighlight = 0;
+  uint64_t    m_lastHighlight  = 0;
+  bool        m_clearHighlight = false;
 
   // The fonts, the theme, the text's scale (of the font's size), the display's content scale, and whether the style
   // changes before the next frame.
