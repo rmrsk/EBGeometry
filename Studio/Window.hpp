@@ -1539,6 +1539,9 @@ private:
   {
     const char* id = "Parameter##param";
 
+    if (m_paramForm.m_inline) {
+      return;
+    }
     if (m_paramForm.m_open && !ImGui::IsPopupOpen(id)) {
       ImGui::OpenPopup(id);
     }
@@ -1549,6 +1552,20 @@ private:
       return;
     }
 
+    if (this->paramBody()) {
+      m_paramForm.m_open = false;
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
+  // The Parameter form's fields and buttons, in the dialog or in the details panel (m_paramForm.m_inline). Returns
+  // whether the form is done (written, or left).
+  bool
+  paramBody()
+  {
     const bool made = m_paramForm.m_node != NoNode;
 
     const bool edited = !m_paramForm.m_edit.empty();
@@ -1576,8 +1593,10 @@ private:
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1.0F);
 
-        if (a_focus && ImGui::IsWindowAppearing()) {
+        if (a_focus && (m_paramForm.m_inline ? m_paramForm.m_focus : ImGui::IsWindowAppearing())) {
           ImGui::SetKeyboardFocusHere();
+
+          m_paramForm.m_focus = false;
         }
 
         ImGui::PushID(a_label);
@@ -1625,11 +1644,29 @@ private:
       ImGui::TextWrapped("%s", m_paramForm.m_error.c_str());
     }
 
+    // Where an edited param is read.
+    if (edited && m_panes != nullptr) {
+      for (const ParamItem& param : m_panes->m_params) {
+        if (param.m_name != m_paramForm.m_edit) {
+          continue;
+        }
+
+        ImGui::TextDisabled("%s", param.m_uses.empty() ? "Read nowhere" : "Read at:");
+
+        for (const auto& [file, line] : param.m_uses) {
+          ImGui::BulletText("%s:%u", std::filesystem::path(file).filename().string().c_str(), line);
+        }
+      }
+    }
+
     const bool add = ImGui::Button(edited ? "Apply" : "Add") || entered;
 
     ImGui::SameLine();
 
-    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    const bool cancel = ImGui::Button(m_paramForm.m_inline ? "Close" : "Cancel") ||
+                        (!m_paramForm.m_inline && ImGui::IsKeyPressed(ImGuiKey_Escape));
+
+    bool done = false;
 
     if (add) {
       Build build;
@@ -1645,21 +1682,17 @@ private:
       const std::string error = m_session->m_build ? m_session->m_build(build) : std::string("no model to change");
 
       if (error.empty()) {
-        m_paramForm.m_open = false;
-
-        ImGui::CloseCurrentPopup();
+        done = true;
       }
       else {
         m_paramForm.m_error = error;
       }
     }
     else if (cancel) {
-      m_paramForm.m_open = false;
-
-      ImGui::CloseCurrentPopup();
+      done = true;
     }
 
-    ImGui::EndPopup();
+    return done;
   }
 
   // The combinations a Combine dialog offers.
@@ -2639,11 +2672,18 @@ private:
       ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
       std::string edit;
 
+      // In the details panel, beside the list.
       if (paramsPane(a_model.m_params, *m_session, m_fileNote, edit)) {
         this->startParamForm(NoNode, "", "1");
+
+        m_paramForm.m_inline = this->detailsShown();
+        m_paramForm.m_focus  = true;
       }
       if (!edit.empty()) {
         this->startParamEdit(edit);
+
+        m_paramForm.m_inline = this->detailsShown();
+        m_paramForm.m_focus  = true;
       }
 
       ImGui::PopItemWidth();
@@ -2985,7 +3025,8 @@ private:
       c = char(std::tolower(static_cast<unsigned char>(c)));
     }
 
-    const float formHeight = m_formHeight > 0.0F ? m_formHeight : 8.0F * font;
+    // The palette takes the panel's height, but for the form when the details panel is hidden.
+    const float formHeight = this->detailsShown() ? 0.0F : 12.0F * font;
 
     ImGui::BeginChild("palette", ImVec2(0.0F, std::max(ImGui::GetContentRegionAvail().y - formHeight, 4.0F * font)));
 
@@ -3115,11 +3156,17 @@ private:
 
     ImGui::EndChild();
 
-    // The form of the tile clicked, its height kept for the next frame's palette.
-    const float top = ImGui::GetCursorPosY();
+    // The form of the tile clicked is in the details panel; without it shown, here.
+    if (!this->detailsShown()) {
+      ImGui::Separator();
+      this->creatorForm();
+    }
+  }
 
-    ImGui::Separator();
-
+  // The form of the creator's tile clicked (a shape, an operation, a combination), or how to get one.
+  void
+  creatorForm()
+  {
     if (m_form.m_open && m_form.m_inline) {
       if (this->createBody()) {
         m_form = Form();
@@ -3133,8 +3180,6 @@ private:
     else {
       ImGui::TextDisabled("Click a tile to make it here");
     }
-
-    m_formHeight = ImGui::GetCursorPosY() - top + ImGui::GetStyle().ItemSpacing.y;
   }
 
   // The panes, side by side under the menu bar and over the status bar, around the frame.
@@ -3171,7 +3216,7 @@ private:
     m_bottom = std::clamp(m_bottom, 0.5F * least, std::max(0.5F * least, 0.7F * size.y));
 
     const float left   = this->activityWidth() + (m_showOutliner ? m_left + gap : 0.0F);
-    const float right  = m_showInspector ? m_right + gap : 0.0F;
+    const float right  = this->detailsShown() ? m_right + gap : 0.0F;
     const float middle = std::max(size.x - left - right, 1.0F);
 
     ImGui::SetNextWindowPos(at);
@@ -3218,13 +3263,13 @@ private:
     ImGui::EndChild();
 
     // The inspector, over the render and section settings.
-    if (m_showInspector) {
+    if (this->detailsShown()) {
       ImGui::SameLine(0.0F, 0.0F);
       splitter("##right", true, ImVec2(gap, size.y), m_right, -1.0F);
       ImGui::SameLine(0.0F, 0.0F);
       ImGui::BeginGroup();
       ImGui::BeginChild("inspector", ImVec2(m_right, size.y), ImGuiChildFlags_Borders);
-      inspector(a_viewer, a_model);
+      this->detailsPanel(a_viewer, a_model);
       ImGui::EndChild();
       ImGui::EndGroup();
     }
@@ -4239,6 +4284,44 @@ private:
   {
     using namespace EBGeometry;
 
+    this->selectedNode(a_model);
+
+    PanelsDetail::heading("Picked");
+
+    const auto selection = a_viewer.selection();
+
+    if (selection.m_pieces.empty()) {
+      ImGui::TextDisabled("Nothing picked");
+    }
+    else {
+      ImGui::Text("%zu piece%s picked", selection.m_pieces.size(), selection.m_pieces.size() == 1U ? "" : "s");
+
+      if (selection.m_picked) {
+        const auto& point = selection.m_hit.m_point;
+
+        ImGui::Text("At (%.4g, %.4g, %.4g)", double(point[0]), double(point[1]), double(point[2]));
+      }
+
+      if (ImGui::SmallButton("Pick nothing")) {
+        a_viewer.act(Render::PanelAction::UnpickAll);
+      }
+
+      this->surfaceAndRegion(
+        a_viewer, a_model, selection.m_pieces.back().m_selector, selection.m_pieces.back().m_piece);
+    }
+  }
+
+  // Whether the details panel is shown: when asked for (View > Inspector and settings), in every mode but View.
+  bool
+  detailsShown() const
+  {
+    return m_showInspector && m_mode != Mode::View;
+  }
+
+  // The selected node: what it does, its names, where it is written, its call's arguments, and its operations.
+  void
+  selectedNode(const ModelPanes& a_model)
+  {
     PanelsDetail::heading("Selected node");
 
     if (m_node < a_model.m_tree.size()) {
@@ -4277,29 +4360,108 @@ private:
     else {
       ImGui::TextDisabled("Click a node of the tree, a line of the text, or the model");
     }
+  }
 
-    PanelsDetail::heading("Picked");
+  // The details panel: what is selected in the mode shown. Create, the tile's form and the selected node; Materials, the
+  // material or the region chosen; Surfaces, the selected node and what is picked; Parameters, the param's form.
+  template <class S>
+  void
+  detailsPanel(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    switch (m_mode) {
+    case Mode::Create: {
+      PanelsDetail::heading("Make");
+      this->creatorForm();
+      this->selectedNode(a_model);
 
-    const auto selection = a_viewer.selection();
+      break;
+    }
+    case Mode::Materials: {
+      this->materialDetails(a_viewer, a_model);
 
-    if (selection.m_pieces.empty()) {
-      ImGui::TextDisabled("Nothing picked");
+      break;
+    }
+    case Mode::Surfaces: {
+      this->inspector(a_viewer, a_model);
+
+      break;
+    }
+    case Mode::Params: {
+      PanelsDetail::heading("Parameter");
+
+      if (m_paramForm.m_open && m_paramForm.m_inline) {
+        if (this->paramBody()) {
+          m_paramForm = ParamForm();
+        }
+      }
+      else {
+        ImGui::TextDisabled("Double-click a parameter to edit it here, or + New parameter");
+      }
+
+      break;
+    }
+    case Mode::View:
+    default: {
+      break;
+    }
+    }
+  }
+
+  // The Materials mode's details: the material chosen in the list (its name and properties), else the region whose name
+  // was clicked (its material, chosen or made, and the material's properties).
+  template <class S>
+  void
+  materialDetails(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    // A region clicked (highlighted) since: it is shown instead of the material.
+    const uint64_t highlight = a_viewer.settings().m_regions.m_highlightRegions;
+
+    if (highlight != m_lastHighlight) {
+      m_lastHighlight = highlight;
+
+      if (highlight != 0U) {
+        m_detailMaterial.clear();
+      }
+    }
+
+    std::string region;
+
+    for (uint32_t k = 1; k < 64U && k <= a_model.m_regions.size(); k++) {
+      region = highlight == (uint64_t(1) << k) ? a_model.m_regions[k - 1U].first : region;
+    }
+
+    if (!m_detailMaterial.empty()) {
+      PanelsDetail::heading(("Material " + m_detailMaterial).c_str());
+
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextDisabled("name");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(-1.0F);
+
+      if (const auto renamed = this->editField("material name/" + m_detailMaterial, m_detailMaterial)) {
+        Build build;
+
+        build.m_action = Build::Action::Rename;
+        build.m_rename = Build::Renamed::Material;
+        build.m_name   = m_detailMaterial;
+        build.m_value  = *renamed;
+
+        this->build(build);
+
+        m_detailMaterial = *renamed;
+      }
+
+      this->materialEditor(a_model, m_detailMaterial);
+    }
+    else if (!region.empty()) {
+      PanelsDetail::heading(("Region " + region).c_str());
+      ImGui::TextDisabled("Its material");
+      this->materialChoice(a_model, region);
+      this->materialEditor(a_model, materialOfRegion(a_model, region));
     }
     else {
-      ImGui::Text("%zu piece%s picked", selection.m_pieces.size(), selection.m_pieces.size() == 1U ? "" : "s");
-
-      if (selection.m_picked) {
-        const auto& point = selection.m_hit.m_point;
-
-        ImGui::Text("At (%.4g, %.4g, %.4g)", double(point[0]), double(point[1]), double(point[2]));
-      }
-
-      if (ImGui::SmallButton("Pick nothing")) {
-        a_viewer.act(Render::PanelAction::UnpickAll);
-      }
-
-      this->surfaceAndRegion(
-        a_viewer, a_model, selection.m_pieces.back().m_selector, selection.m_pieces.back().m_piece);
+      PanelsDetail::heading("Details");
+      ImGui::TextDisabled("Click a region's name, or a material, to see it here");
     }
   }
 
@@ -4834,6 +4996,17 @@ private:
 
     for (const std::string& material : materialNames(a_model)) {
       ImGui::PushID(material.c_str());
+
+      // With the details panel, a list: a material clicked is shown there.
+      if (this->detailsShown()) {
+        if (ImGui::Selectable(material.c_str(), material == m_detailMaterial)) {
+          m_detailMaterial = material;
+        }
+
+        ImGui::PopID();
+
+        continue;
+      }
 
       if (ImGui::CollapsingHeader(material.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::AlignTextToFramePadding();
@@ -5439,10 +5612,14 @@ private:
   // The nodes of the shapes picked in the model, in the order picked.
   std::vector<uint32_t> m_pickedNodes;
 
-  // The left panel's mode, the creator's search, and the height of its form (last frame's).
+  // The left panel's mode, and the creator's search.
   Mode        m_mode = Mode::Create;
   std::string m_search;
-  float       m_formHeight = 0.0F;
+
+  // The material the Materials mode's details show ("" for the region highlighted), and the highlight last seen (a new
+  // one shows its region instead).
+  std::string m_detailMaterial;
+  uint64_t    m_lastHighlight = 0;
 
   // The fonts, the theme, the text's scale (of the font's size), the display's content scale, and whether the style
   // changes before the next frame.
@@ -5496,6 +5673,10 @@ private:
     // A param edited: its name as it is ("" for a new one), and its description.
     std::string m_edit;
     std::string m_description;
+
+    // Whether it is drawn in the details panel rather than the dialog, and its name field is focused next frame.
+    bool m_inline = false;
+    bool m_focus  = false;
   };
 
   ParamForm m_paramForm;

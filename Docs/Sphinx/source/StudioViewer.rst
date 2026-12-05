@@ -47,9 +47,17 @@ The panes stand side by side around the frame:
   right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
-* **The inspector**, on the right: the selected node (what it does, its names, where it is written, the arguments of
-  its call) and what is picked: its surface's label and its region, with the region's material and the material's
-  properties (see `Picking a shape`_).
+* **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):
+
+  * *Create*: the form of the tile clicked (*Make*), and the selected node (what it does, its names, where it is
+    written, the arguments of its call).
+  * *Materials*: the material clicked in the list (its name and properties), else the region whose name was clicked
+    (its material, chosen or made, and the material's properties).
+  * *Surfaces*: the selected node and what is picked: its surface's label and its region, with the region's material
+    and the material's properties (see `Picking a shape`_).
+  * *Parameters*: the parameter double-clicked, or the new one, in a form: its name, value, group and description,
+    and where it is read.
+  * *View*: none; the frame takes the room.
 
 The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print
 the view, Quit or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and
@@ -132,19 +140,19 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   combinations open a form for their radius. Shapes a combination reads that are defined further down the file move
   up with it, so the model still reads.
 * **Move and modify**: with a node selected, a move or modifier tile (or the node's menu, a right click in the tree, or
-  the inspector's *Operation* button) wraps it in the operation: ``translate(node, shift)``, ``offset(node,
+  the details' *Operation* button) wraps it in the operation: ``translate(node, shift)``, ``offset(node,
   distance)``. A node of a named value is changed where the value is defined, so every use of it changes. **Delete**
   takes the node out of what holds it, with everything under it; deleting the whole object leaves the model empty.
   **Remove operation (keep its shapes)** takes only the operation away: a move or a modifier gives way to its shape,
   and a combination's shapes take its place (a union of bodies comes apart into the bodies again).
 * **Model > Make regions** makes the scene's bodies regions, an overlay with a region for each, named after it, for a
   model of several materials or a domain's subdomains.
-* **The inspector** shows the arguments of the call making the selected node, each in a field: type a new value and
+* **The details** show the arguments of the call making the selected node, each in a field: type a new value and
   leave the field, and it is written into the text. Right-click a field to *Make a parameter* of its value: a param
   holding it, which the argument then reads.
 * **Params**: *Create > Parameter* (or *+ New parameter* in the Parameters mode) adds one, in a group. The Parameters
   mode lists the params under their groups, each with its value, its description and where it is read. Double-click
-  a name to edit the param in the Parameter dialog: its name (changed wherever it is read), its value, its group and
+  a name to edit the param in the details: its name (changed wherever it is read), its value, its group and
   its description. Drag a name onto another param to move it before that one, or onto a group's heading to move it to
   the group's end; *Tidy* (or **Model > Tidy parameters**) gathers the params into one block per group. A move that
   would put a param after a line reading it is refused, with the reason in Messages. A param nothing reads can be
@@ -158,7 +166,7 @@ Picking a shape
 ---------------
 
 In the Surfaces mode, a click in the model picks the shape clicked, not its whole body: its *Picked* tab lists its
-levels, from its body down to it (a click on one selects it), and the inspector shows what it is.
+levels, from its body down to it (a click on one selects it), and the details show what it is.
 
 * **Its arguments**, as for any selected node: typed, and written into the text.
 * **Moved or changed**: the *Picked* tab's move and modifier tiles wrap the shape picked (``translate(ball, shift)``,
