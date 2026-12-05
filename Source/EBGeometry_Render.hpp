@@ -162,17 +162,18 @@ enum class Look : uint8_t
   Studio,     ///< A seamless white backdrop with a very soft shadow, as in product renderings.
   Mirror,     ///< A dark gradient and a dark floor that reflects the shape.
   DarkGrid,   ///< A dark gray gradient and a faint grid.
-  Blueprint   ///< Navy, with light grid lines.
+  Blueprint,  ///< Navy, with light grid lines.
+  LightMirror ///< A light gradient and a pale floor that reflects the shape.
 };
 
 /**
  * @brief How many looks there are (Look's values are 0 to NumLooks - 1).
  */
-inline constexpr uint8_t NumLooks = 9;
+inline constexpr uint8_t NumLooks = 10;
 
 /**
  * @brief A look's name, as the .ebg view block writes it: "sky", "dark", "gradient", "shadow_only", "light_grid",
- * "studio", "mirror", "dark_grid" or "blueprint".
+ * "studio", "mirror", "dark_grid", "blueprint" or "light_mirror".
  * @param[in] a_look The look.
  * @return Its name.
  */
@@ -591,7 +592,7 @@ struct Settings
    * @brief How much of the shape the floor reflects (FloorStyle::Mirror), from 0 to 1, looking straight down at it;
    * more towards the horizon.
    */
-  T m_floorReflectance = T(0.5);
+  T m_floorReflectance = T(0.2);
 
   /**
    * @brief The light's size: its width as seen from the shape, as a fraction of its distance (about 0.017 a degree).

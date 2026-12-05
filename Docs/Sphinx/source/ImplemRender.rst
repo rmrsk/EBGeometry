@@ -3,9 +3,9 @@
 The renderer
 ============
 
-The renderer is in `EBGeometry_Render.hpp <doxygen/html/EBGeometry__Render_8hpp.html>`__ and the window
-in `EBGeometry_Viewer.hpp <doxygen/html/EBGeometry__Viewer_8hpp.html>`__; ``EBGeometry.hpp`` includes
-both. It draws any shape through the shape's own ray queries (see :ref:`Chap:ImplemRays`): the shaded
+The renderer is in `EBGeometry_Render.hpp <doxygen/html/EBGeometry__Render_8hpp.html>`__, the viewer without a
+window in `EBGeometry_ViewerCore.hpp <doxygen/html/EBGeometry__ViewerCore_8hpp.html>`__ and the window in
+`EBGeometry_Viewer.hpp <doxygen/html/EBGeometry__Viewer_8hpp.html>`__; ``EBGeometry.hpp`` includes all three. It draws any shape through the shape's own ray queries (see :ref:`Chap:ImplemRays`): the shaded
 view and the cost of finding hits use ``firstHit()``, the depth view and the cost of finding crossings
 ``firstCrossing()``. :ref:`Chap:Rendering` describes what it draws, and :ref:`Chap:Viewer` the window.
 
@@ -214,3 +214,47 @@ whenever no window should open (the program was given ``--no-view``, there is no
 start), ``view()`` prints one line saying why and returns, so a program that calls it still runs
 unattended. :ref:`Chap:Viewer` describes the window, and :ref:`Chap:ExampleMeshSDF` ends by opening it on a
 mesh.
+
+The viewer in a program's own window
+------------------------------------
+
+The window is one front end of `Render::Viewer <doxygen/html/classEBGeometry_1_1Render_1_1Viewer.html>`__, the
+viewer without a window: the camera, the settings, picking, measuring and probing, the section plane, the exploded
+view and, for a view of regions, the panel of regions, domains and surface groups. It needs no SDL2 and is
+always compiled. A program with a window of its own (a GUI toolkit, a game engine) keeps a ``Viewer`` and, in each
+pass of its event loop:
+
+- hands it the input: ``pointerDown()``, ``pointerUp()``, ``pointerMove()`` and ``wheel()`` in the frame's
+  pixels, ``key()`` with the library's own
+  `Render::Key <doxygen/html/namespaceEBGeometry_1_1Render.html>`__ (the program maps its key codes to it, and
+  every front end gets the bindings :ref:`Chap:Viewer` lists), ``text()`` while ``wantsText()``, and
+  ``resize()`` when its window changes size;
+- calls ``update()``, which renders a preview at once, or refines on a background thread the viewer owns once
+  nothing moves, and returns whether anything changed;
+- shows ``frame()`` when ``frameNumber()`` moved, and draws ``marks()`` over it (a measurement, the axis
+  planes, the probe), the ``status()`` text, and the ``panel()``, whose buttons call ``act()``;
+- prints or logs ``takeMessages()``: what C prints, a pick's or a measurement's numbers, an image saved.
+
+Buttons and widgets of the program's own set what the keys set: ``setSettings()``, ``setCamera()``,
+``setSection()`` and ``setExplode()``. A program that reloads its model gives the viewer the new shape with
+``replace()``, which keeps the camera, the settings, the section plane and the hidden regions, and stops the
+background render first, so that the old shape's pool can be freed when it returns.
+
+.. code-block:: c++
+
+   Render::Viewer<RegionView<Tape<T>>> viewer(regions, camera, settings, names);
+
+   while (viewer.running()) {
+     for (const Event& e : events()) {     // the program's own events, in the frame's pixels
+       if (e.isClick()) {
+         viewer.pointerDown(e.x, e.y, Render::Button::Left, Render::Modifiers());
+         viewer.pointerUp(e.x, e.y, Render::Button::Left, Render::Modifiers());
+       }
+     }
+
+     if (viewer.update()) {
+       showImage(viewer.frame());          // RGBA, row by row
+     }
+   }
+
+Like the window, the viewer runs on one thread of the program: every call comes from it.

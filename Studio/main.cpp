@@ -621,11 +621,18 @@ viewOf(const Language::Model<T>& a_model,
 
   // The look of the backdrop and the floor, then a plain background over it, and the floor under the object or not.
   if (view.has("look")) {
-    Render::setLook(
-      a_settings,
-      Render::Look(view.code(
-        "look",
-        {"sky", "dark", "gradient", "shadow_only", "light_grid", "studio", "mirror", "dark_grid", "blueprint"})));
+    Render::setLook(a_settings,
+                    Render::Look(view.code("look",
+                                           {"sky",
+                                            "dark",
+                                            "gradient",
+                                            "shadow_only",
+                                            "light_grid",
+                                            "studio",
+                                            "mirror",
+                                            "dark_grid",
+                                            "blueprint",
+                                            "light_mirror"})));
   }
   if (view.has("background")) {
     a_settings.m_backdrop   = Render::Backdrop::Plain;
@@ -1031,8 +1038,8 @@ view(const Options& a_options)
     return (site != nullptr && !site->m_names.empty()) ? site->m_names.front() : std::string();
   };
 
-  // The exploded view (Ctrl + E) opens with the factor given, and moves the regions by the model's own boxes.
-  hooks.m_explode = T(a_options.m_explode);
+  // The exploded view (Ctrl + E) moves the regions by the model's own boxes.
+  hooks.m_regionBoxes = [&current]() { return Render::ViewerDetail::regionBoxes(current->m_model->object()); };
 
   // C prints the view as a view block too, to paste into the model.
   hooks.m_viewText = [&current](const Render::Camera<T>& a_camera, const Render::Settings<T>& a_settings) {
@@ -1106,32 +1113,39 @@ view(const Options& a_options)
   std::cout << "ebgstudio: opening the viewer (it finds the model's pieces of surface first)" << std::endl;
 
   // Without a window (a build without the viewer, no display) the viewer says why, and the command fails.
-#ifdef EBGEOMETRY_VIEWER_SDL2
-  const bool window = Render::ViewerDetail::displayAvailable();
-#else
-  const bool window = false;
-#endif
-
   char  name[] = "ebgstudio";
   char* argv[] = {name, nullptr};
 
-  while (true) {
-    hooks.m_regionBoxes = Render::ViewerDetail::regionBoxes(current->m_model->object());
+  if (!Render::ViewerDetail::canOpen(1, argv)) {
+    return 1;
+  }
 
-    Render::ViewerDetail::startInPool(
-      *current->m_regions, *current->m_pool, camera, settings, 1, argv, &current->m_names, &hooks, &current->m_domains);
+#ifdef EBGEOMETRY_VIEWER_SDL2
 
-    if (!hooks.m_reloading) {
-      break;
-    }
+  // One viewer for every version of the model: a reload gives it the new one (Viewer::replace()), which keeps what is
+  // shown (the camera, the settings, the section plane, the hidden regions, the active domain). A device renders
+  // through a mirror of the model's pool, made for each version.
+  auto mirror = Render::ViewerDetail::mirrorOf(*current->m_regions, *current->m_pool, current->m_domains);
 
-    current = std::move(next);
-    stamps  = current->m_stamps;
+  Render::Viewer<RegionView<StudioTape>> viewer =
+    (mirror.m_shape != nullptr) ? Render::Viewer<RegionView<StudioTape>>(*current->m_regions,
+                                                                         *mirror.m_shape,
+                                                                         camera,
+                                                                         settings,
+                                                                         current->m_names,
+                                                                         current->m_domains,
+                                                                         mirror.m_domains,
+                                                                         hooks)
+                                : Render::Viewer<RegionView<StudioTape>>(
+                                    *current->m_regions, camera, settings, current->m_names, current->m_domains, hooks);
 
-    writer.attach(*current->m_model);
+  // The exploded view (Ctrl + E) opens with the factor given.
+  viewer.setExplode(T(a_options.m_explode));
 
+  while (Render::ViewerDetail::runWindow(viewer, &hooks)) {
     // R goes to the new model's own view: its view block's camera, or one fitted to its geometry. A view block the
-    // window cannot use (a value of the wrong type) is reported, and the window keeps what it shows.
+    // window cannot use (a value of the wrong type) is reported, and R keeps the camera shown.
+    Render::Camera<T>   home = viewer.camera();
     Render::Settings<T> fresh;
     bool                viewRead = false;
 
@@ -1139,35 +1153,45 @@ view(const Options& a_options)
       const ThrowOnRequire checks;
 
       try {
-        viewOf(*current->m_model, *current->m_regions, hooks.m_home, fresh);
+        viewOf(*next->m_model, *next->m_regions, home, fresh);
 
-        hooks.m_hasHome = true;
-        viewRead        = true;
+        viewRead = true;
       } catch (const RequireError&) {
-        hooks.m_hasHome = false;
+        home = viewer.camera();
       } catch (const Language::Error& e) {
         std::cerr << e.what() << "\n";
 
-        hooks.m_hasHome = false;
+        home = viewer.camera();
       }
     }
-    camera = hooks.m_camera;
 
-    // What is shown stays; the surface groups shown are the new model's domains'. The view block's background, when
-    // it changed in the file.
-    settings                           = hooks.m_settings;
-    settings.m_regions.m_surfaceGroups = SurfaceGroups();
+    // The new version, then the old one freed: the viewer reads it no more once replace() returns.
+    auto nextMirror = Render::ViewerDetail::mirrorOf(*next->m_regions, *next->m_pool, next->m_domains);
 
+    viewer.replace(
+      *next->m_regions, nextMirror.m_shape.get(), next->m_names, next->m_domains, nextMirror.m_domains, home);
+
+    mirror  = std::move(nextMirror);
+    current = std::move(next);
+    stamps  = current->m_stamps;
+
+    writer.attach(*current->m_model);
+
+    // The view block's background, when it changed in the file.
     if (viewRead && backgroundOf(fresh) != viewBackground) {
-      copyBackdrop(fresh, settings);
+      Render::Settings<T> shown = viewer.settings();
+
+      copyBackdrop(fresh, shown);
+      viewer.setSettings(shown);
 
       viewBackground = backgroundOf(fresh);
     }
   }
+#endif
 
   Render::ViewerDetail::closeWindow(hooks);
 
-  return window ? 0 : 1;
+  return 0;
 }
 
 } // namespace

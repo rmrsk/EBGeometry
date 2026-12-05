@@ -124,7 +124,7 @@ The view block
      - the vertical field of view in degrees; ``orthographic = true`` for parallel rays
    * - ``look = "NAME"``
      - the look of the backdrop and the floor: ``sky`` (the default), ``dark``, ``gradient``, ``shadow_only``,
-       ``light_grid``, ``studio``, ``mirror``, ``dark_grid`` or ``blueprint``, as the viewer's B key steps through them
+       ``light_grid``, ``studio``, ``mirror``, ``dark_grid``, ``blueprint`` or ``light_mirror``, as the viewer's B key steps through them
    * - ``background = (r, g, b)``
      - a plain background of that color, each component from 0 to 1, instead of the look's backdrop (its floor kept)
    * - ``floor = false``

@@ -13,7 +13,9 @@ Editing the files
 -----------------
 
 The window reads the model again whenever one of its files changes (an included file, or a mesh it reads), keeping the
-camera and what is shown: edit the model in any editor and save, and the window follows. A model with errors keeps
+camera and what is shown (the settings, the section plane, the exploded view, the active domain, and the hidden regions
+whose names the new version still has); what is picked, probed or measured is cleared. Edit the model in any editor and
+save, and the window follows. A model with errors keeps
 the last one that read, and shows the first error in the title; ``ebgstudio check`` lists them all. A background
 edited in the ``view`` block is applied when the file is saved; what B and F set in the window stays until it is.
 

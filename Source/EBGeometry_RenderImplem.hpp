@@ -3155,6 +3155,9 @@ lookName(const Look a_look) noexcept
   case Look::Blueprint: {
     return "blueprint";
   }
+  case Look::LightMirror: {
+    return "light_mirror";
+  }
   default: {
     return "sky";
   }
@@ -3256,6 +3259,16 @@ setLook(Settings<T>& a_settings, const Look a_look) noexcept
     a_settings.m_floorStyle     = FloorStyle::Grid;
     a_settings.m_floorColor     = Vec3T<T>(T(0.012), T(0.06), T(0.22));
     a_settings.m_floorLineColor = Vec3T<T>(T(0.22), T(0.43), T(0.89));
+
+    break;
+  }
+  case Look::LightMirror: {
+    a_settings.m_backdrop     = Backdrop::Gradient;
+    a_settings.m_gradientFrom = Vec3T<T>(T(0.72), T(0.75), T(0.79));
+    a_settings.m_gradientTo   = Vec3T<T>(T(0.89), T(0.90), T(0.91));
+    a_settings.m_floorStyle   = FloorStyle::Mirror;
+    a_settings.m_floorColor   = Vec3T<T>(T(0.70), T(0.72), T(0.75));
+    a_settings.m_lightSize    = T(0.08);
 
     break;
   }

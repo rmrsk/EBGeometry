@@ -620,6 +620,12 @@ Test coverage
      - The viewer's exploded view of regions: its value against the closed form of two moved balls, the region
        and the point moved back, a nested region moved out leaving its bore, a hidden region not drawn, the regions'
        boxes from the expression, and a device render against the host's.
+   * - ``TestViewerCore``
+     - The viewer without a window (``Render::Viewer``), driven by input events: a preview, then the refined frame;
+       a drag orbiting the camera (as far on a high-DPI display), a middle drag panning, the wheel zooming; the
+       section plane's keys; a click picking, Shift and two clicks measuring, a right click probing; the panel's
+       region boxes, a surface group named and a pick added to it; ``replace()`` keeping the camera, the plane and
+       the hidden regions; Escape closing.
    * - ``TestFunctionQueries``
      - ``approximateBoundingVolumeOctree`` against an independent recursive subdivision of
        a sphere, a box and a torus, the bound tightening with depth, the maximal-box fallback for an
