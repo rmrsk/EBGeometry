@@ -1295,7 +1295,10 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   // A change the window asks for, built into the text from the model as it was read (the edits of
   // EBGeometry_LanguageEdit.hpp), as one step undo takes back.
-  session.m_build = [&current, &session, &writer](const Studio::Build& a_build) -> std::string {
+  // Whether the text was last changed by a build: a change that leaves the model unreadable is then undone.
+  bool built = false;
+
+  session.m_build = [&current, &session, &writer, &built](const Studio::Build& a_build) -> std::string {
     using Action = Studio::Build::Action;
 
     // The edits are made from the model's spans, which index the text it was read from: a model shown while the text
@@ -1408,7 +1411,13 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       written.push_back(Studio::Edit{edit.m_file, edit.m_begin, edit.m_end, edit.m_text});
     }
 
-    return writer.write(written) ? std::string() : writer.note();
+    if (!writer.write(written)) {
+      return writer.note();
+    }
+
+    built = true;
+
+    return std::string();
   };
 
   Render::ViewerDetail::Hooks<T> hooks;
@@ -1474,6 +1483,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   // Read a document into next: true when read; else the reason in the note, and the last good model stays. a_files:
   // the files to watch besides the document's and those its text includes (the last good model's, when it is the same
   // document), stamped before the read, so that the next change is seen whatever this read gives.
+  // Why the last read failed.
+  std::string readError;
+
   const auto readInto = [&](const Studio::Document& a_document, const char* a_what, std::vector<std::string> a_files) {
     stamps = stampsOf(watched(a_document.path(), std::move(a_files)));
 
@@ -1485,12 +1497,14 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     } catch (const Language::Error& e) {
       std::cerr << e.what() << "\n";
 
-      note = e.diagnostics().front().str() + " (showing the last good model)";
+      readError = e.diagnostics().front().str();
     } catch (const RequireError& e) {
       std::cerr << e.what() << "\n";
 
-      note = std::string(e.what()) + " (showing the last good model)";
+      readError = e.what();
     }
+
+    note = readError + " (showing the last good model)";
 
     return false;
   };
@@ -1575,7 +1589,19 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       files.push_back(file);
     }
 
-    return readInto(document, fromDisk ? "reloading" : nullptr, files);
+    const bool read = readInto(document, fromDisk ? "reloading" : nullptr, files);
+
+    // A build that leaves the model unreadable (an argument naming no param, say) is taken back, so that the text stays
+    // one the model is read from and the next build has spans to edit.
+    if (built) {
+      built = false;
+
+      if (!read && !fromDisk && writer.undo()) {
+        note = "not changed: " + readError;
+      }
+    }
+
+    return read;
   };
 
   Render::Camera<T>   camera;
