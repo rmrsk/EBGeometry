@@ -56,7 +56,7 @@ The panes stand side by side around the frame:
   * *Surfaces*: the selected node and what is picked: its surface's label and its region, with the region's material
     and the material's properties (see `Picking a shape`_).
   * *Parameters*: the parameter double-clicked, or the new one, in a form: its name, value, group and description,
-    and where it is read.
+    and where it is read. (Elsewhere, *Create > Parameter* and *Make a parameter* open the same form as a dialog.)
   * *View*: none; the frame takes the room.
 
 The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print
