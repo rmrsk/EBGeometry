@@ -532,8 +532,8 @@ keys(const bool a_device, const bool a_regions = false)
        "See through the cut face and the plane, or make them opaque; with the other side drawn (N), "
        "make it opaque or ghosted"},
       {"N", "Keep the other side; each side with the other ghosted; both sides solid (five in turn)"},
-      {"Ctrl + N",
-       "Clean cutaway: an opaque cut face filled by what it cuts, no sheet or lines; Ctrl + N again goes back"},
+      {"Shift + N",
+       "Clean cutaway: an opaque cut face filled by what it cuts, no sheet or lines; Shift + N again goes back"},
       {"Page Up, Page Down", "Move the plane away or back, in coarse steps"},
       {"Z", "Slice view: only the plane, flat on screen (wheel or Up, Down move it, drag pans); Z again leaves"},
       {"Ctrl + wheel", "Move the plane away (rolled up) or back, in fine steps"},
@@ -1841,11 +1841,11 @@ public:
       break;
     }
     case Key::N: {
-      // Ctrl and N: the clean cutaway, as a CAD section shows it, or back to the settings before it. The plane
+      // Shift and N: the clean cutaway, as a CAD section shows it, or back to the settings before it. The plane
       // is turned on (across x, if it was off), the removed side is left out, and the plane draws neither the
       // sheet nor lines of equal distance nor a domain's functions: only the opaque cut face, filled by what it
       // cuts (a view of regions: the material of each region), with its contour.
-      if (a_mods.m_ctrl) {
+      if (a_mods.m_shift) {
         RegionSettings& regions = m_settings.m_regions;
 
         // Back to the settings before it, whatever was changed since (the plane turned off included).
@@ -3480,7 +3480,7 @@ private:
   };
 
   /**
-   * @brief The clean cutaway (Ctrl + N): what it changed, as it was, to go back to with Ctrl + N again.
+   * @brief The clean cutaway (Shift + N): what it changed, as it was, to go back to with Shift + N again.
    */
   struct Cutaway
   {
@@ -6965,7 +6965,7 @@ private:
   int m_isoMode = 0;
 
   /**
-   * @brief Whether the clean cutaway (Ctrl + N) is on: the plane on, with no sheet, no lines of equal distance and no
+   * @brief Whether the clean cutaway (Shift + N) is on: the plane on, with no sheet, no lines of equal distance and no
    * other side drawn, an opaque cut face filled by what it cuts.
    */
   bool m_cutaway = false;

@@ -397,6 +397,18 @@ TEMPLATE_TEST_CASE("Viewer: keys step the section plane, its side and its lines"
   viewer.key(Render::Key::I, Render::Modifiers());
   CHECK(viewer.section().m_lines == Section::Lines::Coarse);
 
+  // Shift + N: the clean cutaway, with no lines of equal distance and the side kept as it was; again, back.
+  Render::Modifiers shift;
+
+  shift.m_shift = true;
+
+  viewer.key(Render::Key::N, shift);
+  CHECK(viewer.section().m_lines == Section::Lines::Off);
+  CHECK(viewer.section().m_reversed);
+
+  viewer.key(Render::Key::N, shift);
+  CHECK(viewer.section().m_lines == Section::Lines::Coarse);
+
   // The frame draws the plane the keys placed.
   (void)viewer.update();
   CHECK(viewer.title().find("preview") != std::string::npos);
