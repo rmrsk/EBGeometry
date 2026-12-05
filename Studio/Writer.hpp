@@ -1222,7 +1222,9 @@ private:
       const Language::Syntax::File* read = this->source(edit.m_file);
 
       if (read != nullptr && (!disk.has_value() || *disk != read->m_text)) {
-        m_note = edit.m_file + " changed on disk since it was read: not written (it reloads)";
+        // Changed on disk (it reloads), or the document's own text changed and does not read yet (until it is fixed).
+        m_note = edit.m_file + " has changed since the model was last read: not written until it reads again (an " +
+                 "error in it is shown in Messages)";
 
         return false;
       }
