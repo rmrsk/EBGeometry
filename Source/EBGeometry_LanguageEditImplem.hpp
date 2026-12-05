@@ -2878,6 +2878,21 @@ public:
   }
 
   /**
+   * @brief Whether a text is one expression of the language: a property's value, written into braces as it is.
+   */
+  static bool
+  isExpression(const std::string& a_text)
+  {
+    try {
+      (void)Syntax::parseExpression(a_text, "value");
+    } catch (const Error&) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
    * @brief A properties block's text, `{ key = value, ... }`.
    */
   static std::string
@@ -2902,7 +2917,7 @@ public:
     }
 
     for (const Argument& property : a_properties) {
-      if (!isKey(property.first)) {
+      if (!isKey(property.first) || !isExpression(property.second)) {
         return std::nullopt;
       }
     }
@@ -2983,7 +2998,7 @@ public:
     const std::string key(a_key);
     const std::string value(trimmed(std::string(a_value)));
 
-    if (!isKey(key)) {
+    if (!isKey(key) || (!value.empty() && !isExpression(value))) {
       return std::nullopt;
     }
 
