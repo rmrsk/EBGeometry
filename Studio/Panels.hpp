@@ -217,6 +217,18 @@ act(EBGeometry::Render::Viewer<S>&        a_viewer,
   a_viewer.act(a_action, a_value);
 }
 
+// A section's heading, a line with its title: with some space above it, so that sections stand apart, unless it is the
+// first thing in its pane.
+inline void
+heading(const char* a_title)
+{
+  if (ImGui::GetCursorPosY() > ImGui::GetStyle().WindowPadding.y + ImGui::GetStyle().ItemSpacing.y + 1.0F) {
+    ImGui::Dummy(ImVec2(0.0F, 0.6F * ImGui::GetFontSize()));
+  }
+
+  ImGui::SeparatorText(a_title);
+}
+
 // A text field over a string, which grows as it is typed in.
 inline bool
 inputString(const char* a_id, std::string& a_text, const ImGuiInputTextFlags a_flags = 0)
@@ -1601,7 +1613,7 @@ partsPane(const std::vector<std::string>& a_parts, std::vector<std::string>& a_t
     return added;
   }
 
-  ImGui::SeparatorText("Unused");
+  PanelsDetail::heading("Unused");
 
   for (const std::string& part : a_parts) {
     const auto ticked = std::find(a_ticked.begin(), a_ticked.end(), part);
@@ -1861,7 +1873,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
   const auto group = [&names](const uint32_t a_group) { return names.surfaceGroup(a_group, false); };
 
   // What a click picks.
-  ImGui::SeparatorText("Pick");
+  PanelsDetail::heading("Pick");
 
   int mode = selection.m_pickRegions ? 1 : 0;
 
@@ -1948,7 +1960,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
   // The surface groups: the current one (added to) marked; each shown, translucent or hidden; renamed, copied,
   // deleted; with the selectors it holds.
-  ImGui::SeparatorText("Surface groups");
+  PanelsDetail::heading("Surface groups");
 
   const RegionSettings& regions = a_viewer.settings().m_regions;
 
@@ -2024,7 +2036,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
   }
 
   // The coloring.
-  ImGui::SeparatorText("Color by");
+  PanelsDetail::heading("Color by");
 
   Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
 
@@ -2033,11 +2045,11 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
   }
 
   // The regions, as in the Regions tab.
-  ImGui::SeparatorText("Regions");
+  PanelsDetail::heading("Regions");
   regionsPane(a_viewer, a_numRegions, a_session, a_note);
 
   // The rest of the viewer's panel: the domains, the probe, the pieces.
-  ImGui::SeparatorText("More");
+  PanelsDetail::heading("More");
   pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
 }
 
@@ -2055,7 +2067,7 @@ keysPane(const EBGeometry::Render::Viewer<S>& a_viewer)
 
     for (const Render::KeyHelp& key : group.m_keys) {
       if (key.m_keys == nullptr) {
-        ImGui::SeparatorText(key.m_what);
+        PanelsDetail::heading(key.m_what);
       }
       else {
         ImGui::BulletText("%s: %s", key.m_keys, key.m_what);
