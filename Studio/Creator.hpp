@@ -17,11 +17,12 @@
 
 namespace Studio {
 
-// What the left panel shows: the creator over the tree, the regions and surface groups over the tree, the params, the
-// render settings and the section plane.
+// What the left panel shows: the creator over the tree, what is picked (its levels and surfaces), the regions and
+// surface groups over the tree, the params, the render settings and the section plane.
 enum class Mode : int
 {
   Create = 0,
+  Pick,
   Materials,
   Params,
   View,
@@ -37,8 +38,9 @@ struct Family
   bool                     m_operation;
 };
 
-// The palette's families, in the order shown. Every shape, combination, transform and modifier of the language is in
-// one; the profile pieces are made inside a revolve's or an extrude's form, and "mesh" opens a file.
+// The palette's families, in the order shown. A shape, combination, transform or modifier of the language that no family
+// names is shown in "Other" (see the creator), so that none is left out; the profile pieces are made inside a revolve's
+// or an extrude's form, and "mesh" and "meshes" open files.
 inline const std::vector<Family>&
 families()
 {
@@ -48,21 +50,39 @@ families()
       "box",
       "rounded_box",
       "torus",
+      "capped_torus",
       "cylinder",
+      "rounded_cylinder",
+      "tube",
       "capsule",
       "cone",
+      "capped_cone",
+      "round_cone",
+      "pyramid",
       "ellipsoid",
+      "superellipsoid",
       "cut_sphere",
+      "cut_hollow_sphere",
       "wedge",
       "box_frame"},
      false},
     {"Polyhedra", {"tetrahedron", "octahedron", "dodecahedron", "icosahedron", "convex_polyhedron"}, false},
     {"Quadrics", {"hyperboloid", "hyperboloid_two_sheets", "paraboloid", "vesica", "solid_angle"}, false},
     {"Unbounded", {"plane", "infinite_cylinder", "infinite_cone"}, false},
-    {"Sweeps and meshes", {"revolve", "extrude", "mesh", "lattice"}, false},
-    {"Combine", {"union", "intersection", "difference", "smooth_intersection", "bvh_union", "bvh_difference"}, true},
+    {"Sweeps", {"revolve", "extrude", "polygon_prism", "helix"}, false},
+    {"Meshes and fields", {"mesh", "meshes", "lattice", "perlin"}, false},
+    {"Combine",
+     {"union",
+      "intersection",
+      "difference",
+      "smooth_union",
+      "smooth_intersection",
+      "smooth_difference",
+      "bvh_union",
+      "bvh_difference"},
+     true},
     {"Move", {"translate", "rotate", "scale", "reflect"}, true},
-    {"Modify", {"offset", "annular", "elongate", "blur", "mollify", "complement"}, true}};
+    {"Modify", {"offset", "annular", "elongate", "repeat", "blur", "mollify", "complement"}, true}};
 
   return list;
 }
@@ -497,6 +517,179 @@ drawIcon(ImDrawList*            a_list,
     a_list->AddCircleFilled(a_c, 0.55F * r, a_back);
     a_list->AddCircle(a_c, 0.55F * r, a_line, 0, w);
   }
+  else if (a_name == "capped_torus") {
+    a_list->PathArcTo(a_c, 0.8F * r, 0.85F * Pi, 2.15F * Pi, 20);
+    a_list->PathStroke(a_fill, 0, 0.35F * r);
+    a_list->PathArcTo(a_c, 0.98F * r, 0.85F * Pi, 2.15F * Pi, 20);
+    a_list->PathStroke(a_line, 0, thin);
+    a_list->PathArcTo(a_c, 0.62F * r, 0.85F * Pi, 2.15F * Pi, 20);
+    a_list->PathStroke(a_line, 0, thin);
+  }
+  else if (a_name == "rounded_cylinder") {
+    a_list->AddRectFilled(P(-0.65F, -0.85F), P(0.65F, 0.85F), a_fill, 0.3F * r);
+    a_list->AddRect(P(-0.65F, -0.85F), P(0.65F, 0.85F), a_line, 0.3F * r, 0, w);
+    arc(a_list, P(0, -0.55F), 0.65F * r, 0.18F * r, 0.0F, Pi, a_line, thin);
+  }
+  else if (a_name == "tube") {
+    a_list->AddRectFilled(P(-0.7F, -0.75F), P(0.7F, 0.75F), a_fill);
+    a_list->AddEllipseFilled(P(0, 0.75F), ImVec2(0.7F * r, 0.22F * r), a_fill);
+    a_list->AddEllipseFilled(P(0, -0.75F), ImVec2(0.7F * r, 0.22F * r), a_fill);
+    ellipse(a_list, P(0, -0.75F), 0.7F * r, 0.22F * r, a_line, w);
+    a_list->AddEllipseFilled(P(0, -0.75F), ImVec2(0.4F * r, 0.12F * r), a_back);
+    ellipse(a_list, P(0, -0.75F), 0.4F * r, 0.12F * r, a_line, thin);
+    arc(a_list, P(0, 0.75F), 0.7F * r, 0.22F * r, 0.0F, Pi, a_line, w);
+    a_list->AddLine(P(-0.7F, -0.75F), P(-0.7F, 0.75F), a_line, w);
+    a_list->AddLine(P(0.7F, -0.75F), P(0.7F, 0.75F), a_line, w);
+  }
+  else if (a_name == "capped_cone" || a_name == "round_cone") {
+    const bool   round   = a_name == "round_cone";
+    const ImVec2 quad[4] = {P(-0.35F, -0.7F), P(0.35F, -0.7F), P(0.8F, 0.7F), P(-0.8F, 0.7F)};
+
+    if (round) {
+      a_list->AddCircleFilled(P(0, -0.65F), 0.32F * r, a_fill);
+      a_list->AddCircleFilled(P(0, 0.45F), 0.55F * r, a_fill);
+      a_list->AddCircle(P(0, -0.65F), 0.32F * r, a_line, 0, w);
+      a_list->AddCircle(P(0, 0.45F), 0.55F * r, a_line, 0, w);
+      a_list->AddLine(P(-0.31F, -0.7F), P(-0.54F, 0.37F), a_line, w);
+      a_list->AddLine(P(0.31F, -0.7F), P(0.54F, 0.37F), a_line, w);
+    }
+    else {
+      a_list->AddConvexPolyFilled(quad, 4, a_fill);
+      a_list->AddEllipseFilled(P(0, 0.7F), ImVec2(0.8F * r, 0.22F * r), a_fill);
+      ellipse(a_list, P(0, -0.7F), 0.35F * r, 0.1F * r, a_line, w);
+      arc(a_list, P(0, 0.7F), 0.8F * r, 0.22F * r, 0.0F, Pi, a_line, w);
+      a_list->AddLine(quad[0], quad[3], a_line, w);
+      a_list->AddLine(quad[1], quad[2], a_line, w);
+    }
+  }
+  else if (a_name == "pyramid") {
+    const ImVec2 apex    = P(0, -1);
+    const ImVec2 base[4] = {P(-0.9F, 0.5F), P(0.2F, 0.85F), P(0.9F, 0.45F), P(-0.2F, 0.2F)};
+    const ImVec2 face[3] = {apex, base[0], base[1]};
+    const ImVec2 side[3] = {apex, base[1], base[2]};
+
+    a_list->AddConvexPolyFilled(face, 3, a_fill);
+    a_list->AddConvexPolyFilled(side, 3, a_fill);
+    a_list->AddLine(base[0], base[1], a_line, w);
+    a_list->AddLine(base[1], base[2], a_line, w);
+    a_list->AddLine(base[2], base[3], a_line, thin);
+    a_list->AddLine(base[3], base[0], a_line, thin);
+
+    for (const ImVec2& corner : base) {
+      a_list->AddLine(apex, corner, a_line, &corner == &base[3] ? thin : w);
+    }
+  }
+  else if (a_name == "superellipsoid") {
+    a_list->AddRectFilled(P(-0.85F, -0.85F), P(0.85F, 0.85F), a_fill, 0.6F * r);
+    a_list->AddRect(P(-0.85F, -0.85F), P(0.85F, 0.85F), a_line, 0.6F * r, 0, w);
+    arc(a_list, a_c, 0.85F * r, 0.25F * r, 0.0F, Pi, a_line, thin);
+  }
+  else if (a_name == "cut_hollow_sphere") {
+    a_list->PathArcTo(a_c, r, -0.2F * Pi, 1.2F * Pi, 20);
+    a_list->PathStroke(a_fill, 0, 0.25F * r);
+    a_list->PathArcTo(a_c, 1.1F * r, -0.2F * Pi, 1.2F * Pi, 20);
+    a_list->PathStroke(a_line, 0, w);
+    a_list->PathArcTo(a_c, 0.88F * r, -0.2F * Pi, 1.2F * Pi, 20);
+    a_list->PathStroke(a_line, 0, thin);
+  }
+  else if (a_name == "polygon_prism") {
+    const std::vector<ImVec2> top    = polygon(P(0, -0.55F), 0.75F * r, 6, 0.0F);
+    const std::vector<ImVec2> bottom = polygon(P(0, 0.55F), 0.75F * r, 6, 0.0F);
+
+    for (size_t i = 0; i < 6; i++) {
+      const ImVec2 squashTop(top[i].x, a_c.y - 0.55F * r + 0.35F * (top[i].y - (a_c.y - 0.55F * r)));
+      const ImVec2 squashBottom(bottom[i].x, a_c.y + 0.55F * r + 0.35F * (bottom[i].y - (a_c.y + 0.55F * r)));
+      const size_t j = (i + 1) % 6;
+      const ImVec2 nextTop(top[j].x, a_c.y - 0.55F * r + 0.35F * (top[j].y - (a_c.y - 0.55F * r)));
+      const ImVec2 nextBottom(bottom[j].x, a_c.y + 0.55F * r + 0.35F * (bottom[j].y - (a_c.y + 0.55F * r)));
+      const ImVec2 quad[4] = {squashTop, nextTop, nextBottom, squashBottom};
+
+      a_list->AddConvexPolyFilled(quad, 4, a_fill);
+      a_list->AddLine(squashTop, nextTop, a_line, w);
+
+      if (squashBottom.y >= a_c.y + 0.55F * r) {
+        a_list->AddLine(squashBottom, nextBottom, a_line, w);
+      }
+      if (i == 0 || i == 3) {
+        a_list->AddLine(squashTop, squashBottom, a_line, w);
+      }
+    }
+  }
+  else if (a_name == "helix") {
+    constexpr int steps = 48;
+
+    for (int i = 0; i < steps; i++) {
+      const float t0    = 6.0F * Pi * float(i) / float(steps);
+      const float t1    = 6.0F * Pi * float(i + 1) / float(steps);
+      const bool  front = std::sin(0.5F * (t0 + t1)) > 0.0F;
+
+      a_list->AddLine(P(0.75F * std::cos(t0), -0.9F + 1.8F * float(i) / float(steps) + 0.2F * std::sin(t0)),
+                      P(0.75F * std::cos(t1), -0.9F + 1.8F * float(i + 1) / float(steps) + 0.2F * std::sin(t1)),
+                      front ? a_line : a_fill,
+                      front ? w : thin);
+    }
+  }
+  else if (a_name == "perlin") {
+    a_list->PathLineTo(P(-1.0F, 0.9F));
+
+    for (int i = 0; i <= 16; i++) {
+      const float x = -1.0F + 2.0F * float(i) / 16.0F;
+      const float y = 0.1F * std::sin(5.0F * x) + 0.25F * std::sin(2.3F * x + 1.0F) - 0.15F * std::cos(9.0F * x);
+
+      a_list->PathLineTo(P(x, y));
+    }
+
+    a_list->PathLineTo(P(1.0F, 0.9F));
+    a_list->PathFillConcave(a_fill);
+
+    for (int i = 0; i < 16; i++) {
+      const float x0 = -1.0F + 2.0F * float(i) / 16.0F;
+      const float x1 = -1.0F + 2.0F * float(i + 1) / 16.0F;
+      const auto  y  = [](const float a_x) {
+        return 0.1F * std::sin(5.0F * a_x) + 0.25F * std::sin(2.3F * a_x + 1.0F) - 0.15F * std::cos(9.0F * a_x);
+      };
+
+      a_list->AddLine(P(x0, y(x0)), P(x1, y(x1)), a_line, w);
+    }
+  }
+  else if (a_name == "meshes") {
+    for (int k = 1; k >= 0; k--) {
+      const float  dx   = 0.35F * float(k) - 0.15F;
+      const float  dy   = -0.35F * float(k) + 0.15F;
+      const ImVec2 v[4] = {
+        P(dx - 0.1F, dy - 0.75F), P(dx + 0.65F, dy - 0.2F), P(dx + 0.25F, dy + 0.7F), P(dx - 0.7F, dy + 0.3F)};
+
+      a_list->AddConvexPolyFilled(v, 4, k == 0 ? a_fill : a_back);
+      a_list->AddPolyline(v, 4, a_line, ImDrawFlags_Closed, k == 0 ? w : thin);
+      a_list->AddLine(v[0], v[2], a_line, thin);
+    }
+  }
+  else if (a_name == "smooth_union" || a_name == "smooth_difference") {
+    const bool cut = a_name == "smooth_difference";
+
+    a_list->AddCircleFilled(P(-0.35F, 0), 0.65F * r, cut ? a_line : a_fill);
+
+    if (cut) {
+      a_list->AddCircleFilled(P(0.45F, 0), 0.6F * r, a_back);
+      a_list->AddCircle(P(0.45F, 0), 0.6F * r, a_line, 0, thin);
+      a_list->AddCircleFilled(P(-0.17F, -0.48F), 0.12F * r, a_back);
+      a_list->AddCircleFilled(P(-0.17F, 0.48F), 0.12F * r, a_back);
+    }
+    else {
+      a_list->AddCircleFilled(P(0.35F, 0), 0.65F * r, a_fill);
+      a_list->AddRectFilled(P(-0.2F, -0.62F), P(0.2F, 0.62F), a_fill);
+      arc(a_list, P(-0.35F, 0), 0.65F * r, 0.65F * r, 0.6F * Pi, 1.4F * Pi, a_line, thin);
+      arc(a_list, P(0.35F, 0), 0.65F * r, 0.65F * r, -0.4F * Pi, 0.4F * Pi, a_line, thin);
+      arc(a_list, P(0, -1.0F), 0.45F * r, 0.4F * r, 0.15F * Pi, 0.85F * Pi, a_line, thin);
+      arc(a_list, P(0, 1.0F), 0.45F * r, 0.4F * r, 1.15F * Pi, 1.85F * Pi, a_line, thin);
+    }
+  }
+  else if (a_name == "repeat") {
+    for (int i = -1; i <= 1; i++) {
+      a_list->AddCircleFilled(P(0.65F * float(i), 0.35F * float(i)), 0.28F * r, i == 0 ? a_fill : a_back);
+      a_list->AddCircle(P(0.65F * float(i), 0.35F * float(i)), 0.28F * r, a_line, 0, i == 0 ? w : thin);
+    }
+  }
   else {
     a_list->AddCircle(a_c, r, a_line, 0, w);
   }
@@ -518,6 +711,19 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
     a_list->AddRect(P(-0.1F, -0.85F), P(0.75F, 0.0F), a_line, 0.0F, 0, w);
     a_list->AddLine(P(0.45F, 0.45F), P(0.45F, 1.0F), a_line, w);
     a_list->AddLine(P(0.17F, 0.72F), P(0.73F, 0.72F), a_line, w);
+
+    break;
+  }
+  case Mode::Pick: {
+    const ImVec2 cursor[7] = {P(-0.55F, -0.9F),
+                              P(0.55F, 0.15F),
+                              P(0.05F, 0.2F),
+                              P(0.35F, 0.85F),
+                              P(0.1F, 0.95F),
+                              P(-0.2F, 0.3F),
+                              P(-0.55F, 0.6F)};
+
+    a_list->AddPolyline(cursor, 7, a_line, ImDrawFlags_Closed, w);
 
     break;
   }
