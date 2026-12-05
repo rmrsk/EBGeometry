@@ -167,7 +167,9 @@ which reports an edit that makes the model wrong as any error.
   a combination, or a region of an overlay named after it. ``Language::NoNode`` adds it to the object's top level.
 * ``wrap(model, node, operation, arguments)``: a node wrapped in an operation, ``translate(node, (1, 0, 0))`` or
   ``difference(node, holes)``.
-* ``remove(model, node)``: a node taken out of its combination or its overlay.
+* ``remove(model, node)``: a node taken out of its combination or its overlay, with everything under it;
+  ``unwrap(model, node)`` takes only its operation away and keeps what it holds in its place (a move's shape, a
+  combination's operands).
 * ``rename(model, NameKind::Region, from, to)``: a region, a material, a surface group, a param or a surface label
   renamed wherever the model's own files use it as that.
 * ``makeRegions(model)``: the object's top level made regions, an overlay with a region for each operand of its union.

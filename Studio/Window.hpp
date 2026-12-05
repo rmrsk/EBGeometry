@@ -598,6 +598,21 @@ public:
       const auto selection = a_viewer.selection();
       uint32_t   picked    = selection.m_pieces.empty() ? NoNode : selection.m_pieces.back().m_node;
 
+      // The shapes picked (each piece's level node, else its shape's, from its leaf): what Pick's tiles change.
+      m_pickedNodes.clear();
+
+      for (const auto& piece : selection.m_pieces) {
+        uint32_t node = piece.m_node;
+
+        if (node >= a_model.m_tree.size()) {
+          node = piece.m_piece.m_leaf < a_model.m_leafNodes.size() ? a_model.m_leafNodes[piece.m_piece.m_leaf] : NoNode;
+        }
+        if (node < a_model.m_tree.size() &&
+            std::find(m_pickedNodes.begin(), m_pickedNodes.end(), node) == m_pickedNodes.end()) {
+          m_pickedNodes.push_back(node);
+        }
+      }
+
       // The part clicked has no level node: its shape's node, from its leaf.
       if (!selection.m_pieces.empty() && picked >= a_model.m_tree.size()) {
         const uint32_t leaf = selection.m_pieces.back().m_piece.m_leaf;
@@ -1351,6 +1366,19 @@ private:
       }
     }
 
+    if (ImGui::MenuItem("Remove operation (keep its shapes)", nullptr, false, a_selected)) {
+      Build build;
+
+      build.m_action = Build::Action::Unwrap;
+      build.m_node   = m_node;
+
+      this->build(build);
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("A move or a modifier gives way to its shape; a combination's shapes take its place");
+    }
+
     if (ImGui::MenuItem("Delete", nullptr, false, a_selected && m_node != 0U)) {
       Build build;
 
@@ -1932,7 +1960,10 @@ private:
       const bool        node  = m_panes != nullptr && m_form.m_into < m_panes->m_tree.size();
       const std::string label = node ? this->nodeLabel(m_form.m_into) : std::string();
 
-      if (m_form.m_wrap) {
+      if (m_form.m_wrap && m_mode == Mode::Pick && m_pickedNodes.size() > 1U) {
+        ImGui::TextDisabled("wraps each of the %zu shapes picked", m_pickedNodes.size());
+      }
+      else if (m_form.m_wrap) {
         ImGui::TextDisabled("%s", node ? ("wraps: " + label).c_str() : "select a node to wrap");
       }
       else if (m_panes != nullptr && m_panes->m_empty) {
@@ -2045,6 +2076,11 @@ private:
           build.m_action    = Build::Action::Wrap;
           build.m_name      = spec.m_name;
           build.m_arguments = *arguments;
+
+          // In Pick, every shape picked.
+          if (m_form.m_inline && m_mode == Mode::Pick && !m_pickedNodes.empty()) {
+            build.m_nodes = m_pickedNodes;
+          }
         }
         else {
           build.m_action = Build::Action::AddBody;
@@ -2781,6 +2817,50 @@ private:
 
         ImGui::Unindent(0.8F * ImGui::GetFontSize() * float(i));
         ImGui::PopID();
+      }
+    }
+
+    // The shapes picked moved or changed: each wrapped in the operation (a named one where it is defined).
+    ImGui::SeparatorText(m_pickedNodes.size() > 1U ? "Move or change the shapes picked" : "Move or change it");
+
+    const float side  = 3.6F * ImGui::GetFontSize();
+    const float space = ImGui::GetStyle().ItemSpacing.x;
+    const int   row   = std::max(1, int((ImGui::GetContentRegionAvail().x + space) / (side + space)));
+    int         drawn = 0;
+
+    for (const Family& family : families()) {
+      for (const char* name : family.m_names) {
+        const EBGeometry::Language::BuiltinSpec* spec = EBGeometry::Language::builtin(name);
+        const bool wraps = spec != nullptr && (spec->m_kind == EBGeometry::Language::BuiltinKind::Transform ||
+                                               spec->m_kind == EBGeometry::Language::BuiltinKind::Modifier);
+
+        if (!wraps) {
+          continue;
+        }
+        if (drawn++ % row != 0) {
+          ImGui::SameLine(0.0F, space);
+        }
+        if (tile(name, m_node < a_model.m_tree.size(), side)) {
+          this->startForm(*spec, true);
+
+          m_form.m_inline = true;
+          m_combine       = CombineForm();
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("%s\n%s",
+                            signature(*spec).c_str(),
+                            m_node < a_model.m_tree.size() ? "Wraps the shape picked (Ctrl + click picks several)"
+                                                           : "Click a shape in the model first");
+        }
+      }
+    }
+
+    if (m_form.m_open && m_form.m_inline && m_form.m_wrap) {
+      ImGui::Separator();
+
+      if (this->createBody()) {
+        m_form = Form();
       }
     }
 
@@ -4858,6 +4938,9 @@ private:
   bool        m_newMaterialOpen = false;
   std::string m_newKey;
   std::string m_newValue;
+
+  // The nodes of the shapes picked in the model, in the order picked.
+  std::vector<uint32_t> m_pickedNodes;
 
   // The left panel's mode, the creator's search, and the height of its form (last frame's).
   Mode        m_mode = Mode::Create;

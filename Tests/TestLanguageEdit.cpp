@@ -898,6 +898,68 @@ TEMPLATE_TEST_CASE("LanguageEdit: shapes combined into a combination given, with
   }
 }
 
+TEMPLATE_TEST_CASE("LanguageEdit: an operation taken away, keeping what it holds in its place",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const auto unwrapped = [&](const std::string& a_text, const auto& a_node) {
+    const auto     model = Language::parse<T>(a_text, "test.ebg", pool);
+    const uint32_t node  = a_node(model);
+
+    return appliedAndRead<T>(a_text, Language::unwrap(model, node).m_edits);
+  };
+  const auto refusal = [&](const std::string& a_text, const auto& a_node) {
+    const auto model = Language::parse<T>(a_text, "test.ebg", pool);
+
+    return Language::unwrap(model, a_node(model)).m_refusal;
+  };
+  const auto firstParent = [](const auto& a_model) { return parentOf(a_model, leafNode(a_model, 0)); };
+
+  // A move: its shape in its place; a named one, where its value is defined.
+  CHECK(unwrapped("ebg 1\nobject union(translate(sphere((0, 0, 0), 1), (1, 0, 0)), box((0, 0, 0), (1, 1, 1)))\n",
+                  firstParent) == "ebg 1\nobject union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)))\n");
+  CHECK(unwrapped("ebg 1\nball = sphere((0, 0, 0), 1)\nmoved = translate(ball, (1, 0, 0))\nobject union(moved, "
+                  "box((0, 0, 0), (1, 1, 1)))\n",
+                  firstParent) ==
+        "ebg 1\nball = sphere((0, 0, 0), 1)\nmoved = ball\nobject union(moved, box((0, 0, 0), (1, 1, 1)))\n");
+
+  // A named union in the scene: its operands become bodies; its value stays defined.
+  const std::string scene = "ebg 1\nball = sphere((0, 0, 0), 1)\nlid = box((0, 0, 0), (1, 1, 1))\nu1 = union(ball, "
+                            "lid)\ncyl = cylinder((0, 0, 0), (0, 1, 0), 1)\nobject union(u1, cyl)\n";
+
+  CHECK(unwrapped(scene, firstParent) == "ebg 1\nball = sphere((0, 0, 0), 1)\nlid = box((0, 0, 0), (1, 1, "
+                                         "1))\nu1 = union(ball, lid)\ncyl = cylinder((0, 0, 0), (0, 1, 0), "
+                                         "1)\nobject union(ball, lid, cyl)\n");
+
+  // The object, a difference: a union of its operands.
+  CHECK(unwrapped("ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1))\n", [](const auto&) {
+          return 0U;
+        }) == "ebg 1\nobject union(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1))\n");
+
+  // In an overlay: the first in the region, the others regions after it.
+  CHECK(
+    unwrapped("ebg 1\nobject overlay {\n  region a = union(sphere((0, 0, 0), 1), box((2, 0, 0), (3, 1, 1))) "
+              "material steel\n}\nmaterial steel\n",
+              firstParent) ==
+    "ebg 1\nobject overlay {\n  region a = sphere((0, 0, 0), 1) material steel\n  region region1 = box((2, 0, 0), (3, "
+    "1, 1))\n}\nmaterial steel\n");
+
+  // Refused: the scene's union, a shape, a union a move holds, a difference's first operand of several.
+  CHECK_FALSE(refusal(scene, [](const auto&) { return 0U; }).empty());
+  CHECK_FALSE(refusal(scene, [](const auto& a_model) { return leafNode(a_model, 0); }).empty());
+  CHECK_FALSE(
+    refusal("ebg 1\nobject translate(union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1))), (1, 0, 0))\n", firstParent)
+      .empty());
+  CHECK_FALSE(refusal("ebg 1\nobject difference(union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1))), sphere((3, 0, "
+                      "0), 1))\n",
+                      firstParent)
+                .empty());
+}
+
 TEMPLATE_TEST_CASE("LanguageEdit: materials added and given to regions, properties set, and labels renamed",
                    "[LanguageEdit]",
                    EBGEOMETRY_TEST_PRECISIONS)
