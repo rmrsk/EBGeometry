@@ -1539,8 +1539,45 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       break;
     }
     case Action::Wrap: {
-      edits   = Language::wrap(model, a_build.m_node, a_build.m_name, a_build.m_arguments);
       refusal = "no call of the text makes that node";
+
+      // Several nodes: each wrapped, once (two picks of one named value change its definition once), none inside
+      // another (the edits would overlap).
+      const std::vector<uint32_t> nodes =
+        a_build.m_nodes.empty() ? std::vector<uint32_t>{a_build.m_node} : a_build.m_nodes;
+
+      for (const uint32_t node : nodes) {
+        for (const Language::TextEdit& edit : Language::wrap(model, node, a_build.m_name, a_build.m_arguments)) {
+          bool same    = false;
+          bool overlap = false;
+
+          for (const Language::TextEdit& other : edits) {
+            same = same || (other.m_file == edit.m_file && other.m_begin == edit.m_begin && other.m_end == edit.m_end);
+            overlap =
+              overlap || (other.m_file == edit.m_file && edit.m_begin < other.m_end && other.m_begin < edit.m_end);
+          }
+
+          if (same) {
+            continue;
+          }
+          if (overlap) {
+            edits.clear();
+            refusal = "one shape picked is inside another: pick one of them";
+
+            return refusal;
+          }
+
+          edits.push_back(edit);
+        }
+      }
+
+      break;
+    }
+    case Action::Unwrap: {
+      const Language::EditResult result = Language::unwrap(model, a_build.m_node);
+
+      edits   = result.m_edits;
+      refusal = result.m_refusal;
 
       break;
     }

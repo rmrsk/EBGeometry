@@ -2627,6 +2627,220 @@ public:
     return rewritten(rewrites, {TextEdit{file.m_name, shape.m_span.m_begin, shape.m_span.m_end, put}}, outer);
   }
 
+  /**
+   * @brief Where a node is a region's shape: the overlay, its region, and the node; nothing for any other node. The
+   * object's overlay's k-th node under it is its k-th region's shape.
+   */
+  static std::optional<Place>
+  regionPlace(const Model<T>& a_model, const uint32_t a_node)
+  {
+    const ExprIndex<T>& index = a_model.index();
+
+    if (a_node == 0U || a_node >= index.getNumNodes() || index.getNode(a_node).m_parent != 0U) {
+      return std::nullopt;
+    }
+
+    const Span*                at      = callOf(a_model, 0U);
+    const std::optional<Found> overlay = at != nullptr ? find(a_model, *at) : std::nullopt;
+
+    if (!overlay.has_value() || overlay->node().m_kind != NK::Overlay) {
+      return std::nullopt;
+    }
+
+    size_t k = 0;
+
+    for (uint32_t n = 1; n < a_node; n++) {
+      k += index.getNode(n).m_parent == 0U ? 1 : 0;
+    }
+
+    if (k >= overlay->node().m_children.size() || overlay->node().m_children[k].m_children.empty()) {
+      return std::nullopt;
+    }
+
+    return Place{*overlay, k, a_node};
+  }
+
+  static EditResult
+  unwrap(const Model<T>& a_model, const uint32_t a_node)
+  {
+    if (!a_model.hasObject()) {
+      return {{}, "the model is empty"};
+    }
+    if (a_node >= a_model.index().getNumNodes()) {
+      return {{}, "no such node"};
+    }
+
+    const Span*          at    = callOf(a_model, a_node);
+    std::optional<Found> found = at != nullptr ? find(a_model, *at) : std::nullopt;
+
+    // A region's shape (the reader records no call for it, which is named for its overlay): the overlay's region at
+    // the node's place among the overlay's nodes.
+    const std::optional<Place> region = regionPlace(a_model, a_node);
+
+    if (region.has_value()) {
+      found = region->m_holder;
+
+      found->m_path.push_back(&region->holder().m_children[region->m_child]);
+      found->m_path.push_back(&region->operand());
+    }
+
+    const BuiltinSpec* spec = found.has_value() ? Language::builtin(found->node().m_text) : nullptr;
+
+    const bool call = found.has_value() && (found->node().m_kind == NK::Call || found->node().m_kind == NK::Method);
+
+    if (!call || spec == nullptr) {
+      return {{}, "a shape holds nothing to keep: delete it instead"};
+    }
+
+    const Node&         node = found->node();
+    const Syntax::File& f    = *found->m_file;
+
+    // A move or a modifier: its shape, where it is written.
+    if (spec->m_kind == BuiltinKind::Transform || spec->m_kind == BuiltinKind::Modifier) {
+      const std::vector<int> slots = bound(node, *spec);
+
+      for (size_t i = 0; i < spec->m_args.size(); i++) {
+        if (spec->m_args[i].m_kind == ArgKind::Shape && slots[i] >= 0) {
+          const Node& shape = node.m_children[static_cast<size_t>(slots[i])];
+
+          return {{TextEdit{f.m_name, node.m_span.m_begin, node.m_span.m_end, text(f, shape.m_span)}}, ""};
+        }
+      }
+
+      return {{}, "the operation's shape is not found"};
+    }
+
+    if (spec->m_kind != BuiltinKind::Combination) {
+      return {{}, "a shape holds nothing to keep: delete it instead"};
+    }
+
+    // A combination: its operands, as they are written.
+    std::vector<std::string> operands;
+    std::vector<const Node*> shapes;
+
+    for (const int c : rewriteOf(f, node).m_children) {
+      shapes.push_back(&node.m_children[static_cast<size_t>(c)]);
+      operands.push_back(text(f, shapes.back()->m_span));
+    }
+
+    if (operands.empty()) {
+      return {{}, "the combination holds no shape"};
+    }
+
+    std::vector<const Syntax::Statement*> moveUp;
+
+    // The object itself: a union of them, unless it is the scene's union already.
+    if (a_node == 0U) {
+      const auto               object    = objectStatement(a_model);
+      const Syntax::File&      of        = *object->first;
+      const Syntax::Statement& statement = *object->second;
+
+      bool keyed = false;
+
+      for (const std::string& key : statement.m_expr.m_keys) {
+        keyed = keyed || !key.empty();
+      }
+
+      if (statement.m_expr.m_kind == NK::Call && statement.m_expr.m_text == "union" && !keyed) {
+        return {{}, "the scene's union holds its bodies: delete a body, or take its own operation away"};
+      }
+
+      const std::string early = toMoveUp(a_model, shapes, {}, of, statement, {}, moveUp);
+
+      if (!early.empty()) {
+        return {{}, early};
+      }
+
+      std::string joined;
+
+      for (const std::string& operand : operands) {
+        joined += (joined.empty() ? "" : ", ") + operand;
+      }
+
+      Edits edits = movedUp(of, statement, moveUp, "");
+
+      edits.push_back(
+        TextEdit{of.m_name, statement.m_expr.m_span.m_begin, statement.m_expr.m_span.m_end, "union(" + joined + ")"});
+
+      return {ordered(edits), ""};
+    }
+
+    const auto held = region.has_value() ? std::make_optional(std::make_pair(0U, *region)) : heldBy(a_model, a_node);
+
+    if (!held.has_value()) {
+      return {{}, "the combination's place is not found"};
+    }
+
+    const Place&             place     = held->second;
+    const Node&              holder    = place.holder();
+    const Syntax::File&      hf        = *place.m_holder.m_file;
+    const Syntax::Statement& statement = *place.m_holder.m_statement;
+
+    if (holder.m_kind != NK::Overlay && !isCombination(holder)) {
+      return {{}, "a " + holder.m_text + " holds one shape: take its operation away first"};
+    }
+    if (firstOperand(holder) == static_cast<int>(place.m_child) && operands.size() > 1) {
+      return {{}, "a difference's first operand is one shape: the others would be taken from all of them"};
+    }
+
+    const std::string early = toMoveUp(a_model, shapes, {}, hf, statement, {}, moveUp);
+
+    if (!early.empty()) {
+      return {{}, early};
+    }
+
+    Rewrite rewrite = rewriteOf(hf, holder);
+
+    size_t where = 0;
+
+    while (where < rewrite.m_children.size() && rewrite.m_children[where] != static_cast<int>(place.m_child)) {
+      where++;
+    }
+
+    if (where == rewrite.m_children.size()) {
+      return {{}, "the combination's place is not found"};
+    }
+
+    if (holder.m_kind == NK::Overlay) {
+      // The first in the node's region (written as the region was around it), the others regions after it.
+      const Node& region = holder.m_children[place.m_child];
+      const Node& shape  = place.operand();
+
+      rewrite.m_replaced    = static_cast<int>(place.m_child);
+      rewrite.m_replacement = text(hf, Span{hf.m_name, region.m_span.m_begin, shape.m_span.m_begin, 0, 0}) +
+                              operands[0] + text(hf, Span{hf.m_name, shape.m_span.m_end, region.m_span.m_end, 0, 0});
+
+      std::set<std::string> taken = namesOf(a_model, NameKind::Region);
+
+      for (size_t k = 1; k < operands.size(); k++) {
+        std::string name = shapes[k]->m_kind == NK::Name ? shapes[k]->m_text : std::string();
+
+        for (int next = 1; name.empty() || taken.count(name) > 0; next++) {
+          name = "region" + std::to_string(next);
+        }
+
+        taken.insert(name);
+
+        rewrite.m_children.insert(rewrite.m_children.begin() + static_cast<std::ptrdiff_t>(where + k), -1);
+        rewrite.m_texts.insert(rewrite.m_texts.begin() + static_cast<std::ptrdiff_t>(where + k),
+                               "region " + name + " = " + operands[k]);
+      }
+
+      return rewritten({rewrite}, {}, movedUp(hf, statement, moveUp, ""));
+    }
+
+    // Among the holder's operands, in the node's place.
+    rewrite.m_children.erase(rewrite.m_children.begin() + static_cast<std::ptrdiff_t>(where));
+    rewrite.m_texts.erase(rewrite.m_texts.begin() + static_cast<std::ptrdiff_t>(where));
+
+    for (size_t k = 0; k < operands.size(); k++) {
+      rewrite.m_children.insert(rewrite.m_children.begin() + static_cast<std::ptrdiff_t>(where + k), -1);
+      rewrite.m_texts.insert(rewrite.m_texts.begin() + static_cast<std::ptrdiff_t>(where + k), operands[k]);
+    }
+
+    return rewritten({rewrite}, {}, movedUp(hf, statement, moveUp, ""));
+  }
+
   // -------------------------------------------------------------------------------------------------------------------
   // Materials and properties
   // -------------------------------------------------------------------------------------------------------------------
@@ -3665,6 +3879,13 @@ combine(const Model<T>&                                         a_model,
         const std::vector<std::pair<std::string, std::string>>& a_arguments)
 {
   return LanguageDetail::Editor<T>::combine(a_model, a_nodes, a_values, a_operation, a_name, a_arguments);
+}
+
+template <class T>
+EditResult
+unwrap(const Model<T>& a_model, const uint32_t a_node)
+{
+  return LanguageDetail::Editor<T>::unwrap(a_model, a_node);
 }
 
 template <class T>
