@@ -30,6 +30,7 @@
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
 
+#include "Creator.hpp"
 #include "EBGeometry.hpp"
 #include "Panels.hpp"
 #include "Source/EBGeometry_LanguageEdit.hpp"
@@ -739,8 +740,11 @@ private:
       else if (key == "source_height") {
         m_bottom = value;
       }
-      else if (key == "inspector_height") {
+      else if (key == "upper_height") {
         m_upper = value;
+      }
+      else if (key == "mode") {
+        m_mode = Mode(std::clamp(int(value), 0, int(Mode::Count) - 1));
       }
       else if (key == "outliner") {
         m_showOutliner = value != 0.0F;
@@ -795,7 +799,8 @@ private:
         << "outliner_width = " << m_left / m_dpi << "\n"
         << "inspector_width = " << m_right / m_dpi << "\n"
         << "source_height = " << m_bottom / m_dpi << "\n"
-        << "inspector_height = " << m_upper / m_dpi << "\n"
+        << "upper_height = " << m_upper / m_dpi << "\n"
+        << "mode = " << int(m_mode) << "\n"
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
         << "source = " << int(m_showSource) << "\n"
@@ -1274,27 +1279,7 @@ private:
     }
 
     if (ImGui::MenuItem("Mesh from a file...")) {
-      const std::vector<std::string> chosen =
-        pfd::open_file("A mesh", this->folder(), {"Meshes", "*.stl *.ply *.obj *.vtk", "All files", "*"}).result();
-
-      if (!chosen.empty()) {
-        std::error_code   ec;
-        const std::string relative = std::filesystem::relative(chosen.front(), this->folder(), ec).generic_string();
-        std::string       stem     = std::filesystem::path(chosen.front()).stem().string();
-
-        for (char& c : stem) {
-          c = (std::isalnum(static_cast<unsigned char>(c)) != 0) ? c : '_';
-        }
-
-        if (stem.empty() || std::isdigit(static_cast<unsigned char>(stem[0])) != 0) {
-          stem = "mesh_" + stem;
-        }
-
-        this->startForm(*builtin("mesh"), false);
-
-        m_form.m_name      = stem;
-        m_form.m_values[0] = "\"" + (ec || relative.empty() ? chosen.front() : relative) + "\"";
-      }
+      this->startMeshForm();
     }
 
     if (ImGui::MenuItem("Parameter...")) {
@@ -1652,10 +1637,11 @@ private:
   void
   combineDialog()
   {
-    using EBGeometry::Language::ArgKind;
-
     const char* id = "Combine##shapes";
 
+    if (m_combine.m_inline) {
+      return;
+    }
     if (m_combine.m_open && !ImGui::IsPopupOpen(id)) {
       ImGui::OpenPopup(id);
     }
@@ -1665,6 +1651,22 @@ private:
     if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
       return;
     }
+
+    if (this->combineBody()) {
+      m_combine.m_open = false;
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
+  // The Combine form's fields and buttons, in the dialog or in the creator panel (m_combine.m_inline). Returns whether
+  // the form is done (combined, or left).
+  bool
+  combineBody()
+  {
+    using EBGeometry::Language::ArgKind;
 
     const auto specs = combinations();
 
@@ -1782,7 +1784,10 @@ private:
 
     ImGui::SameLine();
 
-    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    const bool cancel = ImGui::Button(m_combine.m_inline ? "Close" : "Cancel") ||
+                        (!m_combine.m_inline && ImGui::IsKeyPressed(ImGuiKey_Escape));
+
+    bool done = false;
 
     if (combine) {
       Build build;
@@ -1827,24 +1832,20 @@ private:
                                                            : std::string("no model to change");
 
       if (error.empty()) {
-        m_combine.m_open = false;
+        done = true;
 
         m_marked.clear();
         m_ticked.clear();
-
-        ImGui::CloseCurrentPopup();
       }
       else {
         m_combine.m_error = error;
       }
     }
     else if (cancel) {
-      m_combine.m_open = false;
-
-      ImGui::CloseCurrentPopup();
+      done = true;
     }
 
-    ImGui::EndPopup();
+    return done;
   }
 
   // The Create dialog: the call's name, each argument's field (filled for the scene), and Create or Cancel. Shapes go
@@ -1852,10 +1853,11 @@ private:
   void
   createDialog()
   {
-    using EBGeometry::Language::ArgKind;
-
     const char* id = "Create##call";
 
+    if (m_form.m_inline) {
+      return;
+    }
     if (m_form.m_open && !ImGui::IsPopupOpen(id)) {
       ImGui::OpenPopup(id);
     }
@@ -1866,13 +1868,58 @@ private:
       return;
     }
 
+    if (this->createBody()) {
+      m_form.m_open = false;
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
+  // Where a new shape of the form goes: into a combination or an overlay selected, or the first shape the object; else
+  // a part.
+  bool
+  formGoesInto() const
+  {
+    return m_panes != nullptr && (m_panes->m_empty || (m_form.m_into < m_panes->m_tree.size() &&
+                                                       m_panes->m_tree[m_form.m_into].holdsShapes()));
+  }
+
+  // The Create form's fields and buttons, in the dialog or in the creator panel (m_form.m_inline, where it follows the
+  // selection and stays open to add more). Returns whether the form is done (made, or left).
+  bool
+  createBody()
+  {
+    using EBGeometry::Language::ArgKind;
+
     const EBGeometry::Language::BuiltinSpec& spec = *m_form.m_spec;
+
+    if (m_form.m_inline) {
+      m_form.m_into = (m_panes != nullptr && m_node < m_panes->m_tree.size()) ? m_node : NoNode;
+    }
 
     if (m_form.m_wrap) {
       ImGui::Text("%s the selected node", spec.m_name);
     }
     else {
       ImGui::Text("A new %s", spec.m_name);
+    }
+
+    if (m_form.m_inline) {
+      const bool        node  = m_panes != nullptr && m_form.m_into < m_panes->m_tree.size();
+      const std::string label = node ? this->nodeLabel(m_form.m_into) : std::string();
+
+      if (m_form.m_wrap) {
+        ImGui::TextDisabled("%s", node ? ("wraps: " + label).c_str() : "select a node to wrap");
+      }
+      else if (m_panes != nullptr && m_panes->m_empty) {
+        ImGui::TextDisabled("becomes the model's object");
+      }
+      else {
+        ImGui::TextDisabled(
+          "%s", this->formGoesInto() ? ("into: " + label).c_str() : "a part (select a combination to put it into)");
+      }
     }
 
     bool entered = false;
@@ -1888,8 +1935,10 @@ private:
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1.0F);
 
-        if (ImGui::IsWindowAppearing()) {
+        if (m_form.m_inline ? m_form.m_focus : ImGui::IsWindowAppearing()) {
           ImGui::SetKeyboardFocusHere();
+
+          m_form.m_focus = false;
         }
 
         entered = PanelsDetail::inputString("##name", m_form.m_name, ImGuiInputTextFlags_EnterReturnsTrue) || entered;
@@ -1936,11 +1985,32 @@ private:
       ImGui::TextWrapped("%s", m_form.m_error.c_str());
     }
 
-    const bool create = ImGui::Button(m_form.m_wrap ? "Apply" : "Create") || entered;
+    const bool node  = m_panes != nullptr && m_form.m_into < m_panes->m_tree.size();
+    const bool ready = !m_form.m_inline || !m_form.m_wrap || node;
 
+    ImGui::BeginDisabled(!ready);
+
+    bool create = ImGui::Button(m_form.m_wrap ? "Apply" : m_form.m_inline ? "Add" : "Create") || (entered && ready);
+    bool keep   = false;
+
+    if (m_form.m_inline && !m_form.m_wrap) {
+      ImGui::SameLine();
+
+      keep   = ImGui::Button("Add & keep");
+      create = create || keep;
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Add it and keep the form, with the next free name, to add another");
+      }
+    }
+
+    ImGui::EndDisabled();
     ImGui::SameLine();
 
-    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    const bool cancel =
+      ImGui::Button(m_form.m_inline ? "Close" : "Cancel") || (!m_form.m_inline && ImGui::IsKeyPressed(ImGuiKey_Escape));
+
+    bool done = false;
 
     if (create) {
       const auto arguments = this->formArguments(m_form.m_error);
@@ -1956,21 +2026,20 @@ private:
           build.m_arguments = *arguments;
         }
         else {
-          // Into a combination or an overlay selected, or the first shape the object; else a part.
-          const bool into = m_panes != nullptr && (m_panes->m_empty || (m_form.m_into < m_panes->m_tree.size() &&
-                                                                        m_panes->m_tree[m_form.m_into].holdsShapes()));
-
-          build.m_action = into ? Build::Action::AddShape : Build::Action::AddValue;
+          build.m_action = this->formGoesInto() ? Build::Action::AddShape : Build::Action::AddValue;
           build.m_name   = m_form.m_name;
           build.m_value  = EBGeometry::Language::callText(spec, *arguments);
         }
 
         const std::string error = m_session->m_build ? m_session->m_build(build) : std::string("no model to change");
 
-        if (error.empty()) {
-          m_form.m_open = false;
-
-          ImGui::CloseCurrentPopup();
+        if (error.empty() && keep) {
+          m_form.m_name = this->nextName(m_form.m_name);
+          m_form.m_error.clear();
+          m_form.m_focus = true;
+        }
+        else if (error.empty()) {
+          done = true;
         }
         else {
           m_form.m_error = error;
@@ -1978,12 +2047,29 @@ private:
       }
     }
     else if (cancel) {
-      m_form.m_open = false;
-
-      ImGui::CloseCurrentPopup();
+      done = true;
     }
 
-    ImGui::EndPopup();
+    return done;
+  }
+
+  // The name after one just used: its number one up, or the first free one after it (the tree is read again only once
+  // the change is built, so the name just used still looks free).
+  std::string
+  nextName(const std::string& a_name) const
+  {
+    size_t digits = a_name.size();
+
+    while (digits > 0 && std::isdigit(static_cast<unsigned char>(a_name[digits - 1])) != 0) {
+      digits--;
+    }
+
+    const std::string base  = a_name.substr(0, digits);
+    const int         after = digits < a_name.size() ? std::atoi(a_name.c_str() + digits) : 0;
+    const std::string free  = this->freeName(base);
+    const int         first = std::atoi(free.c_str() + base.size());
+
+    return base + std::to_string(first > after ? first : after + 1);
   }
 
   // The menu bar: the file, editing, what is shown, what can be made, the model, help.
@@ -2276,6 +2362,418 @@ private:
       ImGui::GetColorU32(active ? ImGuiCol_SeparatorActive : ImGuiCol_Separator));
   }
 
+  // The activity bar's width: one button's.
+  static float
+  activityWidth()
+  {
+    return 2.4F * ImGui::GetFontSize();
+  }
+
+  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 4). Choosing the mode shown hides the panel;
+  // choosing any mode shows it.
+  void
+  activityBar(const float a_height)
+  {
+    static const char* const titles[] = {"Create (Ctrl+1): shapes, combinations and operations, over the CSG tree",
+                                         "Materials (Ctrl+2): regions and surface groups, over the CSG tree",
+                                         "Parameters (Ctrl+3)",
+                                         "View (Ctrl+4): render settings and the section plane"};
+
+    const float side = activityWidth();
+
+    const auto choose = [&](const Mode a_mode) {
+      m_showOutliner = !(m_showOutliner && m_mode == a_mode);
+      m_mode         = a_mode;
+    };
+
+    if (!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl) {
+      for (int i = 0; i < int(Mode::Count); i++) {
+        if (ImGui::IsKeyPressed(ImGuiKey(int(ImGuiKey_1) + i), false)) {
+          m_mode         = Mode(i);
+          m_showOutliner = true;
+        }
+      }
+    }
+
+    ImGui::BeginChild("activity", ImVec2(side, a_height), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+
+    ImDrawList* list = ImGui::GetWindowDrawList();
+
+    for (int i = 0; i < int(Mode::Count); i++) {
+      const Mode   mode = Mode(i);
+      const ImVec2 lo   = ImGui::GetCursorScreenPos();
+
+      ImGui::PushID(i);
+
+      if (ImGui::InvisibleButton("mode", ImVec2(side, side))) {
+        choose(mode);
+      }
+
+      const bool   hovered = ImGui::IsItemHovered();
+      const bool   on      = m_showOutliner && m_mode == mode;
+      const ImVec2 hi(lo.x + side, lo.y + side);
+
+      if (on || hovered) {
+        list->AddRectFilled(lo, hi, ImGui::GetColorU32(on ? ImGuiCol_Header : ImGuiCol_HeaderHovered));
+      }
+      if (on) {
+        list->AddRectFilled(lo, ImVec2(lo.x + 3.0F, hi.y), ImGui::GetColorU32(ImGuiCol_CheckMark));
+      }
+
+      drawModeIcon(list,
+                   ImVec2(0.5F * (lo.x + hi.x), 0.5F * (lo.y + hi.y)),
+                   0.3F * side,
+                   mode,
+                   ImGui::GetColorU32(on ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+
+      if (hovered) {
+        ImGui::SetTooltip("%s", titles[i]);
+      }
+
+      ImGui::PopID();
+    }
+
+    ImGui::EndChild();
+  }
+
+  // The left panel, by the mode chosen: the creator or the regions over the CSG tree, the params, the view's settings.
+  template <class S>
+  void
+  leftPanel(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    const float gap   = 5.0F * ImGui::GetStyle().FontScaleDpi;
+    const float total = ImGui::GetContentRegionAvail().y;
+
+    // Unset, the upper part takes two thirds.
+    m_upper = m_upper > 0.0F ? m_upper : 0.67F * total;
+    m_upper = std::clamp(
+      m_upper, 4.0F * ImGui::GetFontSize(), std::max(4.0F * ImGui::GetFontSize(), total - 6.0F * ImGui::GetFontSize()));
+
+    switch (m_mode) {
+    case Mode::Create:
+    case Mode::Materials: {
+      ImGui::BeginChild("upper", ImVec2(0.0F, m_upper));
+
+      if (m_mode == Mode::Create) {
+        this->creatorPane();
+      }
+      else if constexpr (hasRegionVisibility<S>) {
+        if (ImGui::BeginTabBar("materials tabs")) {
+          if (ImGui::BeginTabItem("Regions")) {
+            ImGui::BeginChild("regions");
+            regionsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+          }
+
+          if (ImGui::BeginTabItem("Surface groups")) {
+            ImGui::BeginChild("groups");
+            surfaceGroupsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+          }
+
+          ImGui::EndTabBar();
+        }
+      }
+      else {
+        ImGui::TextDisabled("This model has no regions");
+      }
+
+      ImGui::EndChild();
+      splitter("##leftupper", false, ImVec2(ImGui::GetContentRegionAvail().x, gap), m_upper, 1.0F);
+      ImGui::SeparatorText("CSG tree");
+      ImGui::BeginChild("tree");
+      this->treeTab(a_model);
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Params: {
+      ImGui::BeginChild("params");
+      ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+      std::string edit;
+
+      if (paramsPane(a_model.m_params, *m_session, m_fileNote, edit)) {
+        this->startParamForm(NoNode, "", "1");
+      }
+      if (!edit.empty()) {
+        this->startParamEdit(edit);
+      }
+
+      ImGui::PopItemWidth();
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::View:
+    default: {
+      if (ImGui::BeginTabBar("view tabs")) {
+        if (ImGui::BeginTabItem("Render")) {
+          ImGui::BeginChild("render");
+          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+          renderPane(a_viewer);
+          ImGui::PopItemWidth();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Section plane")) {
+          ImGui::BeginChild("section");
+          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+          sectionPane(a_viewer, m_grid);
+          ImGui::PopItemWidth();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
+        ImGui::EndTabBar();
+      }
+
+      break;
+    }
+    }
+  }
+
+  // The CSG tree, with its clicks (Ctrl marks), its drags, and the parts under it.
+  void
+  treeTab(const ModelPanes& a_model)
+  {
+    const TreeAction action = treePane(a_model.m_tree, m_node, m_marked, m_reveal);
+
+    if (action.m_clicked != NoNode && action.m_ctrl) {
+      // Marked with Ctrl: the selected node first, then each node clicked (clicked again, unmarked).
+      if (m_marked.empty() && m_node < a_model.m_tree.size() && m_node != action.m_clicked) {
+        m_marked.push_back(m_node);
+      }
+
+      const auto at = std::find(m_marked.begin(), m_marked.end(), action.m_clicked);
+
+      if (at != m_marked.end()) {
+        m_marked.erase(at);
+      }
+      else {
+        m_marked.push_back(action.m_clicked);
+      }
+    }
+    else if (action.m_clicked != NoNode) {
+      m_marked.clear();
+
+      select(a_model.m_tree, action.m_clicked);
+    }
+
+    if (action.m_moved != NoNode) {
+      Build build;
+
+      build.m_action = Build::Action::MoveNode;
+      build.m_node   = action.m_moved;
+      build.m_into   = action.m_into;
+      build.m_index  = action.m_index;
+
+      m_marked.clear();
+
+      this->build(build);
+    }
+
+    partsPane(a_model.m_parts, m_ticked);
+  }
+
+  // Open the Create form for a mesh read from a file chosen, named after the file. Returns whether one was chosen.
+  bool
+  startMeshForm()
+  {
+    const std::vector<std::string> chosen =
+      pfd::open_file("A mesh", this->folder(), {"Meshes", "*.stl *.ply *.obj *.vtk", "All files", "*"}).result();
+
+    if (chosen.empty()) {
+      return false;
+    }
+
+    std::error_code   ec;
+    const std::string relative = std::filesystem::relative(chosen.front(), this->folder(), ec).generic_string();
+    std::string       stem     = std::filesystem::path(chosen.front()).stem().string();
+
+    for (char& c : stem) {
+      c = (std::isalnum(static_cast<unsigned char>(c)) != 0) ? c : '_';
+    }
+
+    if (stem.empty() || std::isdigit(static_cast<unsigned char>(stem[0])) != 0) {
+      stem = "mesh_" + stem;
+    }
+
+    this->startForm(*EBGeometry::Language::builtin("mesh"), false);
+
+    m_form.m_name      = stem;
+    m_form.m_values[0] = "\"" + (ec || relative.empty() ? chosen.front() : relative) + "\"";
+
+    return true;
+  }
+
+  // A built-in's call as a tooltip shows it: its name and its arguments, the optional ones in brackets.
+  static std::string
+  signature(const EBGeometry::Language::BuiltinSpec& a_spec)
+  {
+    std::string text = std::string(a_spec.m_name) + "(";
+
+    for (size_t i = 0; i < a_spec.m_args.size(); i++) {
+      const EBGeometry::Language::ArgSpec& arg = a_spec.m_args[i];
+
+      text += (i > 0 ? ", " : "") + std::string(arg.m_optional ? "[" : "") + arg.m_name + (arg.m_optional ? "]" : "");
+    }
+
+    return text + ")";
+  }
+
+  // The creator: the palette's families of tiles (filtered by the search), and under it the form of the tile clicked.
+  // A shape's tile makes a new shape where the form says; Combine combines the marked nodes and the ticked parts; Move
+  // and Modify wrap the selected node.
+  void
+  creatorPane()
+  {
+    using namespace EBGeometry::Language;
+
+    const bool   selected = m_panes != nullptr && m_node < m_panes->m_tree.size();
+    const bool   empty    = m_panes == nullptr || m_panes->m_empty;
+    const size_t marked   = m_marked.size() + m_ticked.size();
+    const float  font     = ImGui::GetFontSize();
+    const float  side     = 4.6F * font;
+    const float  space    = ImGui::GetStyle().ItemSpacing.x;
+
+    ImGui::SetNextItemWidth(-1.0F);
+    PanelsDetail::inputString("##search", m_search);
+
+    if (m_search.empty() && !ImGui::IsItemActive()) {
+      ImGui::GetWindowDrawList()->AddText(ImVec2(ImGui::GetItemRectMin().x + ImGui::GetStyle().FramePadding.x,
+                                                 ImGui::GetItemRectMin().y + ImGui::GetStyle().FramePadding.y),
+                                          ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                          "Search");
+    }
+
+    std::string search = m_search;
+
+    for (char& c : search) {
+      c = char(std::tolower(static_cast<unsigned char>(c)));
+    }
+
+    const float formHeight = m_formHeight > 0.0F ? m_formHeight : 8.0F * font;
+
+    ImGui::BeginChild("palette", ImVec2(0.0F, std::max(ImGui::GetContentRegionAvail().y - formHeight, 4.0F * font)));
+
+    for (const Family& family : families()) {
+      std::vector<const BuiltinSpec*> shown;
+
+      for (const char* name : family.m_names) {
+        const BuiltinSpec* spec = builtin(name);
+
+        if (spec != nullptr && (search.empty() || tileName(name).find(search) != std::string::npos ||
+                                std::string(name).find(search) != std::string::npos)) {
+          shown.push_back(spec);
+        }
+      }
+
+      if (shown.empty()) {
+        continue;
+      }
+      if (!search.empty()) {
+        ImGui::SetNextItemOpen(true);
+      }
+      if (!ImGui::CollapsingHeader(family.m_title, ImGuiTreeNodeFlags_DefaultOpen)) {
+        continue;
+      }
+
+      const int perRow = std::max(1, int((ImGui::GetContentRegionAvail().x + space) / (side + space)));
+
+      for (size_t i = 0; i < shown.size(); i++) {
+        const BuiltinSpec& spec    = *shown[i];
+        const bool         combine = spec.m_kind == BuiltinKind::Combination;
+        const bool         wraps   = family.m_operation && !combine;
+
+        bool        enabled = true;
+        std::string why;
+
+        if (combine && marked < 2) {
+          enabled = false;
+          why     = "Ctrl + click two or more nodes in the tree, or tick parts, to combine them";
+        }
+        else if (wraps && !selected) {
+          enabled = false;
+          why     = "Select a node in the tree to " + std::string(spec.m_name) + " it";
+        }
+
+        if (i % size_t(perRow) != 0) {
+          ImGui::SameLine(0.0F, space);
+        }
+        if (tile(spec.m_name, enabled, side)) {
+          if (spec.m_kind == BuiltinKind::Mesh) {
+            if (this->startMeshForm()) {
+              m_form.m_inline = true;
+              m_form.m_focus  = true;
+              m_combine       = CombineForm();
+            }
+          }
+          else if (combine) {
+            const auto specs = combinations();
+
+            this->startCombine();
+
+            for (size_t k = 0; k < specs.size(); k++) {
+              m_combine.m_operation = specs[k] == &spec ? int(k) : m_combine.m_operation;
+            }
+
+            this->resetCombineValues();
+
+            m_combine.m_inline = true;
+            m_form             = Form();
+          }
+          else {
+            this->startForm(spec, wraps);
+
+            m_form.m_inline = true;
+            m_form.m_focus  = !wraps;
+            m_combine       = CombineForm();
+          }
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+          const std::string where = !enabled  ? why
+                                    : combine ? "Combines the marked nodes and ticked parts"
+                                    : wraps   ? "Wraps the selected node"
+                                    : empty   ? "Becomes the model's object"
+                                    : (selected && m_panes->m_tree[m_node].holdsShapes())
+                                      ? "Goes into the selected combination"
+                                      : "Becomes a part (select a combination to put it into)";
+
+          ImGui::SetTooltip("%s\n%s", signature(spec).c_str(), where.c_str());
+        }
+      }
+    }
+
+    ImGui::EndChild();
+
+    // The form of the tile clicked, its height kept for the next frame's palette.
+    const float top = ImGui::GetCursorPosY();
+
+    ImGui::Separator();
+
+    if (m_form.m_open && m_form.m_inline) {
+      if (this->createBody()) {
+        m_form = Form();
+      }
+    }
+    else if (m_combine.m_open && m_combine.m_inline) {
+      if (this->combineBody()) {
+        m_combine = CombineForm();
+      }
+    }
+    else {
+      ImGui::TextDisabled("Click a tile to make it here");
+    }
+
+    m_formHeight = ImGui::GetCursorPosY() - top + ImGui::GetStyle().ItemSpacing.y;
+  }
+
   // The panes, side by side under the menu bar and over the status bar, around the frame.
   template <class S>
   void
@@ -2296,9 +2794,8 @@ private:
     m_left   = std::clamp(m_left, least, std::max(least, 0.4F * size.x));
     m_right  = std::clamp(m_right, least, std::max(least, 0.4F * size.x));
     m_bottom = std::clamp(m_bottom, 0.5F * least, std::max(0.5F * least, 0.7F * size.y));
-    m_upper  = std::clamp(m_upper, 0.5F * least, std::max(0.5F * least, size.y - 0.5F * least));
 
-    const float left   = m_showOutliner ? m_left + gap : 0.0F;
+    const float left   = this->activityWidth() + (m_showOutliner ? m_left + gap : 0.0F);
     const float right  = m_showInspector ? m_right + gap : 0.0F;
     const float middle = std::max(size.x - left - right, 1.0F);
 
@@ -2315,75 +2812,13 @@ private:
     ImGui::Begin("##panes", nullptr, host);
     ImGui::PopStyleVar(3);
 
-    // The outliner.
+    // The activity bar, and the left panel of the mode chosen on it.
+    this->activityBar(size.y);
+    ImGui::SameLine(0.0F, 0.0F);
+
     if (m_showOutliner) {
       ImGui::BeginChild("outliner", ImVec2(m_left, size.y), ImGuiChildFlags_Borders);
-
-      if (ImGui::BeginTabBar("outliner tabs")) {
-        if (ImGui::BeginTabItem("CSG tree")) {
-          ImGui::BeginChild("tree");
-
-          const TreeAction action = treePane(a_model.m_tree, m_node, m_marked, m_reveal);
-
-          if (action.m_clicked != NoNode && action.m_ctrl) {
-            // Marked with Ctrl: the selected node first, then each node clicked (clicked again, unmarked).
-            if (m_marked.empty() && m_node < a_model.m_tree.size() && m_node != action.m_clicked) {
-              m_marked.push_back(m_node);
-            }
-
-            const auto at = std::find(m_marked.begin(), m_marked.end(), action.m_clicked);
-
-            if (at != m_marked.end()) {
-              m_marked.erase(at);
-            }
-            else {
-              m_marked.push_back(action.m_clicked);
-            }
-          }
-          else if (action.m_clicked != NoNode) {
-            m_marked.clear();
-
-            select(a_model.m_tree, action.m_clicked);
-          }
-
-          if (action.m_moved != NoNode) {
-            Build build;
-
-            build.m_action = Build::Action::MoveNode;
-            build.m_node   = action.m_moved;
-            build.m_into   = action.m_into;
-            build.m_index  = action.m_index;
-
-            m_marked.clear();
-
-            this->build(build);
-          }
-
-          partsPane(a_model.m_parts, m_ticked);
-
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        if constexpr (hasRegionVisibility<S>) {
-          if (ImGui::BeginTabItem("Regions")) {
-            ImGui::BeginChild("regions");
-            regionsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-          }
-
-          if (ImGui::BeginTabItem("Surface groups")) {
-            ImGui::BeginChild("groups");
-            surfaceGroupsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-          }
-        }
-
-        ImGui::EndTabBar();
-      }
-
+      this->leftPanel(a_viewer, a_model);
       ImGui::EndChild();
       ImGui::SameLine(0.0F, 0.0F);
       splitter("##left", true, ImVec2(gap, size.y), m_left, 1.0F);
@@ -2413,50 +2848,8 @@ private:
       splitter("##right", true, ImVec2(gap, size.y), m_right, -1.0F);
       ImGui::SameLine(0.0F, 0.0F);
       ImGui::BeginGroup();
-      ImGui::BeginChild("inspector", ImVec2(m_right, m_upper), ImGuiChildFlags_Borders);
+      ImGui::BeginChild("inspector", ImVec2(m_right, size.y), ImGuiChildFlags_Borders);
       inspector(a_viewer, a_model);
-      ImGui::EndChild();
-      splitter("##upper", false, ImVec2(m_right, gap), m_upper, 1.0F);
-      ImGui::BeginChild("settings", ImVec2(m_right, 0.0F), ImGuiChildFlags_Borders);
-
-      if (ImGui::BeginTabBar("settings tabs")) {
-        if (ImGui::BeginTabItem("Parameters")) {
-          ImGui::BeginChild("params");
-          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          std::string edit;
-
-          if (paramsPane(a_model.m_params, *m_session, m_fileNote, edit)) {
-            this->startParamForm(NoNode, "", "1");
-          }
-          if (!edit.empty()) {
-            this->startParamEdit(edit);
-          }
-          ImGui::PopItemWidth();
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        if (ImGui::BeginTabItem("Render")) {
-          ImGui::BeginChild("render");
-          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          renderPane(a_viewer);
-          ImGui::PopItemWidth();
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        if (ImGui::BeginTabItem("Section plane")) {
-          ImGui::BeginChild("section");
-          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          sectionPane(a_viewer, m_grid);
-          ImGui::PopItemWidth();
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        ImGui::EndTabBar();
-      }
-
       ImGui::EndChild();
       ImGui::EndGroup();
     }
@@ -3861,7 +4254,12 @@ private:
   float m_left          = 300.0F;
   float m_right         = 360.0F;
   float m_bottom        = 220.0F;
-  float m_upper         = 220.0F;
+  float m_upper         = 0.0F;
+
+  // The left panel's mode, the creator's search, and the height of its form (last frame's).
+  Mode        m_mode = Mode::Create;
+  std::string m_search;
+  float       m_formHeight = 0.0F;
 
   // The fonts, the theme, the text's scale (of the font's size), the display's content scale, and whether the style
   // changes before the next frame.
@@ -3893,7 +4291,9 @@ private:
     std::string                              m_name;
     std::vector<std::string>                 m_values;
     std::string                              m_error;
-    bool                                     m_open = false;
+    bool                                     m_open   = false;
+    bool                                     m_inline = false;
+    bool                                     m_focus  = false;
   };
 
   Form m_form;
@@ -3931,7 +4331,8 @@ private:
     std::string                               m_name;
     std::vector<std::string>                  m_values;
     std::string                               m_error;
-    bool                                      m_open = false;
+    bool                                      m_open   = false;
+    bool                                      m_inline = false;
   };
 
   CombineForm m_combine;
