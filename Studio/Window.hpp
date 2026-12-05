@@ -3357,6 +3357,54 @@ private:
       ImGui::SameLine();
     }
 
+    // The section plane: a button (lit while the plane cuts) dropping down its controls over the frame, as the View
+    // mode has them.
+    {
+      using Plane = typename Render::SectionState<ShapePrecision<S>>::Plane;
+
+      const bool cuts = a_viewer.section().m_plane != Plane::Off;
+
+      if (cuts) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+      }
+
+      if (ImGui::SmallButton("Section    ")) {
+        ImGui::OpenPopup("section plane");
+      }
+
+      if (cuts) {
+        ImGui::PopStyleColor();
+      }
+
+      // A small triangle in the button's room on the right: it drops down.
+      const ImVec2 lo   = ImGui::GetItemRectMin();
+      const ImVec2 hi   = ImGui::GetItemRectMax();
+      const float  side = 0.3F * ImGui::GetFontSize();
+      const ImVec2 tip(hi.x - 0.9F * side - ImGui::GetStyle().FramePadding.x, 0.5F * (lo.y + hi.y) + 0.45F * side);
+
+      draw->AddTriangleFilled(ImVec2(tip.x - side, tip.y - 0.9F * side),
+                              ImVec2(tip.x + side, tip.y - 0.9F * side),
+                              tip,
+                              ImGui::GetColorU32(ImGuiCol_Text));
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("The section plane: across x, y or z, at an angle, through a point; its grid lines");
+      }
+
+      // Under the button, however it was opened.
+      ImGui::SetNextWindowPos(ImVec2(lo.x, hi.y + 2.0F), ImGuiCond_Appearing);
+      ImGui::SetNextWindowSize(ImVec2(26.0F * ImGui::GetFontSize(), 0.0F));
+
+      if (ImGui::BeginPopup("section plane")) {
+        ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+        sectionPane(a_viewer, m_grid);
+        ImGui::PopItemWidth();
+        ImGui::EndPopup();
+      }
+
+      ImGui::SameLine();
+    }
+
     ImGui::NewLine();
 
     // Text that does not read: why, and the ways on (the builder waits meanwhile).

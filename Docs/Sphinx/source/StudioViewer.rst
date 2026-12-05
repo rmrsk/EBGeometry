@@ -38,7 +38,8 @@ The panes stand side by side around the frame:
   into it, or onto another node to move it before that one. Under the tree, *Unused*: the values that are shapes the
   object does not use (not drawn), each with *Add to scene*.
 * **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view,
-  and in its upper right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others.
+  *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame, and in
+  its upper right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The inspector**, on the right: the selected node (what it does, its names, where it is written, the arguments of
@@ -56,7 +57,8 @@ asks (a name to give, say) opens a dialog.
 The section plane
 -----------------
 
-The section plane, under the render settings in the View mode, cuts the model with a plane: across x, y or z, or at any angle (its two angles, or its normal
+The section plane (the frame's *Section* button, or under the render settings in the View mode) cuts the model with a
+plane: across x, y or z, or at any angle (its two angles, or its normal
 and a point typed in), through the point last picked, along the picked surface's normal, or facing the camera. The
 cut's face, the sheet the plane is drawn on and the lines of equal distance to the surface each take a color; the
 slice view (Z) looks at the plane straight on.
