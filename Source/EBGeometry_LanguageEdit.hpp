@@ -458,6 +458,27 @@ std::vector<TextEdit>
 rename(const Model<T>& a_model, NameKind a_kind, std::string_view a_from, std::string_view a_to);
 
 /**
+ * @brief Take an operation away and keep what it holds, in its place.
+ * @details A move or a modifier (translate, rotate, offset, ...) is replaced by its shape, where the operation is
+ * written (where its value is defined, for a named one, so every use of it changes). A combination's operands (a
+ * union's, an intersection's, a difference's) each take its place among the operands of the combination holding it,
+ * where the node is used (a named combination's value stays defined, unused); in an overlay, the first stays in the
+ * node's region and the others become regions after it, named after their values (else region1, ...); the object
+ * itself, a combination other than the scene's union (a union written in the object statement), becomes a union of
+ * them. A value an operand reads that is defined after the statement it goes into is moved up, as combine() moves one.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_node  The node (ExprIndex's numbering).
+ * @return The edits. Refused for a shape (it holds nothing), the scene's union, a combination held by a move or a
+ * modifier (which holds one shape), a combination of several operands that is a difference's first operand (the
+ * others would be taken from all of them), and an operand reading a value that cannot be moved up.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+EditResult
+unwrap(const Model<T>& a_model, uint32_t a_node);
+
+/**
  * @brief Add a material, `material name { key = value, ... }` (no braces without properties): after the last material
  * statement of the model's own file, else before its object statement, else at the file's end.
  * @tparam T Precision.

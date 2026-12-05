@@ -114,7 +114,9 @@ overlay; an object of one body is the scene of that body. It is not a node of it
 * **Move and modify**: with a node selected, a move or modifier tile (or the node's menu, a right click in the tree, or
   the inspector's *Operation* button) wraps it in the operation: ``translate(node, shift)``, ``offset(node,
   distance)``. A node of a named value is changed where the value is defined, so every use of it changes. **Delete**
-  takes the node out of what holds it; deleting the whole object leaves the model empty.
+  takes the node out of what holds it, with everything under it; deleting the whole object leaves the model empty.
+  **Remove operation (keep its shapes)** takes only the operation away: a move or a modifier gives way to its shape,
+  and a combination's shapes take its place (a union of bodies comes apart into the bodies again).
 * **Model > Make regions** makes the scene's bodies regions, an overlay with a region for each, named after it, for a
   model of several materials or a domain's subdomains.
 * **The inspector** shows the arguments of the call making the selected node, each in a field: type a new value and
@@ -139,6 +141,9 @@ In the Pick mode, a click in the model picks the shape clicked, not its whole bo
 from its body down to it (a click on one selects it), and the inspector shows what it is.
 
 * **Its arguments**, as for any selected node: typed, and written into the text.
+* **Moved or changed**: the Pick panel's move and modifier tiles wrap the shape picked (``translate(ball, shift)``,
+  ``scale(ball, factor)``), or each shape picked when Ctrl + click picked several, with a form for the operation's
+  arguments.
 * **Its surface's label**, renamed in place: everywhere the model's files use it (the label statements, the
   ``label()`` selectors). A surface with no label gets one when it is added to a surface group (Materials > Surface
   groups).
