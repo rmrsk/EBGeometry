@@ -485,8 +485,8 @@ unwrap(const Model<T>& a_model, uint32_t a_node);
  * @param[in] a_model      The model.
  * @param[in] a_name       The material's name.
  * @param[in] a_properties Its properties in order, each a key and its value as text in the language.
- * @return The edit; nothing when the name is not a name, is reserved, or is already a material's, or a key is not a
- * property's name.
+ * @return The edit; nothing when the name is not a name, is reserved, or is already a material's, a key is not a
+ * property's name, or a value is not one expression.
  */
 template <class T>
 [[nodiscard]] EBGEOMETRY_HOST
@@ -522,8 +522,8 @@ setMaterial(const Model<T>& a_model, std::string_view a_region, std::string_view
  * @param[in] a_name   The owner's name.
  * @param[in] a_key    The property's name (names joined by dots, as color.inlet).
  * @param[in] a_value  Its value, as text in the language; "" to take it out.
- * @return The edit; nothing when no such owner is found, the key is not a property's name, or nothing changes (a
- * property taken out that is not given).
+ * @return The edit; nothing when no such owner is found, the key is not a property's name, the value is not one
+ * expression, or nothing changes (a property taken out that is not given).
  */
 template <class T>
 [[nodiscard]] EBGEOMETRY_HOST
