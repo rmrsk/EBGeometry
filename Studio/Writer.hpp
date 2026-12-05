@@ -193,6 +193,13 @@ public:
     return m_note;
   }
 
+  // Forget the note (its document shown again, the note said before).
+  void
+  clearNote() noexcept
+  {
+    m_note.clear();
+  }
+
   // The viewer's edit of the active domain (or of surface groups with no domain yet): written, or a question.
   std::string
   edited(const RegionNames& a_names, const DomainSetup& a_setup)
