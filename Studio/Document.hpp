@@ -383,7 +383,7 @@ struct Build
     AddShape,    // m_value, a call, added as a value named m_name, into m_node (or the object's top level).
     Wrap,        // m_node wrapped in operation m_name, with m_arguments after it.
     Remove,      // m_node taken out of what holds it.
-    Rename,      // m_name renamed m_value: a region, a material, a surface group or a param (m_rename).
+    Rename,      // m_name renamed m_value: a region, a material, a surface group, a param or a label (m_rename).
     AddParam,    // A param m_name = m_value, in group m_group.
     RemoveParam, // The param m_name, read nowhere.
     MakeParam,   // A param m_param = m_value, in group m_group, read by m_node's argument m_name in place of the value.
@@ -393,7 +393,12 @@ struct Build
     TidyParams,  // The params gathered into a block per group.
     MoveNode,    // m_node moved into m_into (a combination or an overlay), at place m_index among its operands.
     AddValue,    // m_value, a call, added as a part (a value the object does not use) named m_name.
-    Combine // m_nodes and the parts m_parts combined by operation m_name, with m_arguments after them; named m_param.
+    Combine, // m_nodes and the parts m_parts combined by operation m_name, with m_arguments after them; named m_param.
+    AddBody, // m_value, a call, added as a value named m_name, and the value added to the scene as a body.
+    AddToScene,  // The value m_name added to the scene as a body.
+    AddMaterial, // A material m_name with the properties m_arguments.
+    SetMaterial, // The region m_name given the material m_value ("" for none).
+    SetProperty  // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
   };
 
   enum class Renamed
@@ -401,7 +406,17 @@ struct Build
     Region,
     Material,
     SurfaceGroup,
-    Param
+    Param,
+    Label
+  };
+
+  // What a property set belongs to (Language::PropertyOf's order).
+  enum class Of
+  {
+    Material,
+    Subdomain,
+    SurfaceGroup,
+    Coupling
   };
 
   Action                                           m_action = Action::SetArgument;
@@ -417,6 +432,7 @@ struct Build
   uint32_t                                         m_index = 0;
   std::vector<uint32_t>                            m_nodes;
   std::vector<std::string>                         m_parts;
+  Of                                               m_of = Of::Material;
 };
 
 // What the window and the program share: the document, what is changed live while a control is dragged (params, by

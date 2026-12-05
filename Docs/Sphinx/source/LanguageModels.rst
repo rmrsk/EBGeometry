@@ -52,7 +52,7 @@ override passed to the reader (see :ref:`Chap:ImplemLanguage`), written as it wo
 Overriding a name that is not a param is an error naming the params there are. Numbers are read as
 ``double``, and the shapes are built in the precision of the program that reads the model.
 
-Params are grouped by the comments around them, for a program that lists them (ebgstudio's Parameters tab, or
+Params are grouped by the comments around them, for a program that lists them (ebgstudio's Parameters mode, or
 ``ebgstudio params``): a comment line heading a run of lines names the group of the params in it, up to a blank line,
 and a comment ending a param's line describes it. Comments change nothing else.
 
