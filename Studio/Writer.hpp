@@ -13,7 +13,8 @@
 // changed or new group is written in canonical form, keeping the properties it had. A model without the domain gets
 // it appended to its setup file. Every write keeps the files' previous text, for undo and redo; it first checks that no
 // file changed on disk since the model was read (an editor saving between that check and the write is not seen); and it
-// changes all its files or none.
+// changes all its files or none. The files are read and written through a store, the disk unless the program gives
+// its own (ebgstudio keeps the model's main file in memory until it is saved, see Document.hpp).
 
 #ifndef EBGEOMETRY_STUDIO_WRITER_HPP
 #define EBGEOMETRY_STUDIO_WRITER_HPP
@@ -25,6 +26,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -52,6 +54,14 @@ struct Write
 {
   Texts m_before;
   Texts m_after;
+};
+
+// Where a writer reads and writes files' texts: a file's text, or nothing when there is none; and files' texts written
+// (a_files) over what they were (a_previous), all or none, false when they were not.
+struct Store
+{
+  std::function<std::optional<std::string>(const std::string&)> m_read;
+  std::function<bool(const Texts&, const Texts&)>               m_write;
 };
 
 // A file's text on disk, or nothing.
@@ -94,7 +104,51 @@ class Writer
 public:
   // The writer of a model read from a .ebg file.
   explicit Writer(std::string a_path) : m_path(std::move(a_path))
-  {}
+  {
+    m_store.m_read  = [](const std::string& a_file) { return readFile(a_file); };
+    m_store.m_write = [](const Texts& a_files, const Texts& a_previous) { return writeFiles(a_files, a_previous); };
+  }
+
+  // Read and write through another store than the disk.
+  void
+  setStore(Store a_store)
+  {
+    m_store = std::move(a_store);
+  }
+
+  // Write edits the program made itself (a param's value, say), as one step that undo takes back: false, with the
+  // reason in the note, when they were not written.
+  bool
+  write(const std::vector<Edit>& a_edits)
+  {
+    return this->apply(a_edits);
+  }
+
+  // Write files' texts (removing a file with none), all or none, on disk: each text to a temporary next to its file,
+  // and once every temporary is written, each renamed over its file. False when a file could not be written: the files
+  // are then as before (a_previous, in the same order), put back the same way; only a failure while putting them back
+  // (the disk full, say) can leave one changed. A file put back that the write removed gets the default permissions.
+  static bool
+  writeFiles(const Texts& a_files, const Texts& a_previous)
+  {
+    if (!stage(a_files)) {
+      return false;
+    }
+
+    const size_t done = commit(a_files);
+
+    if (done < a_files.size()) {
+      const Texts back(a_previous.begin(), a_previous.begin() + static_cast<std::ptrdiff_t>(done));
+
+      if (stage(back)) {
+        (void)commit(back);
+      }
+
+      return false;
+    }
+
+    return true;
+  }
 
   // The model as last read: what edits are written against.
   void
@@ -319,7 +373,7 @@ public:
 
       const std::string meshName = fs::path(site->m_meshFile).filename().string();
       const std::string text     = Parser::FacePartsDetail::text(kept, soup, meshName);
-      const auto        before   = readFile(file);
+      const auto        before   = m_store.m_read(file);
 
       std::vector<Edit> edits{Edit{file, 0, static_cast<uint32_t>(before.value_or("").size()), text}};
 
@@ -378,6 +432,7 @@ private:
   };
 
   std::string               m_path;
+  Store                     m_store;
   const Language::Model<T>* m_model = nullptr;
   std::string               m_note;
   std::string               m_leftOut;
@@ -846,7 +901,7 @@ private:
       // A file that is not there is started; one that is there, or may be (its folder cannot be read), but cannot be
       // read is not replaced.
       const std::string target = this->setupFile();
-      const auto        text   = readFile(target);
+      const auto        text   = m_store.m_read(target);
 
       std::error_code unknown;
 
@@ -1129,7 +1184,7 @@ private:
         continue;
       }
 
-      const auto                    disk = readFile(edit.m_file);
+      const auto                    disk = m_store.m_read(edit.m_file);
       const Language::Syntax::File* read = this->source(edit.m_file);
 
       if (read != nullptr && (!disk.has_value() || *disk != read->m_text)) {
@@ -1168,7 +1223,7 @@ private:
       record.m_after.emplace_back(file, after[file]);
     }
 
-    if (!writeFiles(record.m_after, record.m_before)) {
+    if (!m_store.m_write(record.m_after, record.m_before)) {
       m_note = "not written: a file could not be written";
 
       return false;
@@ -1177,7 +1232,7 @@ private:
     m_undo.push_back(record);
     m_redo.clear();
 
-    m_note = "wrote " + std::to_string(record.m_after.size()) + " file(s); Ctrl+Z undoes";
+    m_note = "changed " + std::to_string(record.m_after.size()) + " file(s); Ctrl+Z undoes";
 
     return true;
   }
@@ -1288,32 +1343,6 @@ private:
     return a_files.size();
   }
 
-  // Write files' texts (removing a file with none), all or none: each text to a temporary next to its file, and once
-  // every temporary is written, each renamed over its file. False when a file could not be written: the files are then
-  // as before (a_previous, in the same order), put back the same way; only a failure while putting them back (the
-  // disk full, say) can leave one changed. A file put back that the write removed gets the default permissions.
-  static bool
-  writeFiles(const Texts& a_files, const Texts& a_previous)
-  {
-    if (!stage(a_files)) {
-      return false;
-    }
-
-    const size_t done = commit(a_files);
-
-    if (done < a_files.size()) {
-      const Texts back(a_previous.begin(), a_previous.begin() + static_cast<std::ptrdiff_t>(done));
-
-      if (stage(back)) {
-        (void)commit(back);
-      }
-
-      return false;
-    }
-
-    return true;
-  }
-
   // Undo or redo: restore one side of a write, if the files still hold the other.
   bool
   step(std::vector<Write>& a_from, std::vector<Write>& a_to, const bool a_undo)
@@ -1328,14 +1357,14 @@ private:
     const auto& restored = a_undo ? record.m_before : record.m_after;
 
     for (const auto& [file, text] : expected) {
-      if (readFile(file) != text) {
+      if (m_store.m_read(file) != text) {
         m_note = file + " changed since the write: nothing " + (a_undo ? "undone" : "redone");
 
         return true;
       }
     }
 
-    if (!writeFiles(restored, expected)) {
+    if (!m_store.m_write(restored, expected)) {
       m_note = std::string("a file could not be written: not ") + (a_undo ? "undone" : "redone");
 
       return true;

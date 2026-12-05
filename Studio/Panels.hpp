@@ -12,12 +12,17 @@
 #define EBGEOMETRY_STUDIO_PANELS_HPP
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
 #include "imgui.h"
 
+#include "Document.hpp"
 #include "EBGeometry.hpp"
 
 namespace Studio {
@@ -40,14 +45,28 @@ struct TreeNode
   uint32_t    m_numSurfaces = 0;
 };
 
-// What the window shows of a model besides the viewer: its file's name (the window's title), its CSG tree, the text files it is read from (the meshes are
-// left out), and its number of regions.
+// A param of the model, as the Parameters pane shows it: its name, its value as text, its type ("number", "vector",
+// "string", "bool", "shape"), the file it is written in, and whether the pane can change it (it is written in the
+// document's own file, and the command line does not set it).
+struct ParamItem
+{
+  std::string m_name;
+  std::string m_value;
+  std::string m_type;
+  std::string m_file;
+  bool        m_editable = false;
+};
+
+// What the window shows of a model besides the viewer: its file's name (the window's title), its CSG tree, the files it
+// is read from (the document's own
+// first; the meshes among them are left out of the source pane), its number of regions and its params.
 struct ModelPanes
 {
   std::string              m_name;
   std::vector<TreeNode>    m_tree;
   std::vector<std::string> m_files;
   uint32_t                 m_numRegions = 0;
+  std::vector<ParamItem>   m_params;
 };
 
 // A text file of the model, as the source pane shows it: its lines, and where each starts.
@@ -148,6 +167,57 @@ colorOf(const uint32_t a_pixel)
                 float(a_pixel & 0xFFU) / 255.0F);
 }
 
+// A color between linear RGB (the renderer's and the view block's) and display RGB (gamma-encoded, as a color picker,
+// a hex code or a CMYK code gives it).
+inline double
+linearOf(const double a_display)
+{
+  return a_display <= 0.04045 ? a_display / 12.92 : std::pow((a_display + 0.055) / 1.055, 2.4);
+}
+
+inline double
+displayOf(const double a_linear)
+{
+  return a_linear <= 0.0031308 ? 12.92 * a_linear : 1.055 * std::pow(a_linear, 1.0 / 2.4) - 0.055;
+}
+
+// A number written alone ("1.2", "-3e-2"): its value.
+inline bool
+numberOf(const std::string& a_text, double& a_value)
+{
+  const char* begin = a_text.c_str();
+  char*       end   = nullptr;
+
+  a_value = std::strtod(begin, &end);
+
+  while (end != begin && (*end == ' ' || *end == '\t')) {
+    end++;
+  }
+
+  return end != begin && *end == '\0';
+}
+
+// A vector of three numbers written alone ("(1, 2, 3)"): its values.
+inline bool
+vectorOf(const std::string& a_text, double a_value[3])
+{
+  int used = 0;
+
+  return std::sscanf(a_text.c_str(), " ( %lf , %lf , %lf ) %n", &a_value[0], &a_value[1], &a_value[2], &used) == 3 &&
+         used == int(a_text.size());
+}
+
+// A number as the language writes it back: as short as keeps it.
+inline std::string
+numberText(const double a_value)
+{
+  char text[32];
+
+  std::snprintf(text, sizeof(text), "%.6g", a_value);
+
+  return text;
+}
+
 // A collapsing section of a pane, drawn like a field rather than in the color of what is selected.
 inline bool
 section(const char* a_label)
@@ -218,6 +288,77 @@ colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings)
   }
 
   return false;
+}
+
+// A color picked on a wheel, or typed as RGB, HSV, a hex code or CMYK (percent), in display RGB; true when changed.
+inline bool
+colorEditor(float a_color[3])
+{
+  bool changed = ImGui::ColorPicker3("##wheel",
+                                     a_color,
+                                     ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview |
+                                       ImGuiColorEditFlags_NoAlpha);
+
+  // CMYK from RGB: the black is what the brightest channel leaves; each ink, what its channel lacks of the rest.
+  const float black = 1.0F - std::max(a_color[0], std::max(a_color[1], a_color[2]));
+  const float rest  = 1.0F - black;
+  float       cmyk[4];
+
+  for (int c = 0; c < 3; c++) {
+    cmyk[c] = (rest > 0.0F) ? 100.0F * (rest - a_color[c]) / rest : 0.0F;
+  }
+
+  cmyk[3] = 100.0F * black;
+
+  if (ImGui::DragFloat4("CMYK %", cmyk, 0.5F, 0.0F, 100.0F, "%.1f")) {
+    for (int c = 0; c < 3; c++) {
+      a_color[c] = (1.0F - cmyk[c] / 100.0F) * (1.0F - cmyk[3] / 100.0F);
+    }
+
+    changed = true;
+  }
+
+  return changed;
+}
+
+// A color of the renderer's settings (linear RGB) as a swatch with its name, which opens the color editor; shown and
+// edited in display RGB. True when it changed.
+template <class T>
+bool
+colorSetting(const char* a_label, EBGeometry::Vec3T<T>& a_linear)
+{
+  float shown[3];
+
+  for (int c = 0; c < 3; c++) {
+    shown[c] = float(displayOf(double(a_linear[c])));
+  }
+
+  ImGui::PushID(a_label);
+
+  if (ImGui::ColorButton(a_label, ImVec4(shown[0], shown[1], shown[2], 1.0F))) {
+    ImGui::OpenPopup("color");
+  }
+
+  ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
+  ImGui::TextUnformatted(a_label);
+
+  bool changed = false;
+
+  if (ImGui::BeginPopup("color")) {
+    ImGui::TextUnformatted(a_label);
+
+    if (colorEditor(shown)) {
+      a_linear = EBGeometry::Vec3T<T>(
+        T(linearOf(double(shown[0]))), T(linearOf(double(shown[1]))), T(linearOf(double(shown[2]))));
+      changed = true;
+    }
+
+    ImGui::EndPopup();
+  }
+
+  ImGui::PopID();
+
+  return changed;
 }
 
 } // namespace PanelsDetail
@@ -434,6 +575,14 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed = PanelsDetail::slider("Contour width", settings.m_contourWidth, 0.0F, 10.0F, "%.1f px") || changed;
     changed = ImGui::Checkbox("Fill outside the shape", &settings.m_sectionFillOutside) || changed;
 
+    // The section's colors: the sheet, the cut face, the contour and the lines of equal distance.
+    changed = PanelsDetail::colorSetting("Sheet", settings.m_sheetColor) || changed;
+    ImGui::SameLine();
+    changed = PanelsDetail::colorSetting("Cut face", settings.m_cutColor) || changed;
+    changed = PanelsDetail::colorSetting("Contour", settings.m_contourColor) || changed;
+    ImGui::SameLine();
+    changed = PanelsDetail::colorSetting("Lines of equal distance", settings.m_isoColor) || changed;
+
     if (changed) {
       a_viewer.setSettings(settings);
     }
@@ -467,7 +616,10 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
 // material and color, a highlight of its surfaces; the exploded view.
 template <class S>
 void
-regionsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
+regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
+            const uint32_t                 a_numRegions,
+            Session&                       a_session,
+            std::string&                   a_note)
 {
   using namespace EBGeometry;
   using T = ShapePrecision<S>;
@@ -552,8 +704,64 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions
         color = Vec3T<double>(double(palette[0]), double(palette[1]), double(palette[2]));
       }
 
-      ImGui::ColorButton(
-        "##color", ImVec4(float(color[0]), float(color[1]), float(color[2]), 1.0F), ImGuiColorEditFlags_NoTooltip);
+      // Clicked, a color editor for the region's own color if it has one, else its material's (else its own): shown
+      // live while picked, written into the view block when the editor closes.
+      // A region's color falls back to its material's, so the region has one of its own only where the two differ.
+      Vec3T<double> own;
+      Vec3T<double> ofMaterial;
+
+      const uint32_t material = names.materialOf(k);
+      const bool     ofRegion = material == RegionNames::None ||
+                            (names.colorOf(RegionColoring::Region, k, own) &&
+                             !(names.colorOf(RegionColoring::Material, material, ofMaterial) && own == ofMaterial));
+      const std::string name = ofRegion ? names.region(k) : names.material(material, false);
+      const auto        live = a_session.m_liveColors.find(name);
+
+      float swatch[3];
+
+      for (int c = 0; c < 3; c++) {
+        swatch[c] = (live != a_session.m_liveColors.end()) ? float(live->second[size_t(c)])
+                                                           : float(PanelsDetail::displayOf(color[c]));
+      }
+
+      if (ImGui::ColorButton("##color", ImVec4(swatch[0], swatch[1], swatch[2], 1.0F))) {
+        ImGui::OpenPopup("color");
+      }
+
+      static std::string editing;
+
+      const std::string key = name + "#" + std::to_string(k);
+
+      if (ImGui::BeginPopup("color")) {
+        editing = key;
+
+        ImGui::Text("%s %s", ofRegion ? "Region" : "Material", name.c_str());
+
+        if (PanelsDetail::colorEditor(swatch)) {
+          a_session.m_liveColors[name] = {double(swatch[0]), double(swatch[1]), double(swatch[2])};
+          a_session.m_live++;
+        }
+
+        ImGui::EndPopup();
+      }
+      else if (editing == key) {
+        editing.clear();
+
+        const auto picked = a_session.m_liveColors.find(name);
+
+        if (picked != a_session.m_liveColors.end()) {
+          const std::array<double, 3> written = picked->second;
+
+          const std::string error = a_session.m_writeColor ? a_session.m_writeColor(name, written) : std::string();
+
+          a_session.m_liveColors.erase(name);
+          a_session.m_live++;
+
+          if (!error.empty()) {
+            a_note = error;
+          }
+        }
+      }
 
       const bool inMask = k < 64U;
 
@@ -592,8 +800,6 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions
 
       ImGui::TableNextColumn();
 
-      const uint32_t material = names.materialOf(k);
-
       ImGui::TextUnformatted((material != RegionNames::None) ? names.material(material, false).c_str() : "");
 
       ImGui::PopID();
@@ -604,6 +810,92 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions
 
   if (changed) {
     a_viewer.setSettings(settings);
+  }
+}
+
+// The model's params: a number or a vector dragged (or typed, with Ctrl + click), true or false ticked, anything else
+// typed and written with Enter. While a value is dragged, the model is read with it (the session's live params); once
+// let go, it is written into the text, as one step undo takes back. A param written in another file than the document's
+// own, or set on the command line, is shown but not changed. A_note gets why a write failed.
+inline void
+paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::string& a_note)
+{
+  if (a_params.empty()) {
+    ImGui::TextDisabled("The model has no params");
+
+    return;
+  }
+
+  // Write a param's value into the text, and stop reading it live.
+  const auto write = [&](const std::string& a_name, const std::string& a_value) {
+    const std::string error = a_session.m_writeParam ? a_session.m_writeParam(a_name, a_value) : std::string();
+
+    a_session.m_liveParams.erase(a_name);
+    a_session.m_live++;
+
+    if (!error.empty()) {
+      a_note = error;
+    }
+  };
+
+  for (const ParamItem& param : a_params) {
+    ImGui::PushID(param.m_name.c_str());
+    ImGui::BeginDisabled(!param.m_editable);
+
+    const auto        live  = a_session.m_liveParams.find(param.m_name);
+    const std::string value = (live != a_session.m_liveParams.end()) ? live->second : param.m_value;
+
+    double number = 0.0;
+    double vector[3];
+
+    std::string dragged;
+
+    if (param.m_type == "number" && PanelsDetail::numberOf(value, number)) {
+      const float speed = float(std::max(std::abs(number) * 0.005, 1e-3));
+
+      if (ImGui::DragScalar(param.m_name.c_str(), ImGuiDataType_Double, &number, speed, nullptr, nullptr, "%.6g")) {
+        dragged = PanelsDetail::numberText(number);
+      }
+    }
+    else if (param.m_type == "vector" && PanelsDetail::vectorOf(value, vector)) {
+      if (ImGui::DragScalarN(param.m_name.c_str(), ImGuiDataType_Double, vector, 3, 0.01F, nullptr, nullptr, "%.6g")) {
+        dragged = "(" + PanelsDetail::numberText(vector[0]) + ", " + PanelsDetail::numberText(vector[1]) + ", " +
+                  PanelsDetail::numberText(vector[2]) + ")";
+      }
+    }
+    else if (param.m_type == "bool" && (value == "true" || value == "false")) {
+      bool on = value == "true";
+
+      if (ImGui::Checkbox(param.m_name.c_str(), &on)) {
+        write(param.m_name, on ? "true" : "false");
+      }
+    }
+    else {
+      char text[512];
+
+      std::snprintf(text, sizeof(text), "%s", value.c_str());
+
+      if (ImGui::InputText(param.m_name.c_str(), text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue)) {
+        write(param.m_name, text);
+      }
+    }
+
+    if (!dragged.empty()) {
+      a_session.m_liveParams[param.m_name] = dragged;
+      a_session.m_live++;
+    }
+
+    if (ImGui::IsItemDeactivatedAfterEdit() && a_session.m_liveParams.count(param.m_name) > 0) {
+      write(param.m_name, a_session.m_liveParams[param.m_name]);
+    }
+
+    ImGui::EndDisabled();
+
+    if (!param.m_editable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip("Set in %s, or on the command line: not changed here", param.m_file.c_str());
+    }
+
+    ImGui::PopID();
   }
 }
 
@@ -914,7 +1206,10 @@ selectorText(const EBGeometry::SurfaceSelector& a_selector, const EBGeometry::Re
 // the regions (as in the Regions tab), and the rest of the viewer's panel (the domains, the probe, the pieces).
 template <class S>
 void
-surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
+surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
+                  const uint32_t                 a_numRegions,
+                  Session&                       a_session,
+                  std::string&                   a_note)
 {
   using namespace EBGeometry;
 
@@ -1098,7 +1393,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
 
   // The regions, as in the Regions tab.
   ImGui::SeparatorText("Regions");
-  regionsPane(a_viewer, a_numRegions);
+  regionsPane(a_viewer, a_numRegions, a_session, a_note);
 
   // The rest of the viewer's panel: the domains, the probe, the pieces.
   ImGui::SeparatorText("More");
