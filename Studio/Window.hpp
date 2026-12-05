@@ -261,6 +261,9 @@ public:
           if (event.key.keysym.sym == SDLK_o) {
             this->proceed(Then::Open);
           }
+          else if (event.key.keysym.sym == SDLK_n) {
+            this->proceed(Then::New);
+          }
           else if (event.key.keysym.sym == SDLK_q) {
             return false;
           }
@@ -287,7 +290,7 @@ public:
 
       if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
-          if (ImGui::MenuItem("New")) {
+          if (ImGui::MenuItem("New", "Ctrl+N")) {
             this->proceed(Then::New);
           }
 
@@ -507,7 +510,8 @@ public:
 
           // The file's shortcuts work while a field is typed in too (the text being edited is saved with Ctrl + S);
           // other keys then go to the field.
-          const bool fileKey = held.m_ctrl && (key == Render::Key::S || key == Render::Key::O || key == Render::Key::Q);
+          const bool fileKey = held.m_ctrl && (key == Render::Key::S || key == Render::Key::O ||
+                                               key == Render::Key::Q || key == Render::Key::N);
 
           if (io.WantCaptureKeyboard && !fileKey) {
             break;
@@ -523,6 +527,9 @@ public:
           }
           else if (key == Render::Key::O && held.m_ctrl) {
             this->open();
+          }
+          else if (key == Render::Key::N && held.m_ctrl) {
+            this->newModel();
           }
           else if (key == Render::Key::Q || (key == Render::Key::Escape && !a_viewer.wantsText())) {
             break;
@@ -1677,7 +1684,7 @@ private:
     const bool picked = !a_viewer.selection().m_pieces.empty();
 
     if (ImGui::BeginMenu("File")) {
-      if (ImGui::MenuItem("New")) {
+      if (ImGui::MenuItem("New", "Ctrl+N")) {
         this->newModel();
       }
 
@@ -1865,7 +1872,52 @@ private:
       ImGui::EndMenu();
     }
 
+    this->tabs();
+
     ImGui::EndMainMenuBar();
+  }
+
+  // The models open, as tabs after the menus (with more than one): a click shows one, a star marks unsaved changes.
+  void
+  tabs()
+  {
+    const std::vector<std::pair<std::string, bool>>& tabs = m_session->m_tabs;
+
+    if (tabs.size() < 2U) {
+      return;
+    }
+
+    ImGui::TextDisabled("|");
+
+    for (size_t i = 0; i < tabs.size(); i++) {
+      const bool        shown    = i == m_session->m_tab;
+      const bool        modified = shown ? m_session->m_document.modified() : tabs[i].second;
+      const std::string name =
+        std::string(modified ? "* " : "") + (shown ? m_session->m_document.name() : tabs[i].first);
+      const std::string label = name + "##tab" + std::to_string(i);
+
+      ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[shown ? ImGuiCol_Text : ImGuiCol_TextDisabled]);
+
+      if (ImGui::Selectable(label.c_str(), shown, 0, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.0F)) && !shown) {
+        this->showTab(i);
+      }
+
+      ImGui::PopStyleColor();
+
+      if (ImGui::IsItemHovered() && !shown) {
+        ImGui::SetTooltip("Show %s (its model is read again)", tabs[i].first.c_str());
+      }
+    }
+  }
+
+  // Show another tab's model: the typing not yet given to the shown document given first.
+  void
+  showTab(const size_t a_tab)
+  {
+    this->flushEdit();
+
+    m_session->m_request    = Request::Switch;
+    m_session->m_requestTab = a_tab;
   }
 
   // A bar to drag between two panes: across (a vertical bar, moved by the mouse's x) or down. a_sign is +1 when the
@@ -3018,7 +3070,15 @@ private:
 
     switch (a_then) {
     case Then::Quit: {
-      m_quit = true;
+      // Unsaved changes in another tab: asked about once more.
+      bool others = false;
+
+      for (size_t i = 0; i < m_session->m_tabs.size(); i++) {
+        others = others || (i != m_session->m_tab && m_session->m_tabs[i].second);
+      }
+
+      m_quit       = !others;
+      m_quitOthers = others;
 
       break;
     }
@@ -3056,16 +3116,17 @@ private:
     this->then(Then::Quit);
   }
 
+  // A new model, or a file opened, in a tab of its own: the shown model stays open in its tab.
   void
   newModel()
   {
-    this->then(Then::New);
+    this->proceed(Then::New);
   }
 
   void
   open()
   {
-    this->then(Then::Open);
+    this->proceed(Then::Open);
   }
 
   // The folder file dialogs start in: the document's.
@@ -3178,6 +3239,50 @@ private:
 
       if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         m_then = Then::Nothing;
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::EndPopup();
+    }
+    else if (modal("Unsaved models", m_quitOthers)) {
+      ImGui::Text("Other models open have unsaved changes:");
+
+      for (size_t i = 0; i < m_session->m_tabs.size(); i++) {
+        if (i != m_session->m_tab && m_session->m_tabs[i].second) {
+          ImGui::BulletText("%s", m_session->m_tabs[i].first.c_str());
+        }
+      }
+
+      ImGui::TextDisabled("A saved file's changes are kept in its backup, offered back when it is opened again.");
+
+      if (ImGui::Button("Show them")) {
+        m_quitOthers = false;
+
+        for (size_t i = 0; i < m_session->m_tabs.size(); i++) {
+          if (i != m_session->m_tab && m_session->m_tabs[i].second) {
+            this->showTab(i);
+
+            break;
+          }
+        }
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Quit anyway")) {
+        m_quitOthers = false;
+        m_quit       = true;
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        m_quitOthers = false;
 
         ImGui::CloseCurrentPopup();
       }
@@ -3360,8 +3465,11 @@ private:
 
   // The session (the document, and what the program and the window share), what to do once unsaved changes are saved
   // or discarded, a note of a file's action for the messages, and the document's text the source pane last read.
-  Session*    m_session = nullptr;
-  Then        m_then    = Then::Nothing;
+  Session* m_session = nullptr;
+  Then     m_then    = Then::Nothing;
+
+  // Quitting asked about the other tabs' unsaved changes.
+  bool        m_quitOthers = false;
   std::string m_fileNote;
   uint64_t    m_sourcesRead = 0;
 

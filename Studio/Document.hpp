@@ -62,11 +62,11 @@ public:
     return true;
   }
 
-  // Start a new model, not yet saved anywhere.
+  // Start a new model, not yet saved anywhere, read under a_name (another new model open has another name).
   void
-  blank()
+  blank(const std::string& a_name = Untitled)
   {
-    m_path     = Untitled;
+    m_path     = a_name;
     m_untitled = true;
     m_text     = NewModel;
     m_saved    = NewModel;
@@ -232,8 +232,19 @@ public:
   void
   backupIfDue()
   {
-    if (!this->modified() || m_text == m_backedUp ||
-        std::chrono::steady_clock::now() - m_changed < std::chrono::seconds(3)) {
+    if (std::chrono::steady_clock::now() - m_changed < std::chrono::seconds(3)) {
+      return;
+    }
+
+    this->backup();
+  }
+
+  // Write the backup now when the text has unsaved changes it does not hold (a document put away in another tab, which
+  // backupIfDue() is not called for).
+  void
+  backup()
+  {
+    if (!this->modified() || m_text == m_backedUp) {
       return;
     }
 
@@ -358,7 +369,8 @@ enum class Request
   None,
   Open,
   New,
-  Close
+  Close,
+  Switch
 };
 
 // A change the window asks the program to build into the model's text, from the model as it was read: an argument of
@@ -409,9 +421,15 @@ struct Session
   std::map<std::string, std::array<double, 3>> m_liveColors;
   uint64_t                                     m_live = 0;
 
-  // A file to open, or a new model, asked for.
+  // A file to open, a new model, the shown model closed or another tab shown, asked for.
   Request     m_request = Request::None;
   std::string m_requestPath;
+  size_t      m_requestTab = 0;
+
+  // The models open, in their tabs' order, each one's name and whether it has unsaved changes, and the tab shown. The
+  // shown model's entry is as it was when it was shown: its document is the one to ask.
+  std::vector<std::pair<std::string, bool>> m_tabs;
+  size_t                                    m_tab = 0;
 
   // The file changed on disk while its text in memory is unsaved: the window asks which to keep.
   bool m_conflict = false;
