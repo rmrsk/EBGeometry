@@ -28,8 +28,8 @@ The panes stand side by side around the frame:
 The menus hold the rest: File (save the frame as an image, print the view, Quit or Ctrl + Q; Q and Escape do not
 close the window), Edit (undo, redo), View (the panes, the theme and the text size, the views), Create (surface
 groups), Model (what a click picks, showing regions) and Help (the keys). The studio's own dark and light themes and
-Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at four rays per pixel
-where a GPU renders and one on the host; the theme, the text size, the panes' sizes and the render choices are kept between runs in
+Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at one ray per
+pixel; the theme, the text size, the panes' sizes and the render choices are kept between runs in
 ``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
 asks (a name to give, say) opens a dialog.
 
