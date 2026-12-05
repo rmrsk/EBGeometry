@@ -3,11 +3,35 @@
 The window
 ==========
 
-``ebgstudio MODEL`` opens the model in EBGeometry's viewer (see :ref:`Chap:Viewer` for every key and the panel), showing its
-regions colored by material, with a panel of its names at the top left: its domains, their subdomains and surface
-groups, the regions, and what is picked. The camera, colors and background are those of the model's ``view`` block
-(see :ref:`Chap:Language`); R goes back to the camera. C prints the current view as a ``view`` block, the camera as
-the window holds it (target, yaw, pitch, distance), to paste into the model so that it opens there.
+``ebgstudio MODEL`` opens the model in a window built on EBGeometry's viewer (see :ref:`Chap:Viewer` for its keys,
+which work in the frame), showing its regions colored by material. The camera, colors and backdrop are those of the
+model's ``view`` block (see :ref:`Chap:Language`); without a look of its own, the floor goes with the theme, a dark
+grid under a dark theme and a light one under a light theme. File > Print the view as a view block (C) writes the
+current camera as a ``view`` block to paste into the model, so that it opens there.
+
+The panes stand side by side around the frame:
+
+* **The outliner**, on the left, in three tabs. *CSG tree*: each node of the object, what it does, and the names the
+  text gives it; clicking one selects it and shows its line in the text, and clicking the model selects the node of
+  what was clicked. *Regions*: the active domain, and each region shown, hidden or translucent, with its material and
+  color. *Surface groups*: what a
+  click picks, what is picked and the ways to add it to the current group, the groups with their selectors, and what
+  the surfaces are colored by (see below).
+* **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view.
+* **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
+  model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
+* **The inspector**, on the right: the selected node (what it does, its names, where it is written) and what is picked.
+  Under it, the settings: *Render* (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
+  and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU) and
+  *Section plane*.
+
+The menus hold the rest: File (save the frame as an image, print the view, Quit or Ctrl + Q; Q and Escape do not
+close the window), Edit (undo, redo), View (the panes, the theme and the text size, the views), Create (surface
+groups), Model (what a click picks, showing regions) and Help (the keys). The studio's own dark and light themes and
+Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at one ray per
+pixel; the theme, the text size, the panes' sizes and the render choices are kept between runs in
+``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
+asks (a name to give, say) opens a dialog.
 
 Editing the files
 -----------------
@@ -16,7 +40,7 @@ The window reads the model again whenever one of its files changes (an included 
 camera and what is shown (the settings, the section plane, the exploded view, the active domain, and the hidden regions
 whose names the new version still has); what is picked, probed or measured is cleared. Edit the model in any editor and
 save, and the window follows. A model with errors keeps
-the last one that read, and shows the first error in the title; ``ebgstudio check`` lists them all. A background
+the last one that read, and reports the first error in the messages; ``ebgstudio check`` lists them all. A background
 edited in the ``view`` block is applied when the file is saved; what B and F set in the window stays until it is.
 
 Making surface groups
@@ -25,14 +49,18 @@ Making surface groups
 A domain's surface groups say what a program computes on each piece of surface (an inlet, a wall, a held potential).
 They can be written in the setup file, or made in the window by pointing at surfaces:
 
-1. Click a domain in the panel to make it the active one: its surfaces are tinted, its surface groups listed.
-2. Click a surface group to make it current, or ``[+ New surface group]`` to start one (its name typed first).
+1. Choose the active domain in the Regions tab: its surfaces are tinted, and the Surface groups tab lists its surface
+   groups.
+2. Click a surface group in the Surface groups tab to make it current, or *+ New surface group* to start one (its name
+   asked in a dialog).
 3. Click a surface: the part clicked is picked (a cylinder's cap, a box's face; on a mesh, the face group clicked, or
-   the whole mesh when it has none); Ctrl + click picks more. ``]`` steps the last pick out to the levels above it
-   (the whole surface, the shape, each composition holding it up to the whole object), ``[`` back in; the status line
-   names the level by the value that makes it.
-4. Add what is picked to the current surface group: Enter, or the panel's buttons, which also add the picked pieces'
-   whole surfaces, or every surface between their two regions. Backspace removes them.
+   the whole mesh when it has none); Ctrl + click picks more. The tab's *Pick* choice picks whole regions instead.
+   ``]`` steps the last pick out to the levels above it (the whole surface, the shape, each composition holding it up
+   to the whole object), ``[`` back in; the status line names the level by the value that makes it.
+4. Add what is picked to the current surface group: Enter, or the tab's buttons, which also add all the picked
+   pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions (and
+   Create > Into the current surface group does the same). Backspace removes them; a group's selectors are listed
+   under it, each with a button to take it out.
 
 Splitting a mesh into parts
 ---------------------------
@@ -54,8 +82,9 @@ The part is then a surface like any other: click it to add it to a surface group
 was picked on; a new version of the mesh with other faces makes reading the model an error that names the parts
 file, and the faces are picked again.
 
-The panel counts the pieces of surface that are in no surface group, and ``[Next unassigned]`` turns the camera to the
-next of them: a domain is complete when there are none (``ebgstudio check --domain``).
+Model > Pick the next piece in no group turns the camera to the next piece of surface that is in no surface group, and
+*Add the remaining surfaces* puts every such piece into the current group: a domain is complete when there are none
+(``ebgstudio check --domain``).
 
 What it writes
 --------------
