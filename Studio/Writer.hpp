@@ -284,6 +284,30 @@ public:
     return this->next();
   }
 
+  // Put a file's text back as a whole, whatever it is now (text typed that does not read): one write, which undo takes
+  // back. False when the file could not be written.
+  bool
+  restore(const std::string& a_file, const std::string& a_text)
+  {
+    Write record;
+
+    record.m_before.emplace_back(a_file, m_store.m_read(a_file));
+    record.m_after.emplace_back(a_file, a_text);
+
+    if (!m_store.m_write(record.m_after, record.m_before)) {
+      m_note = "not written: " + a_file + " could not be written";
+
+      return false;
+    }
+
+    m_undo.push_back(record);
+    m_redo.clear();
+
+    m_note = "back to the last text that read; Ctrl+Z undoes";
+
+    return true;
+  }
+
   // Undo the last write; false when there is none, or a file changed since it.
   bool
   undo()

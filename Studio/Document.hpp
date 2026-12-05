@@ -370,7 +370,8 @@ enum class Request
   Open,
   New,
   Close,
-  Switch
+  Switch,
+  Revert
 };
 
 // A change the window asks the program to build into the model's text, from the model as it was read: an argument of
@@ -449,8 +450,13 @@ struct Session
   std::map<std::string, std::array<double, 3>> m_liveColors;
   uint64_t                                     m_live = 0;
 
-  // A file to open, a new model, the shown model closed or another tab shown, asked for.
-  Request     m_request = Request::None;
+  // A file to open, a new model, the shown model closed, another tab shown, or the last text that read put back, asked
+  // for.
+  Request m_request = Request::None;
+
+  // Why the document's text does not read ("" when it does): the model shown is then the last that read, and the
+  // builder waits. Request::Revert puts the last text that read back, as one step undo takes back.
+  std::string m_unread;
   std::string m_requestPath;
   size_t      m_requestTab = 0;
 
