@@ -339,7 +339,7 @@ public:
 
         if (!m_log.empty()) {
           ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x);
-          ImGui::SeparatorText("Messages");
+          PanelsDetail::heading("Messages");
           ImGui::PushFont(m_mono, 0.0F);
 
           for (const std::string& line : m_log) {
@@ -1812,7 +1812,7 @@ private:
       }
 
       if (!m_combine.m_parts.empty()) {
-        ImGui::SeparatorText("Parts");
+        PanelsDetail::heading("Parts");
       }
 
       for (size_t i = 0; i < m_combine.m_parts.size(); i++) {
@@ -2297,13 +2297,13 @@ private:
       this->createMenu();
 
       if constexpr (hasRegionVisibility<S>) {
-        ImGui::SeparatorText("Surface groups");
+        PanelsDetail::heading("Surface groups");
 
         if (ImGui::MenuItem("Surface group...")) {
           a_viewer.act(Render::PanelAction::NewGroup);
         }
 
-        ImGui::SeparatorText("Into the current surface group");
+        PanelsDetail::heading("Into the current surface group");
 
         if (ImGui::MenuItem("What is picked", nullptr, false, picked)) {
           a_viewer.act(Render::PanelAction::AddPicked);
@@ -2584,7 +2584,7 @@ private:
 
       ImGui::EndChild();
       splitter("##leftupper", false, ImVec2(ImGui::GetContentRegionAvail().x, gap), m_upper, 1.0F);
-      ImGui::SeparatorText("CSG tree");
+      PanelsDetail::heading("CSG tree");
       ImGui::BeginChild("tree");
       this->treeTab(a_model);
       ImGui::EndChild();
@@ -2643,10 +2643,9 @@ private:
       // The render settings, then the section plane under them.
       ImGui::BeginChild("view");
       ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-      ImGui::SeparatorText("Render");
+      PanelsDetail::heading("Render");
       renderPane(a_viewer);
-      ImGui::Spacing();
-      ImGui::SeparatorText("Section plane");
+      PanelsDetail::heading("Section plane");
       sectionPane(a_viewer, m_grid);
       ImGui::PopItemWidth();
       ImGui::EndChild();
@@ -2838,7 +2837,7 @@ private:
   {
     ImGui::TextWrapped("Click the model to pick a shape: the inspector shows it, its surface and its region.");
 
-    ImGui::SeparatorText("Levels");
+    PanelsDetail::heading("Levels");
 
     if (m_node >= a_model.m_tree.size()) {
       ImGui::TextDisabled("Nothing picked");
@@ -2874,7 +2873,7 @@ private:
     }
 
     // The shapes picked moved or changed: each wrapped in the operation (a named one where it is defined).
-    ImGui::SeparatorText(m_pickedNodes.size() > 1U ? "Move or change the shapes picked" : "Move or change it");
+    PanelsDetail::heading(m_pickedNodes.size() > 1U ? "Move or change the shapes picked" : "Move or change it");
 
     const float side  = 3.6F * ImGui::GetFontSize();
     const float space = ImGui::GetStyle().ItemSpacing.x;
@@ -2917,7 +2916,7 @@ private:
       }
     }
 
-    ImGui::SeparatorText("Picking");
+    PanelsDetail::heading("Picking");
     pickingPane(a_viewer, {"Color by", "Regions", "Surface groups"});
   }
 
@@ -4037,7 +4036,7 @@ private:
       return;
     }
 
-    ImGui::SeparatorText(a_node.m_call.c_str());
+    PanelsDetail::heading(a_node.m_call.c_str());
 
     if (!ImGui::BeginTable("call", 2, ImGuiTableFlags_SizingStretchProp)) {
       return;
@@ -4116,7 +4115,7 @@ private:
   {
     using namespace EBGeometry;
 
-    ImGui::SeparatorText("Selected node");
+    PanelsDetail::heading("Selected node");
 
     if (m_node < a_model.m_tree.size()) {
       const TreeNode& node = a_model.m_tree[m_node];
@@ -4155,7 +4154,7 @@ private:
       ImGui::TextDisabled("Click a node of the tree, a line of the text, or the model");
     }
 
-    ImGui::SeparatorText("Picked");
+    PanelsDetail::heading("Picked");
 
     const auto selection = a_viewer.selection();
 
@@ -4220,7 +4219,7 @@ private:
     using EBGeometry::SurfaceSelector;
 
     // The surface.
-    ImGui::SeparatorText("Surface");
+    PanelsDetail::heading("Surface");
 
     // Its label: the one picked by, else the surface's own.
     const uint32_t labelId = a_selector.m_label != SurfaceSelector::Any ? a_selector.m_label
@@ -4253,7 +4252,7 @@ private:
     ImGui::TextDisabled("Surfaces > Surface groups adds it to a group, labeling it first if needed");
 
     // The region and its material.
-    ImGui::SeparatorText("Region");
+    PanelsDetail::heading("Region");
 
     if (!a_model.m_overlay) {
       ImGui::TextWrapped("The object has no regions, so no materials: make the scene's bodies regions to give them "
@@ -4574,7 +4573,7 @@ private:
       ImGui::PopID();
     };
 
-    ImGui::SeparatorText("Labeled");
+    PanelsDetail::heading("Labeled");
 
     bool any = false;
 
@@ -4621,7 +4620,7 @@ private:
       return;
     }
 
-    ImGui::SeparatorText("Without a label");
+    PanelsDetail::heading("Without a label");
 
     for (const uint32_t leaf : leaves[""]) {
       const uint32_t    node  = a_model.m_leafNodes[leaf];
@@ -4700,7 +4699,7 @@ private:
       }
     }
 
-    ImGui::SeparatorText("Materials");
+    PanelsDetail::heading("Materials");
 
     if (ImGui::SmallButton("+ New material")) {
       this->startNewMaterial(a_model, "");
