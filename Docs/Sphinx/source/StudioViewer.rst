@@ -19,7 +19,9 @@ The panes stand side by side around the frame:
     picking (what a click picks, the pieces of surface, the probe).
   * *Materials*: *Regions* (the active domain, and each region shown, hidden or translucent, with its material and
     color; click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK, and the color is written into
-    the ``view`` block) and *Surface groups* (what a click picks, what is picked and the ways to add it to the current
+    the ``view`` block), *Materials* (each region's material, chosen from a list or made new, and each material's
+    properties, changed, taken out or added; *+ New material* makes one; an object with no regions offers *Make
+    regions* first) and *Surface groups* (what a click picks, what is picked and the ways to add it to the current
     group, the groups with their selectors, and what the surfaces are colored by; see below), over the CSG tree.
   * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
     written into the text when it is let go.
@@ -70,6 +72,11 @@ text there, and File > Save (Ctrl + S) writes it. Its name in the title is marke
 copy of them is kept in a hidden file beside it (``.model.ebg.backup``), offered back when the model is opened again
 after the window was closed without saving. Ctrl + Z and Ctrl + Y undo and redo each change the window writes (typing
 in the text has the field's own undo). Closing the model, or quitting, asks first to save what is unsaved.
+
+While the text typed does not read, a bar over the frame says why, the model shown is the last that read, and the
+changes made from the panels wait: their places in the text are those of the text the model was read from. *Show the
+text* opens it to fix; *Back to the last text that read* puts that text back, as one step Ctrl + Z takes back. A
+change made from the panels is never written when it would leave the text unreadable.
 ``ebgstudio`` with no model opens the window empty: File > New (Ctrl + N) starts a model, File > Open (Ctrl + O)
 opens one.
 
@@ -150,7 +157,7 @@ from its body down to it (a click on one selects it), and the inspector shows wh
 * **Its region**: the region's material, chosen from the materials the model declares or names, or a new one made
   for it (*New material...*), or none. The material's properties are listed below it: type a value to change it, *x*
   takes it out, and a property is added by its name and value. An object with no regions offers *Make regions*
-  first.
+  first. The Materials tab of the Materials mode does the same for every region and material at once.
 
 A change that makes the model wrong (a value that is not a number, a param that is not defined) is taken back, with the
 reason in the messages. While the text typed in the source pane does not read, the model shown is the one it last read,

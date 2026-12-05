@@ -2588,6 +2588,13 @@ private:
             ImGui::EndTabItem();
           }
 
+          if (ImGui::BeginTabItem("Materials")) {
+            ImGui::BeginChild("materials");
+            this->materialsPane(a_model);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+          }
+
           if (ImGui::BeginTabItem("Surface groups")) {
             ImGui::BeginChild("groups");
             surfaceGroupsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
@@ -3379,6 +3386,46 @@ private:
     }
 
     ImGui::NewLine();
+
+    // Text that does not read: why, and the ways on (the builder waits meanwhile).
+    if (!m_session->m_unread.empty()) {
+      const float  pad = ImGui::GetStyle().WindowPadding.x;
+      const ImVec2 at(margin.x + pad, margin.y + ImGui::GetFrameHeightWithSpacing() + pad);
+      const float  wide = std::max(a_size.x - at.x - pad, 10.0F * ImGui::GetFontSize());
+
+      ImGui::SetCursorPos(at);
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+
+      if (ImGui::BeginChild("unread",
+                            ImVec2(wide, 0.0F),
+                            ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY |
+                              ImGuiChildFlags_AlwaysUseWindowPadding)) {
+        ImGui::TextColored(ImVec4(0.95F, 0.6F, 0.2F, 1.0F), "The text does not read");
+        ImGui::TextWrapped("%s", m_session->m_unread.c_str());
+        ImGui::TextDisabled(
+          "The model shown is the last that read; changes from the panels wait until the text reads.");
+
+        if (ImGui::SmallButton("Show the text")) {
+          m_showSource   = true;
+          m_file         = 0;
+          m_pickTab      = true;
+          m_pickMessages = false;
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::SmallButton("Back to the last text that read")) {
+          m_session->m_request = Request::Revert;
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("Puts back the text the model shown was read from; Ctrl + Z undoes it");
+        }
+      }
+
+      ImGui::EndChild();
+      ImGui::PopStyleColor();
+    }
 
     // The view, in the upper right corner: what the frame shows, and a choice of the others.
     {
@@ -4263,26 +4310,51 @@ private:
       return;
     }
 
+    ImGui::Text("Region: %s", region.c_str());
+
+    this->materialChoice(a_model, region);
+    this->materialEditor(a_model, this->materialOfRegion(a_model, region));
+  }
+
+  // A region's material ("" for none), as the object's overlay gives it.
+  static std::string
+  materialOfRegion(const ModelPanes& a_model, const std::string& a_region)
+  {
     std::string material;
 
     for (const auto& [name, of] : a_model.m_regions) {
-      material = name == region ? of : material;
+      material = name == a_region ? of : material;
     }
 
-    ImGui::Text("Region: %s", region.c_str());
+    return material;
+  }
 
-    // The materials to choose from: those declared, and those regions name.
-    std::vector<std::string> choices;
+  // The materials a region can be given: those declared, and those regions name.
+  static std::vector<std::string>
+  materialNames(const ModelPanes& a_model)
+  {
+    std::vector<std::string> names;
 
     for (const MaterialItem& item : a_model.m_materials) {
-      choices.push_back(item.m_name);
+      names.push_back(item.m_name);
     }
     for (const auto& [name, of] : a_model.m_regions) {
-      if (!of.empty() && std::find(choices.begin(), choices.end(), of) == choices.end()) {
-        choices.push_back(of);
+      if (!of.empty() && std::find(names.begin(), names.end(), of) == names.end()) {
+        names.push_back(of);
       }
     }
 
+    return names;
+  }
+
+  // A region's material, chosen: none, one of the model's, or a new one (named in a popup, made and given to it).
+  void
+  materialChoice(const ModelPanes& a_model, const std::string& a_region)
+  {
+    const std::string              material = materialOfRegion(a_model, a_region);
+    const std::vector<std::string> choices  = materialNames(a_model);
+
+    ImGui::PushID(a_region.c_str());
     ImGui::SetNextItemWidth(-1.0F);
 
     if (ImGui::BeginCombo("##material", material.empty() ? "(no material)" : material.c_str())) {
@@ -4290,7 +4362,7 @@ private:
         Build build;
 
         build.m_action = Build::Action::SetMaterial;
-        build.m_name   = region;
+        build.m_name   = a_region;
         build.m_value  = a_material;
 
         this->build(build);
@@ -4309,66 +4381,93 @@ private:
       ImGui::Separator();
 
       if (ImGui::Selectable("New material...")) {
-        m_newMaterial = "material1";
-
-        for (int k = 1; std::find(choices.begin(), choices.end(), m_newMaterial) != choices.end(); k++) {
-          m_newMaterial = "material" + std::to_string(k + 1);
-        }
-
-        m_newMaterialOpen = true;
+        this->startNewMaterial(a_model, a_region);
       }
 
       ImGui::EndCombo();
     }
 
+    ImGui::PopID();
+    this->newMaterialPopup();
+  }
+
+  // Open the popup naming a new material, given to a region ("" for none) once made.
+  void
+  startNewMaterial(const ModelPanes& a_model, const std::string& a_region)
+  {
+    const std::vector<std::string> taken = materialNames(a_model);
+
+    m_newMaterial = "material1";
+
+    for (int k = 2; std::find(taken.begin(), taken.end(), m_newMaterial) != taken.end(); k++) {
+      m_newMaterial = "material" + std::to_string(k);
+    }
+
+    m_newMaterialRegion = a_region;
+    m_newMaterialOpen   = true;
+  }
+
+  // The popup naming a new material: Create makes it (and gives it to the region it was asked for).
+  void
+  newMaterialPopup()
+  {
     if (m_newMaterialOpen) {
       ImGui::OpenPopup("new material");
 
       m_newMaterialOpen = false;
     }
 
-    if (ImGui::BeginPopup("new material")) {
-      ImGui::TextUnformatted("A new material, given to the region");
-      ImGui::SetNextItemWidth(14.0F * ImGui::GetFontSize());
-
-      if (ImGui::IsWindowAppearing()) {
-        ImGui::SetKeyboardFocusHere();
-      }
-
-      const bool entered = PanelsDetail::inputString("##name", m_newMaterial, ImGuiInputTextFlags_EnterReturnsTrue);
-
-      if (ImGui::Button("Create") || entered) {
-        Build build;
-
-        build.m_action = Build::Action::AddMaterial;
-        build.m_name   = m_newMaterial;
-        build.m_value  = region;
-
-        this->build(build);
-        ImGui::CloseCurrentPopup();
-      }
-
-      ImGui::SameLine();
-
-      if (ImGui::Button("Cancel")) {
-        ImGui::CloseCurrentPopup();
-      }
-
-      ImGui::EndPopup();
+    if (!ImGui::BeginPopup("new material")) {
+      return;
     }
 
-    // The material's properties.
+    ImGui::TextUnformatted(m_newMaterialRegion.empty() ? "A new material"
+                                                       : ("A new material, given to " + m_newMaterialRegion).c_str());
+    ImGui::SetNextItemWidth(14.0F * ImGui::GetFontSize());
+
+    if (ImGui::IsWindowAppearing()) {
+      ImGui::SetKeyboardFocusHere();
+    }
+
+    const bool entered = PanelsDetail::inputString("##name", m_newMaterial, ImGuiInputTextFlags_EnterReturnsTrue);
+
+    if (ImGui::Button("Create") || entered) {
+      Build build;
+
+      build.m_action = Build::Action::AddMaterial;
+      build.m_name   = m_newMaterial;
+      build.m_value  = m_newMaterialRegion;
+
+      this->build(build);
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Cancel")) {
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
+  // A material's properties: each changed in place or taken out (x), and one added by its name and value. A material a
+  // region names but the model does not declare is declared by the first property added.
+  void
+  materialEditor(const ModelPanes& a_model, const std::string& a_material)
+  {
+    if (a_material.empty()) {
+      return;
+    }
+
     const MaterialItem* item = nullptr;
 
     for (const MaterialItem& declared : a_model.m_materials) {
-      item = declared.m_name == material ? &declared : item;
+      item = declared.m_name == a_material ? &declared : item;
     }
 
-    if (material.empty()) {
-      return;
-    }
     if (item == nullptr) {
-      ImGui::TextWrapped("'%s' is not declared: a property added declares it", material.c_str());
+      ImGui::TextWrapped("'%s' is not declared: a property added declares it", a_material.c_str());
     }
 
     const auto setProperty = [&](const std::string& a_key, const std::string& a_value) {
@@ -4376,7 +4475,7 @@ private:
 
       build.m_action = item != nullptr ? Build::Action::SetProperty : Build::Action::AddMaterial;
       build.m_of     = Build::Of::Material;
-      build.m_name   = material;
+      build.m_name   = a_material;
       build.m_param  = a_key;
       build.m_value  = a_value;
 
@@ -4387,6 +4486,8 @@ private:
 
       this->build(build);
     };
+
+    ImGui::PushID(a_material.c_str());
 
     if (item != nullptr && ImGui::BeginTable("properties", 3, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthFixed);
@@ -4402,7 +4503,7 @@ private:
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1.0F);
 
-        if (const auto edited = this->editField("property/" + material + "/" + key, value)) {
+        if (const auto edited = this->editField("property/" + a_material + "/" + key, value)) {
           if (edited->find_first_not_of(" \t") != std::string::npos) {
             setProperty(key, *edited);
           }
@@ -4424,36 +4525,94 @@ private:
       ImGui::EndTable();
     }
 
-    // A property added: its name and value.
+    // A property added: its name and value (the fields kept per material).
+    std::string& key   = m_newKeys[a_material];
+    std::string& value = m_newValues[a_material];
+
     const float half = 0.5F * (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x);
 
-    ImGui::SetNextItemWidth(half);
-    PanelsDetail::inputString("##key", m_newKey);
-
-    if (m_newKey.empty() && !ImGui::IsItemActive()) {
+    const auto hint = [](const char* a_hint) {
       ImGui::GetWindowDrawList()->AddText(ImVec2(ImGui::GetItemRectMin().x + ImGui::GetStyle().FramePadding.x,
                                                  ImGui::GetItemRectMin().y + ImGui::GetStyle().FramePadding.y),
                                           ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                                          "property");
+                                          a_hint);
+    };
+
+    ImGui::SetNextItemWidth(half);
+    PanelsDetail::inputString("##key", key);
+
+    if (key.empty() && !ImGui::IsItemActive()) {
+      hint("property");
     }
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(half);
 
-    const bool entered = PanelsDetail::inputString("##value", m_newValue, ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool entered = PanelsDetail::inputString("##value", value, ImGuiInputTextFlags_EnterReturnsTrue);
 
-    if (m_newValue.empty() && !ImGui::IsItemActive()) {
-      ImGui::GetWindowDrawList()->AddText(ImVec2(ImGui::GetItemRectMin().x + ImGui::GetStyle().FramePadding.x,
-                                                 ImGui::GetItemRectMin().y + ImGui::GetStyle().FramePadding.y),
-                                          ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                                          "value");
+    if (value.empty() && !ImGui::IsItemActive()) {
+      hint("value");
     }
 
-    if ((ImGui::SmallButton("+ Add property") || entered) && !m_newKey.empty() && !m_newValue.empty()) {
-      setProperty(m_newKey, m_newValue);
+    if ((ImGui::SmallButton("+ Add property") || entered) && !key.empty() && !value.empty()) {
+      setProperty(key, value);
 
-      m_newKey.clear();
-      m_newValue.clear();
+      key.clear();
+      value.clear();
+    }
+
+    ImGui::PopID();
+  }
+
+  // The Materials tab: each region with its material (chosen or made), then each material with its properties, and a
+  // new one; an object with no regions offers to make them first.
+  void
+  materialsPane(const ModelPanes& a_model)
+  {
+    if (!a_model.m_overlay) {
+      ImGui::TextWrapped("The object has no regions, so no materials yet: make the scene's bodies regions to give them "
+                         "materials.");
+
+      if (ImGui::Button("Make regions")) {
+        Build build;
+
+        build.m_action = Build::Action::MakeRegions;
+
+        this->build(build);
+      }
+    }
+    else {
+      ImGui::SeparatorText("Regions");
+
+      if (ImGui::BeginTable("region materials", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("region", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("material", ImGuiTableColumnFlags_WidthStretch);
+
+        for (const auto& [region, material] : a_model.m_regions) {
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted(region.c_str());
+          ImGui::TableNextColumn();
+          this->materialChoice(a_model, region);
+        }
+
+        ImGui::EndTable();
+      }
+    }
+
+    ImGui::SeparatorText("Materials");
+
+    if (ImGui::SmallButton("+ New material")) {
+      this->startNewMaterial(a_model, "");
+    }
+
+    this->newMaterialPopup();
+
+    for (const std::string& material : materialNames(a_model)) {
+      if (ImGui::CollapsingHeader(material.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+        this->materialEditor(a_model, material);
+      }
     }
   }
 
@@ -5022,12 +5181,13 @@ private:
   float m_bottom        = 220.0F;
   float m_upper         = 0.0F;
 
-  // A material being made from the inspector (its name, and whether its popup opens this frame), and a property being
-  // added (its name and value).
-  std::string m_newMaterial;
-  bool        m_newMaterialOpen = false;
-  std::string m_newKey;
-  std::string m_newValue;
+  // A material being made (its name, the region given it, and whether its popup opens this frame), and the property
+  // being added to each material (its name and value).
+  std::string                        m_newMaterial;
+  std::string                        m_newMaterialRegion;
+  bool                               m_newMaterialOpen = false;
+  std::map<std::string, std::string> m_newKeys;
+  std::map<std::string, std::string> m_newValues;
 
   // The nodes of the shapes picked in the model, in the order picked.
   std::vector<uint32_t> m_pickedNodes;
