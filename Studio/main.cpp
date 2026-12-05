@@ -1780,7 +1780,12 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
         edits = toScene(model, a_build.m_name, why);
 
-        edits.push_back(*value);
+        if (edits.empty()) {
+          refusal = why;
+        }
+        else {
+          edits.push_back(*value);
+        }
       }
 
       break;
@@ -1864,33 +1869,42 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       return refusal;
     }
 
-    // The model's own file, as the edits leave it, must still parse: an edit that does not is not written. (An edit
+    // Every file the edits touch, as they leave it, must still parse: an edit that does not is not written. (An edit
     // that parses but does not read, a param named nowhere, is written and then taken back once read; see the reload.)
     {
-      const std::string& path = model.sources().empty() ? std::string() : model.sources().front().m_name;
-      std::string        text = current->m_text;
-
-      std::vector<Language::TextEdit> own;
+      std::map<std::string, std::vector<Language::TextEdit>> byFile;
 
       for (const Language::TextEdit& edit : edits) {
-        if (edit.m_file == path) {
-          own.push_back(edit);
+        byFile[edit.m_file].push_back(edit);
+      }
+
+      for (auto& [path, own] : byFile) {
+        const Language::Syntax::File* file = nullptr;
+
+        for (const Language::Syntax::File& f : model.sources()) {
+          file = f.m_name == path ? &f : file;
         }
-      }
 
-      std::stable_sort(
-        own.begin(), own.end(), [](const Language::TextEdit& a_first, const Language::TextEdit& a_second) {
-          return a_first.m_begin > a_second.m_begin;
-        });
+        if (file == nullptr) {
+          continue;
+        }
 
-      for (const Language::TextEdit& edit : own) {
-        text.replace(edit.m_begin, edit.m_end - edit.m_begin, edit.m_text);
-      }
+        std::string text = file->m_text;
 
-      try {
-        (void)Language::Syntax::parse(text, path);
-      } catch (const Language::Error& e) {
-        return "not changed: the change would not parse (" + e.diagnostics().front().str() + ")";
+        std::stable_sort(
+          own.begin(), own.end(), [](const Language::TextEdit& a_first, const Language::TextEdit& a_second) {
+            return a_first.m_begin > a_second.m_begin;
+          });
+
+        for (const Language::TextEdit& edit : own) {
+          text.replace(edit.m_begin, edit.m_end - edit.m_begin, edit.m_text);
+        }
+
+        try {
+          (void)Language::Syntax::parse(text, path);
+        } catch (const Language::Error& e) {
+          return "not changed: the change would not parse (" + e.diagnostics().front().str() + ")";
+        }
       }
     }
 

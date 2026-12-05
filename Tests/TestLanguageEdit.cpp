@@ -1021,6 +1021,11 @@ TEMPLATE_TEST_CASE("LanguageEdit: an operation taken away, keeping what it holds
                                          "1))\nu1 = union(ball, lid)\ncyl = cylinder((0, 0, 0), (0, 1, 0), "
                                          "1)\nobject union(ball, lid, cyl)\n");
 
+  // The object, a smooth union: its keyed radius goes with it, its operands a plain union.
+  CHECK(unwrapped("ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1), smooth = 0.2)\n",
+                  [](const auto&) { return 0U; }) ==
+        "ebg 1\nobject union(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1))\n");
+
   // The object, a difference: a union of its operands.
   CHECK(unwrapped("ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1))\n", [](const auto&) {
           return 0U;
@@ -1077,6 +1082,7 @@ TEMPLATE_TEST_CASE("LanguageEdit: materials added and given to regions, properti
   CHECK_FALSE(Language::addMaterial(model, "steel", {}).has_value());
   CHECK_FALSE(Language::addMaterial(model, "2x", {}).has_value());
   CHECK_FALSE(Language::addMaterial(model, "air", {{"bad key", "1"}}).has_value());
+  CHECK_FALSE(Language::addMaterial(model, "air", {{"density", "1 }"}}).has_value());
 
   // With no material yet: before the object.
   {
@@ -1109,6 +1115,9 @@ TEMPLATE_TEST_CASE("LanguageEdit: materials added and given to regions, properti
   CHECK(edited(Language::setProperty(model, PropertyOf::SurfaceGroup, "d", "g", "temperature", "300")) ==
         replaced("label(\"skin\")\n}", "label(\"skin\") { temperature = 300 }\n}"));
   CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "absent", "").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "density", "1 }").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "density", "1\n2").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "name", "\"open").has_value());
   CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "copper", "density", "1").has_value());
   CHECK_FALSE(Language::setProperty(model, PropertyOf::SurfaceGroup, "other", "g", "t", "1").has_value());
 

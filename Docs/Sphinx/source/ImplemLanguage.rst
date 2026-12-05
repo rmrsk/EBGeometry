@@ -169,7 +169,8 @@ which reports an edit that makes the model wrong as any error.
   ``difference(node, holes)``.
 * ``remove(model, node)``: a node taken out of its combination or its overlay, with everything under it;
   ``unwrap(model, node)`` takes only its operation away and keeps what it holds in its place (a move's shape, a
-  combination's operands).
+  combination's operands). The operands then take the operation of what holds them, so the shape can change:
+  ``intersection(a, union(b, c))`` becomes ``intersection(a, b, c)``.
 * ``rename(model, NameKind::Region, from, to)``: a region, a material, a surface group, a param or a surface label
   renamed wherever the model's own files use it as that.
 * ``makeRegions(model)``: the object's top level made regions, an overlay with a region for each operand of its union.
