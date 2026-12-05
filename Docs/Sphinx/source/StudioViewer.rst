@@ -15,11 +15,11 @@ The panes stand side by side around the frame:
   shown hides the panel; choosing any mode shows it.
 
   * *Create*: the creator over the CSG tree (see `Building a model`_).
-  * *Materials*, the bulk: the active domain, and each region shown, hidden or translucent, with its
-    color (click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the
-    ``view`` block) and its material, chosen in its row from the model's materials or made new; under them, each
-    material with its name and properties, changed, taken out or added, and *+ New material*. An object with no regions
-    offers *Make regions* first. The CSG tree is under it all.
+  * *Materials*, the bulk: the active domain, and each region shown, hidden or translucent, with its color (click the
+    swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the ``view`` block,
+    and *Back to its material's color* takes it out again) and its material, chosen in its row from the model's
+    materials or made new; under them, each material with its name and properties, changed, taken out or added, and
+    *+ New material*. An object with no regions offers *Make regions* first. The CSG tree is under it all.
   * *Surfaces*: *Picked* (what a click in the model picks, each level of it from the body down to the shape clicked,
     the tiles moving or changing it, and the viewer's picking: what a click picks, the pieces of surface, the probe),
     *All surfaces* (every label with the shapes carrying it, each label renamed in place, and the shapes with no label,
@@ -31,7 +31,10 @@ The panes stand side by side around the frame:
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
     and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU), and
     under them the section plane and, for a model with regions, the exploded view (on or off, and how far the
-    regions move apart; *Put together* turns it off).
+    regions move apart; *Put together* turns it off). Many settings (the light's, the floor's reflection, the field of
+    view and near clip, the section plane's look, the grid lines') have a small reset button after them while they
+    differ from the default, which puts it back; *Reset the light* and *Reset the section's colors and opacities* do
+    it for the whole group.
 
 * **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
   each does and the names the text gives it. Clicking a node selects it and shows its line in the text; a right click

@@ -477,6 +477,9 @@ struct Session
   std::function<std::string(const std::string&, const std::string&)>           m_writeParam;
   std::function<std::string(const std::string&, const std::array<double, 3>&)> m_writeColor;
 
+  // A name's color taken out of the view block (its color.NAME entry), as one step undo takes back; why not, or "".
+  std::function<std::string(const std::string&)> m_clearColor;
+
   // Build a change into the text, as one step undo takes back; "" when written, else why not.
   std::function<std::string(const Build&)> m_build;
 };

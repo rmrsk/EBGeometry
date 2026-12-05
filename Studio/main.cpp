@@ -1554,6 +1554,41 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     return writer.write({edit}) ? std::string() : writer.note();
   };
 
+  // A name's color taken out of the main file's view block: its color.NAME entry, with the comma or line before it, or
+  // the one after it when it is the first.
+  session.m_clearColor = [&session, &writer](const std::string& a_name) {
+    const Studio::Document& document = session.m_document;
+    const std::string       key      = "color." + a_name;
+
+    try {
+      const Language::Syntax::File file = Language::Syntax::parse(document.text(), document.path());
+
+      for (const Language::Syntax::Statement& statement : file.m_statements) {
+        if (statement.m_kind != Language::Syntax::StatementKind::View) {
+          continue;
+        }
+
+        const auto& entries = statement.m_properties.m_entries;
+
+        for (size_t i = 0; i < entries.size(); i++) {
+          if (entries[i].m_key != key) {
+            continue;
+          }
+
+          const uint32_t begin = i > 0 ? entries[i - 1].m_value.m_span.m_end : entries[i].m_keySpan.m_begin;
+          const uint32_t end =
+            (i == 0 && entries.size() > 1) ? entries[1].m_keySpan.m_begin : entries[i].m_value.m_span.m_end;
+
+          return writer.write({Studio::Edit{document.path(), begin, end, ""}}) ? std::string() : writer.note();
+        }
+      }
+    } catch (const Language::Error& e) {
+      return e.diagnostics().front().str();
+    }
+
+    return "'" + a_name + "' has no color of its own in the view block";
+  };
+
   // A change the window asks for, built into the text from the model as it was read (the edits of
   // EBGeometry_LanguageEdit.hpp), as one step undo takes back.
   // Whether the text was last changed by a build: a change that leaves the model unreadable is then undone.
