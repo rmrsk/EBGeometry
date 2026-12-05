@@ -931,6 +931,7 @@ panesOf(const Language::Model<T>& a_model,
   panes.m_files      = a_model.files();
   panes.m_numRegions = a_model.hasObject() ? a_numRegions : 1U;
   panes.m_units      = a_model.view().string("units", "");
+  panes.m_parts      = Language::unusedValues(a_model);
 
   // The document's own file first (the model reads it from memory, and lists only the files it reads from disk).
   panes.m_files.insert(panes.m_files.begin(), a_session.m_document.path());
@@ -1452,6 +1453,58 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       }
 
       refusal = "the model has no object, or its object is made of regions already";
+
+      break;
+    }
+    case Action::EditParam: {
+      const Language::EditResult result = Language::editParam(
+        model, a_build.m_name, a_build.m_param, a_build.m_value, a_build.m_group, a_build.m_description);
+
+      edits   = result.m_edits;
+      refusal = result.m_refusal;
+
+      break;
+    }
+    case Action::MoveParam: {
+      const Language::EditResult result = Language::moveParam(model, a_build.m_name, a_build.m_group, a_build.m_param);
+
+      edits   = result.m_edits;
+      refusal = result.m_refusal;
+
+      break;
+    }
+    case Action::TidyParams: {
+      const Language::EditResult result = Language::tidyParams(model);
+
+      edits   = result.m_edits;
+      refusal = result.m_refusal;
+
+      break;
+    }
+    case Action::MoveNode: {
+      const Language::EditResult result = Language::moveNode(model, a_build.m_node, a_build.m_into, a_build.m_index);
+
+      edits   = result.m_edits;
+      refusal = result.m_refusal;
+
+      break;
+    }
+    case Action::AddValue: {
+      if (const auto edit = Language::addValue(model, a_build.m_value, a_build.m_name)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "'" + a_build.m_name + "' cannot name a new part: it is a value's or a region's already, a word of " +
+                "the language, or not a name";
+
+      break;
+    }
+    case Action::Combine: {
+      const Language::EditResult result = Language::combine(
+        model, a_build.m_nodes, a_build.m_parts, a_build.m_name, a_build.m_param, a_build.m_arguments);
+
+      edits   = result.m_edits;
+      refusal = result.m_refusal;
 
       break;
     }
