@@ -1320,6 +1320,11 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   hooks.m_reload = [&]() {
     Studio::Document& document = session.m_document;
 
+    // Saved under another name: the writer follows it.
+    if (writer.path() != document.path()) {
+      writer.moveTo(document.path());
+    }
+
     if (session.m_request == Studio::Request::Close) {
       session.m_request = Studio::Request::None;
       closing           = true;
