@@ -1753,10 +1753,12 @@ private:
     Close
   };
 
-  // Do it, or first ask what to do with unsaved changes.
+  // Do it, or first ask what to do with unsaved changes (the text typed so far counting).
   void
   then(const Then a_then)
   {
+    this->flushEdit();
+
     if (m_session->m_document.modified()) {
       m_then = a_then;
 
@@ -1769,6 +1771,16 @@ private:
   void
   proceed(const Then a_then)
   {
+    // Another document comes: the text field lets go of this one's text and follows the next.
+    if (a_then != Then::Quit && a_then != Then::Nothing) {
+      this->flushEdit();
+
+      ImGui::SetWindowFocus(nullptr);
+
+      m_editActive = false;
+      m_editFrom   = uint64_t(-1);
+    }
+
     switch (a_then) {
     case Then::Quit: {
       m_quit = true;
