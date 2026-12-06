@@ -109,6 +109,35 @@ public:
     m_store.m_write = [](const Texts& a_files, const Texts& a_previous) { return writeFiles(a_files, a_previous); };
   }
 
+  // The model's file, saved under another name (Save as): what is added to it and what undo writes back go there.
+  void
+  moveTo(const std::string& a_path)
+  {
+    const auto rekey = [&](std::vector<Write>& a_steps) {
+      for (Write& step : a_steps) {
+        for (Texts* texts : {&step.m_before, &step.m_after}) {
+          for (auto& [file, text] : *texts) {
+            if (file == m_path) {
+              file = a_path;
+            }
+          }
+        }
+      }
+    };
+
+    rekey(m_undo);
+    rekey(m_redo);
+
+    m_path = a_path;
+  }
+
+  // The model's file.
+  const std::string&
+  path() const noexcept
+  {
+    return m_path;
+  }
+
   // Read and write through another store than the disk.
   void
   setStore(Store a_store)
