@@ -23,9 +23,9 @@ Every command takes ``-D NAME=VALUE``, a value for a param, written as in a file
 ``ebgstudio MODEL``, view
 -------------------------
 
-The window on the model (see :ref:`Chap:StudioViewer`); ``ebgstudio`` alone opens it empty, File > New starting a
-model, File > Open (Ctrl + O) opening one, and a link under the hint opening the gallery of models (the one beside the
-program, or in the tree it was built from); File > Close model leaves it empty again. ``--explode F`` opens it with
+The window on the model (see :ref:`Chap:StudioViewer`); ``ebgstudio`` alone opens it empty, File > New (Ctrl + N) starting a
+model, File > Open (Ctrl + O) opening one, each in a tab of its own, and a link under the hint opening the gallery of models (the one beside the
+program, or in the tree it was built from); File > Close model closing the last tab leaves it empty again. ``--explode F`` opens it with
 the regions moved apart by the factor ``F``, from 0 to 10, as Ctrl + E does in the window (see :ref:`Sec:ViewerKeys`).
 
 check
