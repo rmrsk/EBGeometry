@@ -2652,13 +2652,19 @@ private:
     }
     case Mode::View:
     default: {
-      // The render settings, then the section plane under them.
+      // The render settings, then the section plane and the exploded view under them.
       ImGui::BeginChild("view");
       ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
       PanelsDetail::heading("Render");
       renderPane(a_viewer);
       PanelsDetail::heading("Section plane");
       sectionPane(a_viewer, m_grid);
+
+      if constexpr (hasRegionVisibility<S>) {
+        PanelsDetail::heading("Exploded view");
+        explodePane(a_viewer);
+      }
+
       ImGui::PopItemWidth();
       ImGui::EndChild();
 
@@ -3422,6 +3428,50 @@ private:
       if (ImGui::BeginPopup("section plane")) {
         ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
         sectionPane(a_viewer, m_grid);
+        ImGui::PopItemWidth();
+        ImGui::EndPopup();
+      }
+
+      ImGui::SameLine();
+    }
+
+    // The exploded view of a view of regions: a button (lit while exploded) dropping down its controls, as the section
+    // plane's.
+    if constexpr (hasRegionVisibility<S>) {
+      const bool exploded = a_viewer.explode() > ShapePrecision<S>(0);
+
+      if (exploded) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+      }
+
+      if (ImGui::SmallButton("Explode    ")) {
+        ImGui::OpenPopup("exploded view");
+      }
+
+      if (exploded) {
+        ImGui::PopStyleColor();
+      }
+
+      const ImVec2 lo   = ImGui::GetItemRectMin();
+      const ImVec2 hi   = ImGui::GetItemRectMax();
+      const float  side = 0.3F * ImGui::GetFontSize();
+      const ImVec2 tip(hi.x - 0.9F * side - ImGui::GetStyle().FramePadding.x, 0.5F * (lo.y + hi.y) + 0.45F * side);
+
+      draw->AddTriangleFilled(ImVec2(tip.x - side, tip.y - 0.9F * side),
+                              ImVec2(tip.x + side, tip.y - 0.9F * side),
+                              tip,
+                              ImGui::GetColorU32(ImGuiCol_Text));
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("The exploded view: the regions moved apart from the middle, and how far");
+      }
+
+      ImGui::SetNextWindowPos(ImVec2(lo.x, hi.y + 2.0F), ImGuiCond_Appearing);
+      ImGui::SetNextWindowSize(ImVec2(20.0F * ImGui::GetFontSize(), 0.0F));
+
+      if (ImGui::BeginPopup("exploded view")) {
+        ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+        explodePane(a_viewer);
         ImGui::PopItemWidth();
         ImGui::EndPopup();
       }

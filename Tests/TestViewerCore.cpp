@@ -630,6 +630,50 @@ TEMPLATE_TEST_CASE("Viewer: replace() keeps the camera, the section plane and th
   CHECK(viewer.camera().m_distance == Render::Camera<T>().m_distance);
 }
 
+TEMPLATE_TEST_CASE("Viewer: explode() reads the exploded view's factor, as setExplode() and the panel leave it",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool, cable<T>());
+  const View regions(tape);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  CHECK(viewer.explode() == T(0));
+
+  viewer.setExplode(T(0.75));
+
+  CHECK(viewer.explode() == T(0.75));
+
+  // Kept within 0 to 10.
+  viewer.setExplode(T(20));
+
+  CHECK(viewer.explode() == T(10));
+
+  // The panel's toggle turns it off, and on again at the last factor.
+  viewer.act(Render::PanelAction::Explode);
+
+  CHECK(viewer.explode() == T(0));
+
+  viewer.act(Render::PanelAction::Explode);
+
+  CHECK(viewer.explode() == T(10));
+
+  // A shape with no regions has no exploded view.
+  const SphereSDF<T>           sphere(Vec3T<T>::zeros(), T(1));
+  Render::Viewer<SphereSDF<T>> plain(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), smallFrame<T>());
+
+  plain.setExplode(T(0.5));
+
+  CHECK(plain.explode() == T(0));
+}
+
 TEMPLATE_TEST_CASE("Viewer: Escape closes, C says the view as C++, and the key menus list the bindings",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)
