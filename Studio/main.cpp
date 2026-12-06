@@ -946,7 +946,13 @@ panesOf(const Language::Model<T>& a_model,
   panes.m_name       = a_session.m_document.name();
   panes.m_files      = a_model.files();
   panes.m_numRegions = a_numRegions;
-  panes.m_units      = a_model.view().string("units", "");
+
+  // The view block's units, a string; any other value is passed over with a word.
+  try {
+    panes.m_units = a_model.view().string("units", "");
+  } catch (const Language::Error& e) {
+    std::cerr << "ebgstudio: " << e.what() << " (the rulers show no units)\n";
+  }
 
   // The document's own file first (the model reads it from memory, and lists only the files it reads from disk).
   panes.m_files.insert(panes.m_files.begin(), a_session.m_document.path());
