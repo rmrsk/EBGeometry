@@ -537,6 +537,12 @@ Test coverage
        and of an enclosed cavity), a setup including its model and a mesh read once, errors at their line and column
        (all reported, none aborting, the library's own value checks included), the printer's canonical form (idempotent,
        the same model) and a table of properties read on a device.
+   * - ``TestLanguageEdit``
+     - Edits of a model's text: a param, an argument given, left out or of the shape below the call, a named value
+       edited where it is defined, a shape added into an overlay, a combination or a plain object, a node wrapped and
+       taken out (a combination left with one operand becoming it), names that cannot be new refused, and a region,
+       a material and a surface group renamed in their selectors, subdomains, couplings and colors; each result read
+       again. The table of built-ins: one entry per name, and the signature the reader quotes from it.
    * - ``TestStudioWriter``
      - ebgstudio's writer of the viewer's edits: a clicked surface named and written by its label, a renamed group
        keeping its comment and properties, a new domain appended, undo and redo, and no write over a file changed

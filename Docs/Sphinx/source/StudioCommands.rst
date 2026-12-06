@@ -116,7 +116,8 @@ The model in canonical form: one statement per line, comments kept. The model's 
 params
 ------
 
-The params, with their values (after ``-D``) and where they are written; ``--json`` for a program to read:
+The params, with their values (after ``-D``) and where they are written, under the comments that group them and
+with the comments that describe them (see :ref:`Chap:LanguageModels`); ``--json`` for a program to read:
 
 .. code-block:: text
 

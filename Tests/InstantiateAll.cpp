@@ -15,6 +15,7 @@
 
 #include "EBGeometry.hpp"
 #include "Source/EBGeometry_Language.hpp"
+#include "Source/EBGeometry_LanguageEdit.hpp"
 
 namespace EBGeometry {
 
@@ -165,6 +166,7 @@ namespace EBGeometry {
   template struct ConnectedComponent<PREC>;                                  \
   template struct ComponentOptions<PREC>;                                    \
   template class Language::LanguageDetail::Reader<PREC>;                                     \
+  template class Language::LanguageDetail::Editor<PREC>;                                     \
   template class Language::Table<Vec3T<PREC>>;                               \
   template Render::Stats Render::Renderer<PREC>::render<Tape<PREC>>(         \
     const Tape<PREC>&, const Render::Camera<PREC>&, Render::Image&) const;   \
@@ -782,6 +784,18 @@ instantiateFunctionTemplates()
     (void)Language::inventory(model);
     (void)model.domainObject("domain").names();
     (void)Language::print(model, true);
+    (void)Language::setParam(model, "r", "1");
+    (void)Language::setArgument(model, 0, "radius", "2");
+    (void)Language::argumentsOf(model, 0);
+    (void)Language::addShape(model, "sphere((0, 0, 0), 1)", "ball", Language::NoNode);
+    (void)Language::wrap(model, 0, "translate", {{"", "(1, 0, 0)"}});
+    (void)Language::remove(model, 0);
+    (void)Language::rename(model, Language::NameKind::Region, "a", "b");
+    (void)Language::usesOf(model, "r");
+    (void)Language::addParam(model, "r", "1", "Sizes");
+    (void)Language::removeParam(model, "r");
+    (void)Language::makeRegions(model);
+    (void)model.hasObject();
     (void)model.template regions<Vec3T<T>>(
       languagePool, [](const Language::Properties& a_p) { return a_p.template vector<T>("v", Vec3T<T>::zeros()); });
   }
