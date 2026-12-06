@@ -515,13 +515,17 @@ public:
   }
 
   /**
-   * @brief Call a function on a node and every node below it.
+   * @brief Call a function on a node and every node below it, an overlay's settings included.
    */
   template <class F>
   static void
   visit(const Node& a_node, F&& a_function)
   {
     a_function(a_node);
+
+    for (const Node& option : a_node.m_options) {
+      visit(option, a_function);
+    }
 
     for (const Node& child : a_node.m_children) {
       visit(child, a_function);
