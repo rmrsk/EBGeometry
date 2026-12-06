@@ -48,11 +48,12 @@ The panes stand side by side around the frame:
   its call) and what is picked: its surface's label and its region, with the region's material and the material's
   properties (see `Picking a shape`_).
 
-The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print the view, Quit
-or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and the text size, the views), Create (surface
-groups), Model (what a click picks, showing regions) and Help (the keys). The studio's own dark and light themes and
-Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at one ray per
-pixel; the theme, the text size, the panes' sizes and the render choices are kept between runs in
+The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print
+the view, Quit or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and
+the text size, the views), Create (a shape by family, a mesh from a file, a parameter, surface groups), Model (making
+regions, tidying the parameters, what a click picks, showing regions) and Help (the keys). The studio's own dark and
+light themes and Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at
+one ray per pixel; the theme, the text size, the panes' sizes and the render choices are kept between runs in
 ``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
 asks (a name to give, say) opens a dialog.
 
@@ -85,6 +86,7 @@ While the text typed does not read, a bar over the frame says why, the model sho
 changes made from the panels wait: their places in the text are those of the text the model was read from. *Show the
 text* opens it to fix; *Back to the last text that read* puts that text back, as one step Ctrl + Z takes back. A
 change made from the panels is never written when it would leave the text unreadable.
+
 ``ebgstudio`` with no model opens the window empty: File > New (Ctrl + N) starts a model, File > Open (Ctrl + O)
 opens one.
 
