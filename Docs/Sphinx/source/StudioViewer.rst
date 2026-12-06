@@ -24,8 +24,8 @@ The panes stand side by side around the frame:
     the tiles moving or changing it, and the viewer's picking: what a click picks, the pieces of surface, the probe),
     *All surfaces* (every label with the shapes carrying it, each label renamed in place, and the shapes with no label,
     each labeled with *Label...* when a value names it) and *Surface groups* (what a click picks, what is picked and
-    the ways to add it to the current group, the groups with their selectors, and what the surfaces are colored by;
-    see below).
+    the ways to add it to the current group, the groups with their selectors, *Of the region* showing only the
+    groups with a selector naming that region, and what the surfaces are colored by; see below).
   * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
     written into the text when it is let go.
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
