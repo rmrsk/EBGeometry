@@ -141,8 +141,9 @@ _deps/binary_to_compressed_c: $(IMGUI_DIR)/imgui.h
 	$(HOSTCXX) -O2 $(IMGUI_DIR)/misc/fonts/binary_to_compressed_c.cpp -o $@
 
 _deps/studio-fonts.cpp: _deps/binary_to_compressed_c _deps/fonts/sans.ttf _deps/fonts/mono.ttf
-	(./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/sans.ttf StudioInter && \
-	 ./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/mono.ttf StudioMono) | sed 's/^const /extern const /' > $@.part && mv $@.part $@
+	./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/sans.ttf StudioInter > $@.raw
+	./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/mono.ttf StudioMono >> $@.raw
+	sed 's/^const /extern const /' $@.raw > $@.part && mv $@.part $@ && rm -f $@.raw
 
 _deps/studio-fonts.o: _deps/studio-fonts.cpp
 	$(HOSTCXX) -std=c++17 -O0 -c $< -o $@
