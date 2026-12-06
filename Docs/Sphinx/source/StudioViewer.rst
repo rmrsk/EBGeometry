@@ -128,8 +128,8 @@ overlay; an object of one body is the scene of that body. It is not a node of it
 * **The creator** (the Create mode) holds a palette of tiles, each a built-in with its icon, in families: primitives,
   polyhedra, quadrics, unbounded shapes, sweeps, meshes and fields, then the combinations, the moves and the
   modifiers. The search over it filters the tiles by name; hovering a tile shows its call and what it does.
-* **A shape's tile** opens its form under the palette: its name and its arguments, filled in for the scene (placed at
-  its middle, sized to it). *Add* makes it a new body; *Add & keep* makes it and keeps the form, with the next free
+* **A shape's tile** opens its form in the details panel (*Make*; under the palette when the details are hidden): its
+  name and its arguments, filled in for the scene (placed at its middle, sized to it). *Add* makes it a new body; *Add & keep* makes it and keeps the form, with the next free
   name, to add another. The first shape of an empty model becomes its object. The mesh tile asks for a file first.
   **Create > Shape** lists the same shapes by family, and opens the same form as a dialog.
 * **Combining bodies**: a click in the model selects the body clicked; Ctrl + click (in the model or the tree) marks
