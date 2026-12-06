@@ -242,9 +242,10 @@ pass of its event loop:
 - prints or logs ``takeMessages()``: what C prints, a pick's or a measurement's numbers, an image saved.
 
 Buttons and widgets of the program's own set what the keys set: ``setSettings()``, ``setCamera()``,
-``setSection()`` and ``setExplode()``. A program that reloads its model gives the viewer the new shape with
-``replace()``, which keeps the camera, the settings, the section plane and the hidden regions, and stops the
-background render first, so that the old shape's pool can be freed when it returns.
+``setSection()`` and ``setExplode()``; ``settings()``, ``camera()``, ``section()`` and ``explode()`` read them back.
+A program that reloads its model gives the viewer the new shape with ``replace()``, which keeps the camera, the
+settings, the section plane and the hidden regions, and stops the background render first, so that the old shape's
+pool can be freed when it returns.
 
 .. code-block:: c++
 

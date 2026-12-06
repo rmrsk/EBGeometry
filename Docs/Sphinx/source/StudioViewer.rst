@@ -15,7 +15,7 @@ The panes stand side by side around the frame:
   shown hides the panel; choosing any mode shows it.
 
   * *Create*: the creator over the CSG tree (see `Building a model`_).
-  * *Materials*, the bulk: the active domain, the exploded view, and each region shown, hidden or translucent, with its
+  * *Materials*, the bulk: the active domain, and each region shown, hidden or translucent, with its
     color (click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the
     ``view`` block) and its material, chosen in its row from the model's materials or made new; under them, each
     material with its name and properties, changed, taken out or added, and *+ New material*. An object with no regions
@@ -30,7 +30,8 @@ The panes stand side by side around the frame:
     written into the text when it is let go.
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
     and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU), and
-    under them the section plane.
+    under them the section plane and, for a model with regions, the exploded view (on or off, and how far the
+    regions move apart; *Put together* turns it off).
 
 * **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
   each does and the names the text gives it. Clicking a node selects it and shows its line in the text; a right click
@@ -38,8 +39,9 @@ The panes stand side by side around the frame:
   into it, or onto another node to move it before that one. Under the tree, *Unused*: the values that are shapes the
   object does not use (not drawn), each with *Add to scene*.
 * **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view,
-  *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame, and in
-  its upper right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others.
+  *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame,
+  *Explode* (for a model with regions, lit while exploded), which drops down the exploded view's, and in its upper
+  right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The inspector**, on the right: the selected node (what it does, its names, where it is written, the arguments of
