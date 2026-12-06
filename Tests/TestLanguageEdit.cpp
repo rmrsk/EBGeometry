@@ -503,6 +503,17 @@ object cylinder((0, 0, 0), (0, flange_t, 0), flange_r).translate((0, flange_t, 0
           "ebg 1\n\n# Sizes\nparam r = 1\n\n# A ball.\nobject sphere((0, 0, 0), 1)\n");
   }
 
+  // Right under the version line, a group's heading is still its first line.
+  {
+    const std::string tight = "ebg 1\nobject sphere((0, 0, 0), 1)\n";
+    const auto        plain = Language::parse<T>(tight, "test.ebg", pool);
+    const std::string added = appliedAndRead<T>(tight, one(Language::addParam(plain, "r", "1", "Sizes")));
+    const auto        again = Language::parse<T>(added, "test.ebg", pool);
+
+    REQUIRE(again.params().size() == 1U);
+    CHECK(again.params()[0].m_group == "Sizes");
+  }
+
   // Where they are read; renamed there too; removed only when unread.
   CHECK(Language::usesOf(model, "flange_t").size() == 2U);
   CHECK(Language::usesOf(model, "loose").empty());

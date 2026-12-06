@@ -576,9 +576,22 @@ firstWordOf(const std::string& a_text, size_t a_start)
 }
 
 /**
+ * @brief Whether the line whose first word starts at a_word is the version line (`ebg 1`).
+ * @param[in] a_text The file's text.
+ * @param[in] a_word Where the line's first word starts.
+ * @return Whether it is.
+ */
+inline bool
+isVersionLine(const std::string& a_text, const size_t a_word)
+{
+  return a_text.compare(a_word, 3, "ebg") == 0 && a_word + 3 < a_text.size() &&
+         (a_text[a_word + 3] == ' ' || a_text[a_word + 3] == '\t');
+}
+
+/**
  * @brief A param's group and description (Param::m_group, Param::m_description), from the comments around it: the
- * group is the comment on the first line of the run of lines holding it (lines up to a blank one), the description the
- * comment ending its line.
+ * group is the comment on the first line of the run of lines holding it (lines up to a blank one or the version
+ * line), the description the comment ending its line.
  * @param[in]  a_text        The file's text.
  * @param[in]  a_statement   Where the param's statement is.
  * @param[out] a_group       The group, "" for none.
@@ -594,7 +607,7 @@ paramNotes(const std::string& a_text, const Span& a_statement, std::string& a_gr
     const size_t above = lineStartOf(a_text, top - 1);
     const size_t word  = firstWordOf(a_text, above);
 
-    if (word >= a_text.size() || a_text[word] == '\n') {
+    if (word >= a_text.size() || a_text[word] == '\n' || isVersionLine(a_text, word)) {
       break;
     }
 
