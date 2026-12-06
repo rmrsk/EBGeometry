@@ -112,6 +112,12 @@ default.
        where the plane lies outside the shape, within its box.
    * - ``m_isoSpacing``, ``m_isoColor``
      - Lines of equal distance on the section plane, inside and outside, this far apart (0: none).
+   * - ``m_gridSpacing``, ``m_gridColor``, ``m_gridOpacity``, ``m_gridWidth``
+     - Grid lines on the section plane, within the object's box, this far apart (0: none), every fifth and tenth
+       stronger: at whole multiples of the spacing in the plane's own coordinates, the scene's for a plane across an
+       axis. Like the lines of equal distance, they are hidden where the scene is in front of the plane.
+       `sectionAxes() <doxygen/html/EBGeometry__Render_8hpp.html#ac092ee3d4612d32411d56995f45f12da>`__ gives the plane's two directions, for a
+       program drawing rulers to go with them.
    * - ``m_sectionFill``, ``m_sectionFillOutside``, ``m_materialColors``, ``m_fillSecondaryColor``,
        ``m_isoSecondary``, ``m_isoSecondaryColor``
      - For a view of regions: the plane filled by each point's material, in the material's color (gray where

@@ -897,6 +897,13 @@ panesOf(const Language::Model<T>& a_model,
   panes.m_files      = a_model.files();
   panes.m_numRegions = a_numRegions;
 
+  // The view block's units, a string; any other value is passed over with a word.
+  try {
+    panes.m_units = a_model.view().string("units", "");
+  } catch (const Language::Error& e) {
+    std::cerr << "ebgstudio: " << e.what() << " (the rulers show no units)\n";
+  }
+
   // The document's own file first (the model reads it from memory, and lists only the files it reads from disk).
   panes.m_files.insert(panes.m_files.begin(), a_session.m_document.path());
 
@@ -1463,6 +1470,18 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
+  // The scene's box, which the section plane's grid lines stay inside.
+  const auto boxOf = [](Studio::ModelPanes& a_panes, const StudioTape& a_tape) {
+    const auto box = a_tape.computeBoundingVolume();
+
+    for (int k = 0; k < 3; k++) {
+      a_panes.m_boxLow[k]  = double(box.getLowCorner()[k]);
+      a_panes.m_boxHigh[k] = double(box.getHighCorner()[k]);
+    }
+  };
+
+  boxOf(panes, *current->m_tape);
+
   while (window.run(viewer, hooks, panes, session)) {
     if (closing) {
       break;
@@ -1525,6 +1544,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
 
     panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
+
+    boxOf(panes, *current->m_tape);
 
     writer.attach(*current->m_model);
 
