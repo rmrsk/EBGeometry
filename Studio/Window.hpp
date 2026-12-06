@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -396,6 +397,37 @@ public:
       m_node = NoNode;
     }
 
+    // The marks follow the model read: a mark whose node is no longer the one marked (the same call, names and place
+    // in the text; the numbering moves after an edit) is dropped, and so is a ticked part no longer offered.
+    const auto whatIs = [&](const uint32_t a_node) {
+      const TreeNode& node = a_model.m_tree[a_node];
+
+      return node.m_call + "|" + node.m_names + "|" + node.m_file + "|" + std::to_string(node.m_begin);
+    };
+
+    for (auto at = m_marked.begin(); at != m_marked.end();) {
+      const auto seen = m_markedCalls.find(*at);
+
+      if (*at >= a_model.m_tree.size() || (seen != m_markedCalls.end() && seen->second != whatIs(*at))) {
+        at = m_marked.erase(at);
+      }
+      else {
+        ++at;
+      }
+    }
+
+    for (auto at = m_markedCalls.begin(); at != m_markedCalls.end();) {
+      at = std::find(m_marked.begin(), m_marked.end(), at->first) == m_marked.end() ? m_markedCalls.erase(at) : ++at;
+    }
+
+    m_ticked.erase(std::remove_if(m_ticked.begin(),
+                                  m_ticked.end(),
+                                  [&](const std::string& a_part) {
+                                    return std::find(a_model.m_parts.begin(), a_model.m_parts.end(), a_part) ==
+                                           a_model.m_parts.end();
+                                  }),
+                   m_ticked.end());
+
     m_picked = NoNode;
 
     m_fitW = 0;
@@ -408,6 +440,17 @@ public:
     bool pressed[3] = {false, false, false};
 
     while (a_viewer.running() && !m_quit) {
+      // A new mark is known by what its node is in the model it was made in (an unmarked node is forgotten).
+      for (auto at = m_markedCalls.begin(); at != m_markedCalls.end();) {
+        at = std::find(m_marked.begin(), m_marked.end(), at->first) == m_marked.end() ? m_markedCalls.erase(at) : ++at;
+      }
+
+      for (const uint32_t node : m_marked) {
+        if (node < a_model.m_tree.size() && m_markedCalls.count(node) == 0) {
+          m_markedCalls[node] = whatIs(node);
+        }
+      }
+
       if (a_hooks.m_reload && a_hooks.m_reload()) {
         return true;
       }
@@ -3941,6 +3984,9 @@ private:
   // The nodes marked in the CSG tree (Ctrl + click) and the parts ticked: what Combine starts with.
   std::vector<uint32_t>    m_marked;
   std::vector<std::string> m_ticked;
+
+  // What each mark was when it was marked, to know it again after the model is read anew.
+  std::map<uint32_t, std::string> m_markedCalls;
 
   // Shapes being combined in the Combine dialog: the operation, each node and part offered and whether it is ticked
   // (in the order the combination takes them), the value it is named ("" for none), the operation's other arguments.
