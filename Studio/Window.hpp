@@ -2132,8 +2132,9 @@ private:
           build.m_name      = spec.m_name;
           build.m_arguments = *arguments;
 
-          // In Pick, every shape picked.
-          if (m_form.m_inline && m_mode == Mode::Surfaces && !m_pickedNodes.empty()) {
+          // In Surfaces, each shape picked when several are (as the form says); one, the node selected (the level
+          // chosen of it).
+          if (m_form.m_inline && m_mode == Mode::Surfaces && m_pickedNodes.size() > 1U) {
             build.m_nodes = m_pickedNodes;
           }
         }
@@ -3059,7 +3060,8 @@ private:
           ImGui::SameLine(0.0F, space);
         }
         if (tile(spec.m_name, enabled, side)) {
-          if (spec.m_kind == BuiltinKind::Mesh) {
+          // mesh: a file chosen first; the others (meshes, with its pattern) through their form.
+          if (spec.m_kind == BuiltinKind::Mesh && std::string(spec.m_name) == "mesh") {
             if (this->startMeshForm()) {
               m_form.m_inline = true;
               m_form.m_focus  = true;
@@ -4432,6 +4434,7 @@ private:
     for (const MaterialItem& item : a_model.m_materials) {
       names.push_back(item.m_name);
     }
+
     for (const auto& [name, of] : a_model.m_regions) {
       if (!of.empty() && std::find(names.begin(), names.end(), of) == names.end()) {
         names.push_back(of);
