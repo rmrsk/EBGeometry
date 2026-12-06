@@ -29,6 +29,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel5)
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1357,9 +1358,23 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
                                       : (a_build.m_rename == Renamed::Param)    ? Language::NameKind::Param
                                                                                 : Language::NameKind::SurfaceGroup;
 
-      edits   = Language::rename(model, kind, a_build.m_name, a_build.m_value);
-      refusal = "'" + a_build.m_name + "' is not renamed '" + a_build.m_value + "': the new name is taken, a word of " +
-                "the language or not a name, or the model's files do not write the old one";
+      // A name is one word: letters, digits and underscores, not starting with a digit.
+      const std::string& to   = a_build.m_value;
+      const bool         word = !to.empty() && std::isdigit(static_cast<unsigned char>(to.front())) == 0 &&
+                        std::all_of(to.begin(), to.end(), [](const char c) {
+                          return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+                        });
+
+      if (!word) {
+        refusal = "'" + a_build.m_name + "' is not renamed '" + to +
+                  "': a name is one word of letters, digits and underscores, not starting with a digit";
+
+        break;
+      }
+
+      edits   = Language::rename(model, kind, a_build.m_name, to);
+      refusal = "'" + a_build.m_name + "' is not renamed '" + to + "': the new name is taken or a word of the " +
+                "language, or the model's files do not write the old one";
 
       break;
     }

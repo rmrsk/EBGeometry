@@ -155,9 +155,15 @@ inputString(const char* a_id, std::string& a_text, const ImGuiInputTextFlags a_f
 
 // A name shown as a selectable, renamed in place: double-clicked, it becomes a field holding the name, written with
 // Enter and left with Escape or a click elsewhere. One name at a time is being renamed, known by its key. a_clicked
-// tells whether the name was clicked (selected). Returns the new name when one different from the old is entered.
+// tells whether the name was clicked (selected). a_shown, given, is what the selectable shows in place of the name (a
+// region's number and material around it); the field holds the name alone. Returns the new name when one different
+// from the old is entered.
 inline std::optional<std::string>
-renamable(const std::string& a_name, const std::string& a_key, const bool a_selected, bool& a_clicked)
+renamable(const std::string& a_name,
+          const std::string& a_key,
+          const bool         a_selected,
+          bool&              a_clicked,
+          const std::string& a_shown = std::string())
 {
   static std::string editing;
   static std::string typed;
@@ -188,7 +194,8 @@ renamable(const std::string& a_name, const std::string& a_key, const bool a_sele
     return std::nullopt;
   }
 
-  a_clicked = ImGui::Selectable(a_name.c_str(), a_selected, ImGuiSelectableFlags_AllowDoubleClick);
+  a_clicked =
+    ImGui::Selectable((a_shown.empty() ? a_name : a_shown).c_str(), a_selected, ImGuiSelectableFlags_AllowDoubleClick);
 
   if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
     editing = a_key;
@@ -1039,8 +1046,16 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
       bool clicked = false;
 
-      if (const auto to = PanelsDetail::renamable(names.region(k), "region " + names.region(k), lit, clicked)) {
-        rename(Build::Renamed::Region, names.region(k), *to);
+      // The name the text writes: what the row shows without the number and the material.
+      std::string written = names.region(k, false);
+
+      if (const std::size_t at = written.rfind(" ("); at != std::string::npos && written.back() == ')') {
+        written.resize(at);
+      }
+
+      if (const auto to =
+            PanelsDetail::renamable(written, "region " + names.region(k), lit, clicked, names.region(k))) {
+        rename(Build::Renamed::Region, written, *to);
       }
 
       if (clicked) {
