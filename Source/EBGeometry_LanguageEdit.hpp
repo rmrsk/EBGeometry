@@ -400,7 +400,7 @@ combine(const Model<T>&                                         a_model,
         const std::vector<std::pair<std::string, std::string>>& a_arguments);
 
 /**
- * @brief Make the object's top level regions:`object union(a, b, c)` becomes an overlay with a region for each
+ * @brief Make the object's top level regions: `object union(a, b, c)` becomes an overlay with a region for each
  * operand, any other object an overlay with one region. A region is named after the value its operand is (`region a =
  * a`), else the object's name for a single region, else region1, region2, ...
  * @tparam T Precision.

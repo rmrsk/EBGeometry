@@ -1741,6 +1741,7 @@ public:
       for (size_t i = 0; i < items.size(); i++) {
         call += (i > 0 ? ", " : "") + items[i];
       }
+
       for (const size_t k : keyed) {
         call += ", " + holder.m_keys[k] + " = " + childText(k);
       }
@@ -2022,6 +2023,7 @@ public:
     for (const std::string& value : a_values) {
       rest += ", " + value;
     }
+
     for (const Argument& argument : a_arguments) {
       rest += ", " + (argument.first.empty() ? "" : argument.first + " = ") + argument.second;
     }
@@ -2061,6 +2063,7 @@ public:
         return {{}, "no such node"};
       }
     }
+
     for (size_t i = 0; i < nodes.size(); i++) {
       for (size_t j = 0; j < nodes.size(); j++) {
         if (i != j && isUnder(a_model, nodes[j], nodes[i])) {
@@ -2253,9 +2256,12 @@ public:
 
       paramNotes(t, statement.m_span, param.m_group, param.m_description);
 
-      while (param.m_top > 0 && !isBlank(t, lineStartOf(t, param.m_top - 1))) {
+      // Its run of lines: up to a blank line, or the version line above it.
+      while (param.m_top > 0 && !isBlank(t, lineStartOf(t, param.m_top - 1)) &&
+             !isVersionLine(t, firstWordOf(t, lineStartOf(t, param.m_top - 1)))) {
         param.m_top = lineStartOf(t, param.m_top - 1);
       }
+
       while (param.m_bottom < t.size() && !isBlank(t, param.m_bottom)) {
         param.m_bottom = pastLine(t, param.m_bottom);
       }

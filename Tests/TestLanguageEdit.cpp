@@ -710,6 +710,21 @@ object cylinder((0, 0, 0), (0, h, 0), r + free + hole)
     CHECK_THAT(appliedAndRead<T>(later, moved.m_edits),
                Catch::Matchers::ContainsSubstring("# B\nparam b = 1\nparam d = 1\n\n# A\nparam a = b * 2\n\nobject"));
   }
+
+  // Params right under the version line: it stays the first line.
+  {
+    const std::string tight =
+      "ebg 1\nparam a = 1\n\n# G\nparam b = 2\n\nparam c = 3\n\nobject sphere((0, 0, 0), a + b + c)\n";
+    const auto read = Language::parse<T>(tight, "test.ebg", pool);
+    const auto tidy = Language::tidyParams(read);
+
+    REQUIRE(tidy.m_refusal.empty());
+
+    const std::string after = appliedAndRead<T>(tight, tidy.m_edits);
+
+    CHECK(after.rfind("ebg 1\n", 0) == 0);
+    CHECK_THAT(after, Catch::Matchers::ContainsSubstring("# G\nparam b = 2"));
+  }
 }
 
 TEMPLATE_TEST_CASE("LanguageEdit: parts added, listed, and combined with nodes of the object",
