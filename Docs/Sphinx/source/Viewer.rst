@@ -6,7 +6,8 @@ The viewer
 ``Render::view()`` opens a window on a shape (see :ref:`Chap:ImplemRender` for the calls). Every example
 that builds a shape ends by opening one, and ``ebgstudio`` opens one on a model. This page describes the
 window: moving around, picking and looking inside, and, for an object of regions, the panel that shows its
-regions and domains and edits their surface groups.
+regions and domains and edits their surface groups. The window is one front end of ``Render::Viewer``, which a
+program can put in a window of its own, with the same keys (see :ref:`Chap:ImplemRender`).
 
 .. contents:: On this page
    :local:
@@ -56,7 +57,7 @@ To look inside:
   keeps the other side, ghosts each side and shows both sides solid in turn, Shift + X sees through the cut
   (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it: Page Up and
   the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
-  its normal). I draws lines of equal distance on the plane, spaced to the view. Ctrl + N shows a clean cutaway:
+  its normal). I draws lines of equal distance on the plane, spaced to the view. Shift + N shows a clean cutaway:
   only the opaque cut face, filled by what it cuts.
 * **Slice view.** Z shows only the section plane, flat on screen and seen square from the removed side, like a CT
   scan: opaque everywhere in the shape's box, a view of regions filled by material, with the contours, so that nothing
@@ -86,8 +87,8 @@ The keys
        move towards it together, so that it stays under the cursor and the camera then orbits and pans around
        what is looked at. Over the background, the wheel zooms towards the target.
    * - 1, 2, 3; O; R
-     - Look from the front, the side, the top; switch between perspective and orthographic; reset the
-       camera, the light and the picked surfaces.
+     - Look from the front, the side, the top (pressed again: from the back, the other side, the bottom); switch
+       between perspective and orthographic; reset the camera, the light and the picked surfaces.
    * - +, -; double-click
      - A narrower or wider field of view; center the camera on the point under the cursor.
    * - Home, End; Shift + Home, End; Alt + wheel; Ctrl + Home, End
@@ -95,8 +96,8 @@ The keys
        target a step; the same by a hundredth; by a fiftieth a wheel step (rolled up pushes it away, as the wheel
        zooms in); take it away. The camera menu shows it while it is on. R puts back the near clip the window opened
        with.
-   * - Right drag; right click
-     - Move the light; probe the point under the cursor (on a surface, or on the section plane in front of it):
+   * - Right drag; Ctrl + right drag; right click
+     - Zoom to the rectangle drawn; move the light; probe the point under the cursor (on a surface, or on the section plane in front of it):
        its position and the shape's value there, and for a view of regions the region it is in, the active
        domain's subdomain and functions there, and the nearest surface with its surface group. A right click on
        the background clears it.
@@ -109,7 +110,7 @@ The keys
    * - Shift + Up, Down; Shift + Left, Right
      - Stronger or weaker highlights; broader or tighter ones.
    * - M; Shift + M
-     - Cycle the view: shaded, x-ray, cost of ``firstHit()``, cost of ``firstCrossing()``; backwards.
+     - Cycle the view: shaded, x-ray, cost of ``firstHit()``, cost of ``firstCrossing()``, depth; backwards.
    * - P
      - Cycle the coloring: by normal, uniform, by primitive.
    * - S, A, F
@@ -117,7 +118,7 @@ The keys
    * - B; Shift + B
      - The next look of the backdrop and the floor; the previous one. In order: the sky, a dark background, a gradient
        without a floor, only the shadow on a gradient, a light grid, a white studio backdrop, a mirror floor, a dark
-       grid, a blueprint. A floor turned off with F stays off.
+       grid, a blueprint, a light mirror floor. A floor turned off with F stays off.
    * - Ctrl + Up, Down
      - More or fewer rays per pixel, from 1 x 1 to 8 x 8.
    * - G
@@ -129,11 +130,11 @@ The keys
        in front of it), then both sides solid (the plane shows outside the shape only), five in turn. While N
        draws the other side, Shift + X makes it opaque where it is ghosted and ghosted where it is solid, until the
        next N.
-   * - Ctrl + N
+   * - Shift + N
      - A clean cutaway, as a CAD section shows it: the section plane on (across x, if there was none), the other
        side left out, and on the plane only the opaque cut face, filled by what it cuts (for a view of regions,
        the material of each region, and nothing outside the visible regions), with its contour: no sheet, no lines
-       of equal distance. Ctrl + N again goes
+       of equal distance. Shift + N again goes
        back to the settings before it.
    * - Ctrl + wheel; Page Up, Page Down
      - Move the section plane away from the eye (rolled up, Page Up) or back towards it, in fine steps; in coarse

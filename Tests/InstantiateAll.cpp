@@ -176,6 +176,11 @@ namespace EBGeometry {
   template void Render::view<Tape<PREC>>(const Tape<PREC>&, const Tape<PREC>&, int, char**); \
   template HitT<PREC> Render::Renderer<PREC>::pick<Tape<PREC>>(const Tape<PREC>&, const Render::Camera<PREC>&, PREC, PREC) const; \
   template void Render::view<Tape<PREC>>(const Tape<PREC>&, Pool&, int, char**); \
+  template class Render::Viewer<Tape<PREC>>;                                 \
+  template class Render::Viewer<RegionView<Tape<PREC>>>;                     \
+  template struct Render::SectionState<PREC>;                                \
+  template struct Render::Selection<PREC>;                                   \
+  template struct Render::ViewerHooks<PREC>;                                 \
   template std::string Render::toCode<PREC>(const Render::Camera<PREC>&, const Render::Settings<PREC>&); \
   template void Render::setLook<PREC>(Render::Settings<PREC>&, Render::Look);  \
   template Render::Stats Render::Renderer<PREC>::render<TriMeshSDF<PREC, 4, 4>>( \
