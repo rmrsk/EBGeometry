@@ -1708,7 +1708,10 @@ private:
     ImVec2 here;
     ImVec2 there;
 
+    // The plane's middle not on the screen (behind the camera): no rulers, and no lines in the frame either.
     if (!onScreen(middleA, middleB, here) || !onScreen(middleA + nudge, middleB, there)) {
+      this->gridToRenderer(a_viewer, 0.0);
+
       return ImVec2(0.0F, 0.0F);
     }
 
