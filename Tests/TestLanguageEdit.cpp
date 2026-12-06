@@ -512,4 +512,17 @@ object cylinder((0, 0, 0), (0, flange_t, 0), flange_r).translate((0, flange_t, 0
   CHECK(Language::rename(model, Language::NameKind::Param, "flange_t", "loose").empty());
   CHECK_FALSE(Language::removeParam(model, "flange_t").has_value());
   CHECK(appliedAndRead<T>(text, one(Language::removeParam(model, "loose"))).find("loose") == std::string::npos);
+
+  // A param read only in an overlay's settings is read: renamed there, and not removed.
+  {
+    const std::string welded =
+      "ebg 1\n\nparam gap = 0.01\n\nobject overlay(weld = gap) {\n  region a = sphere((0, 0, 0), "
+      "1)\n  region b = sphere((3, 0, 0), 1)\n}\n";
+    const auto overlay = Language::parse<T>(welded, "test.ebg", pool);
+
+    CHECK(Language::usesOf(overlay, "gap").size() == 1U);
+    CHECK_FALSE(Language::removeParam(overlay, "gap").has_value());
+    CHECK_THAT(appliedAndRead<T>(welded, Language::rename(overlay, Language::NameKind::Param, "gap", "weld_gap")),
+               Catch::Matchers::ContainsSubstring("overlay(weld = weld_gap)"));
+  }
 }
