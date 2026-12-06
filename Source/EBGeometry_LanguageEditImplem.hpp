@@ -1622,6 +1622,152 @@ public:
   }
 
   /**
+   * @brief Operands written again in another order or number, each with its own comments: the comment lines right
+   * above it and the comment ending its line go with it, and the operands are joined as the first two were (on one
+   * line, or a line each with the comma, if any, before a comment).
+   * @param[in] a_file     The file.
+   * @param[in] a_holder   The overlay or combination.
+   * @param[in] a_operands Its operands as written (children's indices, in order; at least one).
+   * @param[in] a_items    The texts written in their place.
+   * @param[in] a_sources  For each text, the child it is (its comments go with it), or -1 for a new one.
+   * @param[in] a_comma    Whether operands are separated by commas.
+   * @return The edit, over the operands and their comments.
+   */
+  static TextEdit
+  joined(const Syntax::File&             a_file,
+         const Node&                     a_holder,
+         const std::vector<size_t>&      a_operands,
+         const std::vector<std::string>& a_items,
+         const std::vector<int>&         a_sources,
+         const bool                      a_comma)
+  {
+    const std::string& t     = a_file.m_text;
+    const Node&        first = a_holder.m_children[a_operands.front()];
+    const Node&        last  = a_holder.m_children[a_operands.back()];
+
+    const auto onlyComment = [&](const size_t a_line) {
+      const size_t word = firstWordOf(t, a_line);
+
+      return word < t.size() && t[word] == '#';
+    };
+
+    const auto lineText = [&](const size_t a_line) {
+      const size_t word = firstWordOf(t, a_line);
+      const size_t end  = t.find('\n', word);
+
+      return t.substr(word, (end == std::string::npos ? t.size() : end) - word);
+    };
+
+    // An operand's comment lines above it (after the operand before, or the bracket opening the list), and the comment
+    // ending its line (with nothing but commas before it).
+    const auto leading = [&](const size_t a_index, size_t& a_top) {
+      const Node& child = a_holder.m_children[a_operands[a_index]];
+      size_t      bound = a_index > 0 ? size_t(a_holder.m_children[a_operands[a_index - 1]].m_span.m_end)
+                                      : size_t(a_holder.m_span.m_begin);
+
+      if (a_index == 0) {
+        const size_t open = t.find_last_of("({", child.m_span.m_begin);
+
+        bound = (open != std::string::npos && open >= bound) ? open : bound;
+      }
+
+      std::vector<std::string> lines;
+
+      a_top = child.m_span.m_begin;
+
+      size_t line = lineStartOf(t, child.m_span.m_begin);
+
+      while (line > 0 && lineStartOf(t, line - 1) > bound) {
+        const size_t above = lineStartOf(t, line - 1);
+
+        if (!onlyComment(above)) {
+          break;
+        }
+
+        lines.insert(lines.begin(), lineText(above));
+
+        line  = above;
+        a_top = firstWordOf(t, above);
+      }
+
+      return lines;
+    };
+
+    const auto trailing = [&](const size_t a_index, size_t& a_end) {
+      const Node&  child = a_holder.m_children[a_operands[a_index]];
+      const size_t end   = t.find('\n', child.m_span.m_end);
+      const size_t stop  = end == std::string::npos ? t.size() : end;
+      const size_t hash  = t.find('#', child.m_span.m_end);
+
+      a_end = child.m_span.m_end;
+
+      if (hash == std::string::npos || hash >= stop || t.find_first_not_of(", \t", child.m_span.m_end) != hash) {
+        return std::string();
+      }
+
+      a_end = stop;
+
+      return t.substr(hash, stop - hash);
+    };
+
+    // A line each, when the first two operands are (or the only one is on a line of its own).
+    const size_t at =
+      lineStartOf(t, (a_operands.size() >= 2 ? a_holder.m_children[a_operands[1]] : first).m_span.m_begin);
+    const std::string indent    = t.substr(at, firstWordOf(t, at) - at);
+    const bool        multiline = a_operands.size() >= 2 ? t.find('\n', first.m_span.m_end) <
+                                                      size_t(a_holder.m_children[a_operands[1]].m_span.m_begin)
+                                                         : firstWordOf(t, at) == size_t(first.m_span.m_begin);
+
+    std::vector<std::vector<std::string>> leads(a_operands.size());
+    std::vector<std::string>              trails(a_operands.size());
+
+    size_t begin = first.m_span.m_begin;
+    size_t end   = last.m_span.m_end;
+
+    for (size_t i = 0; multiline && i < a_operands.size(); i++) {
+      size_t top   = 0;
+      size_t after = 0;
+
+      leads[i]  = leading(i, top);
+      trails[i] = trailing(i, after);
+
+      if (i == 0) {
+        begin = top;
+      }
+      if (i + 1 == a_operands.size()) {
+        end = after;
+      }
+    }
+
+    std::string text;
+
+    for (size_t i = 0; i < a_items.size(); i++) {
+      const bool   more   = i + 1 < a_items.size();
+      const int    source = a_sources[i];
+      const size_t index =
+        size_t(std::find(a_operands.begin(), a_operands.end(), size_t(source < 0 ? 0 : source)) - a_operands.begin());
+      const bool known = source >= 0 && index < a_operands.size();
+
+      if (known) {
+        for (const std::string& comment : leads[index]) {
+          text += comment + "\n" + indent;
+        }
+      }
+
+      text += a_items[i] + (more && a_comma ? "," : "");
+
+      if (known && !trails[index].empty()) {
+        text += "  " + trails[index];
+      }
+      if (more) {
+        text += multiline ? "\n" + indent : (a_comma ? " " : "\n" + indent);
+      }
+    }
+
+    return TextEdit{a_file.m_name, uint32_t(begin), uint32_t(end), text};
+  }
+
+  /**
    * @brief The edit a rewrite makes, with the pending edits inside the children it keeps applied to them.
    * @param[in]     a_rewrite The rewrite.
    * @param[in,out] a_pending The edits of rewrites inside it; those inside it are taken out.
@@ -1689,22 +1835,17 @@ public:
         return TextEdit{f.m_name, brace, brace, regions};
       }
 
-      const Node&       first = holder.m_children.front();
-      const Node&       last  = holder.m_children.back();
-      const std::string separator =
-        holder.m_children.size() >= 2
-          ? f.m_text.substr(first.m_span.m_end, holder.m_children[1].m_span.m_begin - first.m_span.m_end)
-          : "\n" + std::string(first.m_span.m_column > 0 ? first.m_span.m_column - 1 : 2, ' ');
+      std::vector<size_t> regions(holder.m_children.size());
 
-      std::string joined;
-
-      for (size_t i = 0; i < items.size(); i++) {
-        joined += (i > 0 ? separator : "") + items[i];
+      for (size_t k = 0; k < regions.size(); k++) {
+        regions[k] = k;
       }
+
+      const TextEdit edit = joined(f, holder, regions, items, a_rewrite.m_children, false);
 
       drop();
 
-      return TextEdit{f.m_name, first.m_span.m_begin, last.m_span.m_end, joined};
+      return edit;
     }
 
     // A combination left with one shape becomes it; with none, it cannot be.
@@ -1754,29 +1895,24 @@ public:
     const Node& first = holder.m_children[positional.front()];
     const Node& last  = holder.m_children[positional.back()];
 
-    const std::string separator =
-      positional.size() >= 2
-        ? f.m_text.substr(first.m_span.m_end, holder.m_children[positional[1]].m_span.m_begin - first.m_span.m_end)
-        : ", ";
-
-    std::string joined;
-
-    for (size_t i = 0; i < items.size(); i++) {
-      joined += (i > 0 ? separator : "") + items[i];
-    }
-
     // The keyed children written between the operands go after them.
+    std::vector<std::string> written = items;
+    std::vector<int>         sources = a_rewrite.m_children;
+
     for (const size_t k : keyed) {
       const Span& span = holder.m_children[k].m_span;
 
       if (span.m_begin > first.m_span.m_begin && span.m_end < last.m_span.m_end) {
-        joined += separator + holder.m_keys[k] + " = " + childText(k);
+        written.push_back(holder.m_keys[k] + " = " + childText(k));
+        sources.push_back(-1);
       }
     }
 
+    const TextEdit edit = joined(f, holder, positional, written, sources, true);
+
     drop();
 
-    return TextEdit{f.m_name, first.m_span.m_begin, last.m_span.m_end, joined};
+    return edit;
   }
 
   /**
