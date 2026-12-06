@@ -2158,7 +2158,51 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
   const RegionSettings& regions = a_viewer.settings().m_regions;
 
+  // The groups of one region: those with a selector naming it on either side. A group made only of labels, materials
+  // or surfaces names no region, and shows under all regions only.
+  static uint32_t only = SurfaceSelector::Any;
+
+  only = (only == SurfaceSelector::Any || only < a_numRegions) ? only : SurfaceSelector::Any;
+
+  if (a_numRegions > 1U) {
+    std::vector<std::string> choices{"All regions"};
+
+    for (uint32_t k = 0; k < a_numRegions; k++) {
+      choices.push_back(names.region(k));
+    }
+
+    int chosen = only == SurfaceSelector::Any ? 0 : int(only) + 1;
+
+    if (PanelsDetail::combo("Of the region", chosen, choices)) {
+      only = chosen == 0 ? SurfaceSelector::Any : uint32_t(chosen - 1);
+    }
+  }
+
+  const auto ofRegion = [&](const uint32_t a_group) {
+    if (only == SurfaceSelector::Any) {
+      return true;
+    }
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      const SurfaceSelector& selector = setup.getSelector(i);
+
+      if (setup.getSurfaceGroupOfSelector(i) == a_group && (selector.m_regionA == only || selector.m_regionB == only)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  uint32_t hidden = 0;
+
   for (uint32_t g = 0; g < setup.getNumSurfaceGroups(); g++) {
+    if (!ofRegion(g)) {
+      hidden++;
+
+      continue;
+    }
+
     ImGui::PushID(int(g));
 
     const bool current = g == selection.m_currentGroup;
@@ -2217,6 +2261,10 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
     }
 
     ImGui::PopID();
+  }
+
+  if (hidden > 0U) {
+    ImGui::TextDisabled("%u group(s) not of %s (or naming no region)", hidden, names.region(only, false).c_str());
   }
 
   if (ImGui::SmallButton("+ New surface group")) {
