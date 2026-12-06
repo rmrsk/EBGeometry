@@ -4,8 +4,9 @@
 
 /**
  * @file   EBGeometry_LanguageEdit.hpp
- * @brief  Edits of a model's text: a param's value, a call's argument, a shape added, a node wrapped in an operation or
- *         taken out, a name changed. What a modeler builds a model with. Opt-in: EBGeometry.hpp does not include it.
+ * @brief  Edits of a model's text: a param's value, a call's argument, a shape added, a node wrapped in an operation,
+ *         taken out, moved or combined with others, a name changed, params moved and tidied. What a modeler builds a
+ *         model with. Opt-in: EBGeometry.hpp does not include it.
  * @author Robert Marskar
  */
 
@@ -58,6 +59,23 @@ struct TextEdit
    * @brief The text put there.
    */
   std::string m_text;
+};
+
+/**
+ * @brief The edits of a change that can be refused, and why: a param moved where something reads it before it is
+ * defined, a node moved into itself.
+ */
+struct EditResult
+{
+  /**
+   * @brief The edits, in the order TextEdit describes; none when refused, or when nothing changes.
+   */
+  std::vector<TextEdit> m_edits;
+
+  /**
+   * @brief Why the change is refused, in words; "" when it is not.
+   */
+  std::string m_refusal;
 };
 
 /**
@@ -244,6 +262,142 @@ template <class T>
 [[nodiscard]] EBGEOMETRY_HOST
 std::optional<TextEdit>
 removeParam(const Model<T>& a_model, std::string_view a_name);
+
+/**
+ * @brief Change a param: its name, its value, its group and its description, in one edit of its line.
+ * @details A new name is changed wherever the param is read (usesOf()). A new group moves the line to the end of that
+ * group's block, or to a block of its own after the last param when the file has none of that group (as addParam()
+ * places one); a block the line leaves empty goes with its heading. The description is the comment ending the line.
+ * @tparam T Precision.
+ * @param[in] a_model       The model.
+ * @param[in] a_name        The param.
+ * @param[in] a_newName     Its name afterwards (a_name to keep it).
+ * @param[in] a_value       Its value, as text in the language.
+ * @param[in] a_group       Its group, "" for none.
+ * @param[in] a_description Its description, "" for none.
+ * @return The edits; refused when no file of the model defines the param, the new name is not a name, is reserved or
+ * is taken, a group or a description spans lines, or the line would be read before it is defined, or would read a
+ * value defined after it.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+EditResult
+editParam(const Model<T>&  a_model,
+          std::string_view a_name,
+          std::string_view a_newName,
+          std::string_view a_value,
+          std::string_view a_group,
+          std::string_view a_description);
+
+/**
+ * @brief Move a param's line into a group: before another param of that group, or at the group's end.
+ * @details Into a group the file has not yet, as a block of its own after the last param. A block the line leaves
+ * empty goes with its heading.
+ * @tparam T Precision.
+ * @param[in] a_model  The model.
+ * @param[in] a_name   The param.
+ * @param[in] a_group  The group, "" for the params with no heading.
+ * @param[in] a_before The param of that group it goes before; "" for the group's end.
+ * @return The edits; none when it is there already. Refused when no file defines the param, a_before is not a param of
+ * that group, or the line would be read before it is defined, or would read a value defined after it.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+EditResult
+moveParam(const Model<T>& a_model, std::string_view a_name, std::string_view a_group, std::string_view a_before);
+
+/**
+ * @brief Gather the params of the model's own file into one block per group, where the first param block is.
+ * @details The groups go in the order they first appear and keep the order of their params; the params with no
+ * group are a group like the others. A group that reads a param of a group after it goes after that group. The lines
+ * between the param blocks that are not params (values, comments) stay, after the params, in their order.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @return The edits; none when the params are tidy already. Refused when two groups read each other's params, or a
+ * param reads a value written between the param blocks.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+EditResult
+tidyParams(const Model<T>& a_model);
+
+/**
+ * @brief Move a node: to another place among its combination's operands (or its overlay's regions), or into another
+ * combination or overlay.
+ * @details The node moves with what holds it up to its combination or overlay, as remove() takes it out (a sphere
+ * inside a translation moves with the translation), and a combination left with one operand becomes it. A node of a
+ * named value moves only its name. Into an overlay, an operand becomes a region named after its value (else region1,
+ * region2, ...); out of an overlay into a combination, a region's shape becomes an operand; a region moved between
+ * overlays keeps its name and material.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_node  The node (ExprIndex's numbering).
+ * @param[in] a_into  The combination or overlay it goes into (ExprIndex's numbering): what holds it, to reorder.
+ * @param[in] a_index Its place among a_into's operands (regions) afterwards; past the last, at the end.
+ * @return The edits. Refused for the object itself, a node in no combination or overlay, a difference's first operand
+ * (or a place before it), a node into itself or a node under it, a target that is neither a combination nor an
+ * overlay, a value used where it is not yet defined, and an overlay's last region.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+EditResult
+moveNode(const Model<T>& a_model, uint32_t a_node, uint32_t a_into, uint32_t a_index);
+
+/**
+ * @brief Add a part: `name = call` as a value the object does not use, after the values before the object's
+ * statement. In an empty model (Model::hasObject()), it becomes the object, as addShape() makes it.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_call  The shape's call, as text (callText()).
+ * @param[in] a_name  The value's name.
+ * @return The edit; nothing when the name is not a name, is reserved, or is already a value's or a region's.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<TextEdit>
+addValue(const Model<T>& a_model, std::string_view a_call, std::string_view a_name);
+
+/**
+ * @brief The parts of a model: the values that are shapes, that no node of the object is made from and that no other
+ * value reads (a label statement on one does not count).
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @return Their names, in file order.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::vector<std::string>
+unusedValues(const Model<T>& a_model);
+
+/**
+ * @brief Combine shapes: nodes of the object and parts by name, into `operation(first, others..., parts...,
+ * arguments...)`.
+ * @details The combination goes where the first node is (node 0: the object becomes the combination); the other
+ * nodes are taken out of where they are, as remove() takes them out. With no node, it is a new value (named
+ * a_name, else after the operation: union1, union2, ...), placed as addValue() places one. With a name and nodes, it
+ * is defined as that value, and the name goes where the first node is.
+ * @tparam T Precision.
+ * @param[in] a_model     The model.
+ * @param[in] a_nodes     The nodes (ExprIndex's numbering), the first where the combination goes.
+ * @param[in] a_values    The parts, by name (unusedValues()).
+ * @param[in] a_operation The combination's built-in (a union, an intersection, a difference: the first shape is the
+ * one the others are taken from).
+ * @param[in] a_name      The value it is defined as; "" for none.
+ * @param[in] a_arguments Its other arguments in order, each a key ("" for a positional one) and its value as text.
+ * @return The edits. Refused when the operation is not a combination, fewer than two shapes are given, a part is not a
+ * value, the name is not a name or is taken, a node is under another one given, a node other than the first is the
+ * object, a difference's first operand or in no combination or overlay, or a shape would be used where it is not yet
+ * defined.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+EditResult
+combine(const Model<T>&                                         a_model,
+        const std::vector<uint32_t>&                            a_nodes,
+        const std::vector<std::string>&                         a_values,
+        std::string_view                                        a_operation,
+        std::string_view                                        a_name,
+        const std::vector<std::pair<std::string, std::string>>& a_arguments);
 
 /**
  * @brief Make the object's top level regions: `object union(a, b, c)` becomes an overlay with a region for each

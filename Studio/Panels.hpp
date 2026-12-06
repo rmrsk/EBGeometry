@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -61,6 +62,30 @@ struct TreeNode
   uint32_t    m_end         = 0;
   uint32_t    m_line        = 0;
   uint32_t    m_numSurfaces = 0;
+
+  // Whether shapes can go into it: a combination or an overlay.
+  bool
+  holdsShapes() const
+  {
+    for (const char* kind : {"Union", "Intersection", "SmoothUnion", "SmoothIntersection", "Overlay"}) {
+      if (m_operation == kind || m_operation.rfind(std::string(kind) + " ", 0) == 0) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+};
+
+// What the CSG tree pane was asked: a node clicked (with Ctrl, to add it to the nodes marked, or take it out), or a
+// node dragged onto another: into it, at m_index among its operands.
+struct TreeAction
+{
+  uint32_t m_clicked = NoNode;
+  bool     m_ctrl    = false;
+  uint32_t m_moved   = NoNode;
+  uint32_t m_into    = NoNode;
+  uint32_t m_index   = 0;
 };
 
 // A param of the model, as the Parameters pane shows it: its name, its value as text, its type ("number", "vector",
@@ -92,6 +117,9 @@ struct ModelPanes
   uint32_t                 m_numRegions = 0;
   std::vector<ParamItem>   m_params;
   std::string              m_units;
+
+  // The parts: values that are shapes the object does not use (yet), by name.
+  std::vector<std::string> m_parts;
 
   // Whether the model is empty (no object yet): the frame shows how to begin.
   bool m_empty = false;
@@ -1084,16 +1112,29 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 }
 
 // The model's params, by group (the comment heading their block in the text), each row its name (its description as a
-// tooltip; double-clicked, renamed wherever it is read), its value and where it is read. A number or a vector is
-// dragged (or typed, with Ctrl + click), true or false ticked, anything else typed and written with Enter. While a
-// value is dragged, the model is read with it (the session's live params); once let go, it is written into the text, as
-// one step undo takes back. A param read nowhere can be removed. A param written in another file than the document's
-// own, or set on the command line, is shown but not changed. Returns whether a new param is asked for; a_note gets why a
-// write failed.
+// tooltip; double-clicked, edited in the Parameter dialog; dragged onto another param, moved before it, or onto a
+// group's heading, to the group's end), its value and where it is read. A number or a vector is dragged (or typed, with
+// Ctrl + click), true or false ticked, anything else typed and written with Enter. While a value is dragged, the model
+// is read with it (the session's live params); once let go, it is written into the text, as one step undo takes back.
+// A param read nowhere can be removed; Tidy gathers the params into a block per group. A param written in another file
+// than the document's own, or set on the command line, is shown but not changed. Returns whether a new param is asked
+// for; a_edit gets the param double-clicked, a_note why a write failed.
 inline bool
-paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::string& a_note)
+paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::string& a_note, std::string& a_edit)
 {
   const bool asked = ImGui::SmallButton("+ New parameter");
+
+  bool tidy = false;
+
+  if (!a_params.empty()) {
+    ImGui::SameLine();
+
+    tidy = ImGui::SmallButton("Tidy");
+
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("Gather the params into one block per group (Model > Tidy parameters)");
+    }
+  }
 
   if (a_params.empty()) {
     ImGui::TextDisabled("The model has no params");
@@ -1121,6 +1162,34 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
     }
   };
 
+  if (tidy) {
+    Build tidied;
+
+    tidied.m_action = Build::Action::TidyParams;
+
+    build(tidied);
+  }
+
+  // A param dropped into a group, before another param ("" for the group's end).
+  const auto dropped = [&](const std::string& a_group, const std::string& a_before) {
+    if (!ImGui::BeginDragDropTarget()) {
+      return;
+    }
+
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ebgstudio param")) {
+      Build move;
+
+      move.m_action = Build::Action::MoveParam;
+      move.m_name   = std::string(static_cast<const char*>(payload->Data));
+      move.m_group  = a_group;
+      move.m_param  = a_before;
+
+      build(move);
+    }
+
+    ImGui::EndDragDropTarget();
+  };
+
   // The groups, in the order they first appear.
   std::vector<std::string> groups;
 
@@ -1133,7 +1202,13 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
   for (const std::string& group : groups) {
     ImGui::PushID(group.c_str());
 
-    if (!group.empty() && !ImGui::CollapsingHeader(group.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+    const bool shown = group.empty() || ImGui::CollapsingHeader(group.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+
+    if (!group.empty()) {
+      dropped(group, "");
+    }
+
+    if (!shown) {
       ImGui::PopID();
 
       continue;
@@ -1157,22 +1232,23 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
       ImGui::PushID(param.m_name.c_str());
       ImGui::TableNextRow();
 
-      // The name, renamed by a double-click.
+      // The name: double-clicked, edited; dragged, moved.
       ImGui::TableNextColumn();
 
-      bool clicked = false;
-
       if (param.m_editable) {
-        if (const auto to = PanelsDetail::renamable(param.m_name, "param " + param.m_name, false, clicked)) {
-          Build rename;
+        ImGui::Selectable(param.m_name.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
 
-          rename.m_action = Build::Action::Rename;
-          rename.m_rename = Build::Renamed::Param;
-          rename.m_name   = param.m_name;
-          rename.m_value  = *to;
-
-          build(rename);
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+          a_edit = param.m_name;
         }
+
+        if (ImGui::BeginDragDropSource()) {
+          ImGui::SetDragDropPayload("ebgstudio param", param.m_name.c_str(), param.m_name.size() + 1);
+          ImGui::Text("%s", param.m_name.c_str());
+          ImGui::EndDragDropSource();
+        }
+
+        dropped(param.m_group, param.m_name);
       }
       else {
         ImGui::TextUnformatted(param.m_name.c_str());
@@ -1281,14 +1357,21 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
 }
 
 // The model's CSG tree: each node of the object, what it does, the names its text gives it and where it is written. The
-// selected node is marked; a_reveal opens the path to it and scrolls to it. Returns the node clicked, NoNode for none.
-inline uint32_t
-treePane(const std::vector<TreeNode>& a_tree, const uint32_t a_selected, const bool a_reveal)
+// selected node and the nodes marked (Ctrl + click) are marked; a_reveal opens the path to the selected one and scrolls
+// to it. A node dragged onto a combination or an overlay goes into it, at its end; onto another node, before it, in the
+// combination or overlay holding that node. Returns what was clicked or dragged.
+inline TreeAction
+treePane(const std::vector<TreeNode>& a_tree,
+         const uint32_t               a_selected,
+         const std::vector<uint32_t>& a_marked,
+         const bool                   a_reveal)
 {
+  TreeAction action;
+
   if (a_tree.empty()) {
     ImGui::TextDisabled("No tree");
 
-    return NoNode;
+    return action;
   }
 
   // The children of each node, in order.
@@ -1313,7 +1396,43 @@ treePane(const std::vector<TreeNode>& a_tree, const uint32_t a_selected, const b
     }
   }
 
-  uint32_t clicked = NoNode;
+  // Where a node dropped on another goes: into a combination or an overlay, at its end; else before the node, in the
+  // nearest combination or overlay holding it.
+  const auto dropOn = [&](const uint32_t a_moved, const uint32_t a_target) {
+    action.m_moved = a_moved;
+
+    if (a_tree[a_target].holdsShapes()) {
+      action.m_into  = a_target;
+      action.m_index = static_cast<uint32_t>(children[a_target].size());
+
+      return;
+    }
+
+    uint32_t below = a_target;
+
+    for (uint32_t n = a_tree[a_target].m_parent; n != NoNode && n < a_tree.size(); n = a_tree[n].m_parent) {
+      if (a_tree[n].holdsShapes()) {
+        const auto at  = std::find(children[n].begin(), children[n].end(), below);
+        uint32_t   pos = static_cast<uint32_t>(at - children[n].begin());
+
+        // A node of the same holder moved down lands before the target once it is taken out.
+        const auto from = std::find(children[n].begin(), children[n].end(), a_moved);
+
+        if (from < at) {
+          pos--;
+        }
+
+        action.m_into  = n;
+        action.m_index = pos;
+
+        return;
+      }
+
+      below = n;
+    }
+
+    action.m_moved = NoNode;
+  };
 
   const auto draw = [&](const auto& a_self, const uint32_t a_node) -> void {
     const TreeNode& node  = a_tree[a_node];
@@ -1330,7 +1449,7 @@ treePane(const std::vector<TreeNode>& a_tree, const uint32_t a_selected, const b
       flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     }
 
-    if (a_node == a_selected) {
+    if (a_node == a_selected || std::find(a_marked.begin(), a_marked.end(), a_node) != a_marked.end()) {
       flags |= ImGuiTreeNodeFlags_Selected;
     }
 
@@ -1342,7 +1461,26 @@ treePane(const std::vector<TreeNode>& a_tree, const uint32_t a_selected, const b
       ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<intptr_t>(a_node)), flags, "%s", label.c_str());
 
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-      clicked = a_node;
+      action.m_clicked = a_node;
+      action.m_ctrl    = ImGui::GetIO().KeyCtrl;
+    }
+
+    if (a_node != 0U && ImGui::BeginDragDropSource()) {
+      ImGui::SetDragDropPayload("ebgstudio node", &a_node, sizeof(a_node));
+      ImGui::Text("%s", label.c_str());
+      ImGui::EndDragDropSource();
+    }
+
+    if (ImGui::BeginDragDropTarget()) {
+      if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ebgstudio node")) {
+        uint32_t moved = NoNode;
+
+        std::memcpy(&moved, payload->Data, sizeof(moved));
+
+        dropOn(moved, a_node);
+      }
+
+      ImGui::EndDragDropTarget();
     }
 
     if (a_reveal && a_node == a_selected) {
@@ -1370,7 +1508,38 @@ treePane(const std::vector<TreeNode>& a_tree, const uint32_t a_selected, const b
     draw(draw, root);
   }
 
-  return clicked;
+  return action;
+}
+
+// The model's parts: the values that are shapes the object does not use, which Create > Combine combines with it. A
+// part clicked is ticked for Combine (or unticked).
+inline void
+partsPane(const std::vector<std::string>& a_parts, std::vector<std::string>& a_ticked)
+{
+  ImGui::SeparatorText("Parts");
+
+  if (a_parts.empty()) {
+    ImGui::TextDisabled("None: a shape made with no combination selected is a part");
+
+    return;
+  }
+
+  for (const std::string& part : a_parts) {
+    const auto ticked = std::find(a_ticked.begin(), a_ticked.end(), part);
+
+    if (ImGui::Selectable(part.c_str(), ticked != a_ticked.end())) {
+      if (ticked != a_ticked.end()) {
+        a_ticked.erase(ticked);
+      }
+      else {
+        a_ticked.push_back(part);
+      }
+    }
+
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("Not drawn: the object does not use it. Create > Combine... combines it with the object");
+    }
+  }
 }
 
 // A text file of the model, with line numbers: the lines from a_first to a_last (from 1; 0 for none) are marked, and
