@@ -14,19 +14,21 @@ The panes stand side by side around the frame:
 * **The outliner**, on the left, in three tabs. *CSG tree*: each node of the object, what it does, and the names the
   text gives it; clicking one selects it and shows its line in the text, and clicking the model selects the node of
   what was clicked. *Regions*: the active domain, and each region shown, hidden or translucent, with its material and
-  color. *Surface groups*: what a
+  color (click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the
+  ``view`` block). *Surface groups*: what a
   click picks, what is picked and the ways to add it to the current group, the groups with their selectors, and what
   the surfaces are colored by (see below).
 * **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The inspector**, on the right: the selected node (what it does, its names, where it is written) and what is picked.
-  Under it, the settings: *Render* (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
+  Under it, *Parameters* (each param of the model, dragged or typed: the model follows while it is dragged, and the
+  value is written into the text when it is let go), *Render* (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
   and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU) and
   *Section plane*.
 
-The menus hold the rest: File (save the frame as an image, print the view, Quit or Ctrl + Q; Q and Escape do not
-close the window), Edit (undo, redo), View (the panes, the theme and the text size, the views), Create (surface
+The menus hold the rest: File (New, Open, Save, Save as, Close model; save the frame as an image, print the view, Quit
+or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and the text size, the views), Create (surface
 groups), Model (what a click picks, showing regions) and Help (the keys). The studio's own dark and light themes and
 Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at one ray per
 pixel; the theme, the text size, the panes' sizes and the render choices are kept between runs in
@@ -36,12 +38,21 @@ asks (a name to give, say) opens a dialog.
 Editing the files
 -----------------
 
-The window reads the model again whenever one of its files changes (an included file, or a mesh it reads), keeping the
-camera and what is shown (the settings, the section plane, the exploded view, the active domain, and the hidden regions
-whose names the new version still has); what is picked, probed or measured is cleared. Edit the model in any editor and
-save, and the window follows. A model with errors keeps
-the last one that read, and reports the first error in the messages; ``ebgstudio check`` lists them all. A background
-edited in the ``view`` block is applied when the file is saved; what B and F set in the window stays until it is.
+The window holds the model's file in memory: what the window writes into it (a param's value, a color, a surface
+group) and what is typed in its tab (tick *Edit* to type in it; the model is read again once typing pauses) change the
+text there, and File > Save (Ctrl + S) writes it. Its name in the title is marked while it has unsaved changes, and a
+copy of them is kept in a hidden file beside it (``.model.ebg.backup``), offered back when the model is opened again
+after the window was closed without saving. Ctrl + Z and Ctrl + Y undo and redo each change the window writes (typing
+in the text has the field's own undo). Quitting, opening
+another model or closing this one asks first to save what is unsaved. ``ebgstudio`` with no model opens the window
+empty: File > New starts a model, File > Open (Ctrl + O) opens one.
+
+The window also reads the model again whenever one of its files changes on disk (an included file, or a mesh it
+reads), keeping the camera and what is shown (the settings, the section plane, the exploded view, the active domain,
+and the hidden regions whose names the new version still has); what is picked, probed or measured is cleared. Edit
+the model in any editor and save, and the window follows. When the model's own file changes on disk while the window
+holds unsaved changes, it asks which to keep. A model with errors keeps the last one that read, and reports the
+first error in the messages; ``ebgstudio check`` lists them all.
 
 Making surface groups
 ---------------------
