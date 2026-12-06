@@ -1,0 +1,1565 @@
+// SPDX-FileCopyrightText: 2026 Robert Marskar <robert.marskar@sintef.no>
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// ebgstudio's window: a menu bar, panes side by side and a status bar around a Render::Viewer's frame, in Dear ImGui
+// drawn through SDL2's renderer. On the left the outliner (the CSG tree, the regions, the surface groups), on the right
+// the inspector of what is selected over the render and section settings, under the frame the model's text and the
+// messages. No pane covers the frame: the viewer renders at the size of the space left to it. Input over the frame goes
+// to the viewer, through the library's own key bindings; the rest to the panes. The window lives across the model's
+// reloads.
+
+#ifndef EBGEOMETRY_STUDIO_WINDOW_HPP
+#define EBGEOMETRY_STUDIO_WINDOW_HPP
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "imgui.h"
+#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdlrenderer2.h"
+
+#include "EBGeometry.hpp"
+#include "Panels.hpp"
+#include "Theme.hpp"
+
+// The fonts, compiled into the binary (the GNUmakefile makes _deps/studio-fonts.cpp from the pinned font files): Inter
+// for the panes, JetBrains Mono for the model's text and the messages.
+extern const char StudioInter_compressed_data_base85[];
+extern const char StudioMono_compressed_data_base85[];
+
+namespace Studio {
+
+// The window, its renderer and its ImGui context, open from construction to destruction.
+class Window
+{
+public:
+  // Open a window of a size, in screen units; ok() says whether it opened.
+  Window(const int a_width, const int a_height)
+  {
+    SDL_SetMainReady();
+
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+      std::printf("ebgstudio: the window could not start SDL (%s)\n", SDL_GetError());
+
+      return;
+    }
+
+    m_window = SDL_CreateWindow("ebgstudio",
+                                SDL_WINDOWPOS_CENTERED,
+                                SDL_WINDOWPOS_CENTERED,
+                                a_width,
+                                a_height,
+                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    m_screen = (m_window != nullptr) ? SDL_CreateRenderer(m_window, -1, SDL_RENDERER_ACCELERATED) : nullptr;
+
+    if (m_screen == nullptr) {
+      std::printf("ebgstudio: the window could not open (%s)\n", SDL_GetError());
+
+      return;
+    }
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+
+    ImGuiIO& io = ImGui::GetIO();
+
+    // The layout is the window's own (nothing is moved, or kept between runs), and keys go to the viewer unless a
+    // pane's field is being typed in: ImGui's keyboard navigation would keep them whenever a pane has the focus.
+    io.IniFilename                       = nullptr;
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
+
+    ImGui::StyleColorsDark();
+
+    // The display's content scale, as its DPI gives it: a monitor that reports no real size (1 mm across, say) gives an
+    // absurd one, which would draw every pane far larger than the window, so only a plausible one is taken.
+    const float reported = ImGui_ImplSDL2_GetContentScaleForDisplay(0);
+
+    m_dpi = (reported >= 1.0F && reported <= 3.0F) ? reported : 1.0F;
+
+    // The fonts, at the size the panes are laid out for; the user's text size scales them.
+    m_sans = io.Fonts->AddFontFromMemoryCompressedBase85TTF(StudioInter_compressed_data_base85, FontSize);
+    m_mono = io.Fonts->AddFontFromMemoryCompressedBase85TTF(StudioMono_compressed_data_base85, FontSize);
+
+    ImGui::GetStyle().FontSizeBase = FontSize;
+
+    // The user's choices from the last run, then the theme.
+    loadSettings();
+
+    ImGui::GetStyle().FontScaleMain = m_textScale;
+
+    applyTheme(m_theme, m_dpi);
+
+    m_left *= m_dpi;
+    m_right *= m_dpi;
+    m_bottom *= m_dpi;
+    m_upper *= m_dpi;
+
+    ImGui_ImplSDL2_InitForSDLRenderer(m_window, m_screen);
+    ImGui_ImplSDLRenderer2_Init(m_screen);
+
+    m_ok = true;
+  }
+
+  Window(const Window&) = delete;
+  Window&
+  operator=(const Window&) = delete;
+
+  ~Window()
+  {
+    if (m_ok) {
+      saveSettings();
+
+      ImGui_ImplSDLRenderer2_Shutdown();
+      ImGui_ImplSDL2_Shutdown();
+      ImGui::DestroyContext();
+    }
+
+    if (m_frame != nullptr) {
+      SDL_DestroyTexture(m_frame);
+    }
+
+    if (m_colorbar != nullptr) {
+      SDL_DestroyTexture(m_colorbar);
+    }
+
+    if (m_screen != nullptr) {
+      SDL_DestroyRenderer(m_screen);
+    }
+
+    if (m_window != nullptr) {
+      SDL_DestroyWindow(m_window);
+    }
+
+    SDL_Quit();
+  }
+
+  // The user's choices of how to render, given to settings: the last run's, else one ray per pixel, with shadows and
+  // ambient occlusion. The library's defaults are for a finished picture; a model being edited is better served by a
+  // frame that is ready at once.
+  template <class T>
+  void
+  renderChoices(EBGeometry::Render::Settings<T>& a_settings) const
+  {
+    a_settings.m_shadows       = m_shadows;
+    a_settings.m_occlusion     = m_occlusion;
+    a_settings.m_supersampling = m_raysPerSide;
+  }
+
+  // The look of the backdrop and the floor that goes with the theme: a dark grid under a dark theme, a light grid
+  // under a light one.
+  EBGeometry::Render::Look
+  themeLook() const noexcept
+  {
+    const bool dark = m_theme == Theme::StudioDark || m_theme == Theme::ImGuiDark;
+
+    return dark ? EBGeometry::Render::Look::DarkGrid : EBGeometry::Render::Look::LightGrid;
+  }
+
+  // Whether the floor follows the theme when it changes: when the model's view block gives no look of its own.
+  void
+  followTheme(const bool a_follow) noexcept
+  {
+    m_lookFollows = a_follow;
+  }
+
+  // Whether the window opened.
+  bool
+  ok() const noexcept
+  {
+    return m_ok;
+  }
+
+  // Run a viewer in the window until it closes (false) or the hooks ask to reload (true).
+  template <class S>
+  bool
+  run(EBGeometry::Render::Viewer<S>&                                          a_viewer,
+      EBGeometry::Render::ViewerDetail::Hooks<EBGeometry::ShapePrecision<S>>& a_hooks,
+      const ModelPanes&                                                       a_model)
+  {
+    using namespace EBGeometry;
+
+    ImGuiIO& io = ImGui::GetIO();
+
+    readSources(a_model.m_files);
+
+    if (m_node >= a_model.m_tree.size()) {
+      m_node = NoNode;
+    }
+
+    m_picked = NoNode;
+    m_fitW   = 0;
+    m_fitH   = 0;
+
+    // The viewer's frame number shown (a new viewer, or a reload, uploads its frame again).
+    uint64_t shown = uint64_t(-1);
+
+    // Whether a button's press went to the viewer, so that its release does too.
+    bool pressed[3] = {false, false, false};
+
+    while (a_viewer.running() && !m_quit) {
+      if (a_hooks.m_reload && a_hooks.m_reload()) {
+        return true;
+      }
+
+      // Wait a little for the first event, then take every one that is queued.
+      SDL_Event event;
+
+      bool got = SDL_WaitEventTimeout(&event, 16) != 0;
+
+      while (got) {
+        ImGui_ImplSDL2_ProcessEvent(&event);
+
+        const Render::Modifiers mods = Render::ViewerDetail::modifiersOf(Uint16(SDL_GetModState()));
+
+        switch (event.type) {
+        case SDL_QUIT: {
+          return false;
+        }
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP: {
+          const int which = (event.button.button == SDL_BUTTON_LEFT)     ? 0
+                            : (event.button.button == SDL_BUTTON_MIDDLE) ? 1
+                            : (event.button.button == SDL_BUTTON_RIGHT)  ? 2
+                                                                         : -1;
+
+          if (which < 0) {
+            break;
+          }
+
+          const Render::Button button = (which == 0)   ? Render::Button::Left
+                                        : (which == 1) ? Render::Button::Middle
+                                                       : Render::Button::Right;
+          const ImVec2         at     = inFrame(float(event.button.x), float(event.button.y));
+
+          if (event.type == SDL_MOUSEBUTTONDOWN && m_overFrame) {
+            a_viewer.pointerDown(at.x, at.y, button, mods);
+
+            pressed[which] = true;
+          }
+          else if (event.type == SDL_MOUSEBUTTONUP && pressed[which]) {
+            a_viewer.pointerUp(at.x, at.y, button, mods, event.button.clicks);
+
+            pressed[which] = false;
+          }
+
+          break;
+        }
+        case SDL_MOUSEMOTION: {
+          if (m_overFrame || pressed[0] || pressed[1] || pressed[2]) {
+            const ImVec2 at = inFrame(float(event.motion.x), float(event.motion.y));
+
+            a_viewer.pointerMove(at.x, at.y, mods);
+          }
+
+          break;
+        }
+        case SDL_MOUSEWHEEL: {
+          if (m_overFrame && event.wheel.y != 0) {
+            int mouseX = 0;
+            int mouseY = 0;
+
+            SDL_GetMouseState(&mouseX, &mouseY);
+
+            const ImVec2 at = inFrame(float(mouseX), float(mouseY));
+
+            a_viewer.wheel(at.x, at.y, event.wheel.y, mods);
+          }
+
+          break;
+        }
+        case SDL_TEXTINPUT: {
+          if (a_viewer.wantsText() && !io.WantTextInput) {
+            a_viewer.text(event.text.text);
+          }
+
+          break;
+        }
+        case SDL_KEYDOWN: {
+          Render::Key key = Render::Key::A;
+
+          if (io.WantCaptureKeyboard || !Render::ViewerDetail::keyOf(event.key.keysym, key)) {
+            break;
+          }
+
+          const Render::Modifiers held = Render::ViewerDetail::modifiersOf(event.key.keysym.mod);
+
+          // The studio closes only from File > Quit, Ctrl + Q or the window's own close: the viewer's Q and Escape
+          // do not close it (Escape still leaves a question the viewer asks).
+          if (key == Render::Key::Q && held.m_ctrl) {
+            m_quit = true;
+          }
+          else if (key == Render::Key::Q || (key == Render::Key::Escape && !a_viewer.wantsText())) {
+            break;
+          }
+          else {
+            a_viewer.key(key, held);
+          }
+
+          break;
+        }
+        default: {
+          break;
+        }
+        }
+
+        got = SDL_PollEvent(&event) != 0;
+      }
+
+      if (!a_viewer.running()) {
+        break;
+      }
+
+      (void)a_viewer.update();
+
+      // The choices of how to render, kept for the next run.
+      m_shadows     = a_viewer.settings().m_shadows;
+      m_occlusion   = a_viewer.settings().m_occlusion;
+      m_raysPerSide = a_viewer.settings().m_supersampling;
+
+      for (const std::string& message : a_viewer.takeMessages()) {
+        std::printf("ebgstudio: %s\n", message.c_str());
+
+        m_log.push_back(message);
+      }
+
+      std::fflush(stdout);
+
+      // The frame, uploaded when it changed.
+      if (a_viewer.frameNumber() != shown) {
+        const Render::Image& image = a_viewer.frame();
+
+        shown = a_viewer.frameNumber();
+
+        if (image.m_width > 0U && image.m_height > 0U) {
+          if (m_frame == nullptr || m_frameW != int(image.m_width) || m_frameH != int(image.m_height)) {
+            if (m_frame != nullptr) {
+              SDL_DestroyTexture(m_frame);
+            }
+
+            m_frameW = int(image.m_width);
+            m_frameH = int(image.m_height);
+            m_frame =
+              SDL_CreateTexture(m_screen, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, m_frameW, m_frameH);
+          }
+
+          SDL_UpdateTexture(m_frame, nullptr, image.m_pixels.data(), 4 * m_frameW);
+        }
+      }
+
+      // A new pick selects its level's node in the tree and in the text.
+      const auto     selection = a_viewer.selection();
+      const uint32_t picked    = selection.m_pieces.empty() ? NoNode : selection.m_pieces.back().m_node;
+
+      if (picked != m_picked) {
+        m_picked = picked;
+
+        if (picked < a_model.m_tree.size()) {
+          select(a_model.m_tree, picked);
+        }
+      }
+
+      // A theme or a text size chosen last frame (the style changes between frames only).
+      if (m_restyle) {
+        m_restyle = false;
+
+        ImGui::GetStyle().FontScaleMain = m_textScale;
+
+        applyTheme(m_theme, m_dpi);
+
+        // The floor goes with the theme, unless the model gives its own look.
+        if (m_lookFollows) {
+          Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
+
+          Render::setLook(settings, this->themeLook());
+          a_viewer.setSettings(settings);
+        }
+      }
+
+      // What was asked to be shown last frame (a node clicked in a pane drawn before another) is shown this one.
+      m_reveal  = m_pending;
+      m_pending = false;
+
+      ImGui_ImplSDLRenderer2_NewFrame();
+      ImGui_ImplSDL2_NewFrame();
+      ImGui::NewFrame();
+
+      menuBar(a_viewer);
+      layout(a_viewer, a_model);
+      statusBar(a_viewer);
+      question(a_viewer);
+
+      if (m_showKeys) {
+        ImGui::SetNextWindowSize(ImVec2(460.0F, 500.0F), ImGuiCond_FirstUseEver);
+
+        if (ImGui::Begin("Keys", &m_showKeys)) {
+          keysPane(a_viewer);
+        }
+
+        ImGui::End();
+      }
+
+      ImGui::Render();
+
+      // The viewer renders at the size of the space the panes leave the frame.
+      fit(a_viewer);
+
+      SDL_RenderSetScale(m_screen, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+      const ImVec4 behind = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+
+      SDL_SetRenderDrawColor(
+        m_screen, Uint8(255.0F * behind.x), Uint8(255.0F * behind.y), Uint8(255.0F * behind.z), 255);
+      SDL_RenderClear(m_screen);
+
+      ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), m_screen);
+
+      SDL_RenderPresent(m_screen);
+
+      // The title: the model's name. The program's notes (what was written, why not) go to the messages.
+      const std::string note = a_hooks.m_note ? a_hooks.m_note() : std::string();
+
+      if (note != m_note) {
+        m_note = note;
+
+        if (!note.empty()) {
+          std::printf("ebgstudio: %s\n", note.c_str());
+
+          m_log.push_back(note);
+        }
+      }
+
+      const std::string title = a_model.m_name + " - ebgstudio";
+
+      if (title != m_title) {
+        m_title = title;
+
+        SDL_SetWindowTitle(m_window, title.c_str());
+      }
+    }
+
+    return false;
+  }
+
+private:
+  // The text's size at a text scale of 1, in screen units.
+  static constexpr float FontSize = 15.0F;
+
+  // Where the user's choices are kept between runs: $XDG_CONFIG_HOME/ebgstudio/studio.conf, or ~/.config/...; empty
+  // for nowhere.
+  static std::filesystem::path
+  settingsPath()
+  {
+    const char* config = std::getenv("XDG_CONFIG_HOME");
+    const char* home   = std::getenv("HOME");
+
+    if (config != nullptr && *config != '\0') {
+      return std::filesystem::path(config) / "ebgstudio" / "studio.conf";
+    }
+
+    if (home != nullptr && *home != '\0') {
+      return std::filesystem::path(home) / ".config" / "ebgstudio" / "studio.conf";
+    }
+
+    return {};
+  }
+
+  // Read the user's choices (the theme, the text's scale, the panes shown and their sizes); a missing or unreadable
+  // file leaves the defaults.
+  void
+  loadSettings()
+  {
+    const std::filesystem::path path = settingsPath();
+
+    std::ifstream in(path);
+    std::string   key;
+    std::string   equals;
+    float         value = 0.0F;
+
+    while (in >> key >> equals >> value) {
+      if (key == "theme" && value >= 0.0F && int(value) < NumThemes) {
+        m_theme = Theme(int(value));
+      }
+      else if (key == "text_scale") {
+        m_textScale = std::clamp(value, MinTextScale, MaxTextScale);
+      }
+      else if (key == "outliner_width") {
+        m_left = value;
+      }
+      else if (key == "inspector_width") {
+        m_right = value;
+      }
+      else if (key == "source_height") {
+        m_bottom = value;
+      }
+      else if (key == "inspector_height") {
+        m_upper = value;
+      }
+      else if (key == "outliner") {
+        m_showOutliner = value != 0.0F;
+      }
+      else if (key == "inspector") {
+        m_showInspector = value != 0.0F;
+      }
+      else if (key == "source") {
+        m_showSource = value != 0.0F;
+      }
+      else if (key == "shadows") {
+        m_shadows = value != 0.0F;
+      }
+      else if (key == "ambient_occlusion") {
+        m_occlusion = value != 0.0F;
+      }
+      else if (key == "rays_per_side" && value >= 1.0F && value <= 64.0F) {
+        m_raysPerSide = uint32_t(value);
+      }
+    }
+  }
+
+  // Write the user's choices, the panes' sizes independent of the display's scale.
+  void
+  saveSettings() const
+  {
+    const std::filesystem::path path = settingsPath();
+
+    if (path.empty()) {
+      return;
+    }
+
+    std::error_code made;
+
+    std::filesystem::create_directories(path.parent_path(), made);
+
+    std::ofstream out(path);
+
+    out << "theme = " << int(m_theme) << "\n"
+        << "text_scale = " << m_textScale << "\n"
+        << "outliner_width = " << m_left / m_dpi << "\n"
+        << "inspector_width = " << m_right / m_dpi << "\n"
+        << "source_height = " << m_bottom / m_dpi << "\n"
+        << "inspector_height = " << m_upper / m_dpi << "\n"
+        << "outliner = " << int(m_showOutliner) << "\n"
+        << "inspector = " << int(m_showInspector) << "\n"
+        << "source = " << int(m_showSource) << "\n"
+        << "shadows = " << int(m_shadows) << "\n"
+        << "ambient_occlusion = " << int(m_occlusion) << "\n"
+        << "rays_per_side = " << m_raysPerSide << "\n";
+  }
+
+  // A point of the window (screen units) in the frame's pixels.
+  ImVec2
+  inFrame(const float a_x, const float a_y) const
+  {
+    return ImVec2((a_x - m_frameAt.x) * m_scale, (a_y - m_frameAt.y) * m_scale);
+  }
+
+  // Give the viewer the frame's size in pixels, when it changed, with the pixels per screen unit (2 on a high-DPI
+  // display).
+  template <class S>
+  void
+  fit(EBGeometry::Render::Viewer<S>& a_viewer)
+  {
+    int pixelsW = 1;
+    int pixelsH = 1;
+    int unitsW  = 1;
+    int unitsH  = 1;
+
+    SDL_GetRendererOutputSize(m_screen, &pixelsW, &pixelsH);
+    SDL_GetWindowSize(m_window, &unitsW, &unitsH);
+
+    m_scale = float(std::max(pixelsH, 1)) / float(std::max(unitsH, 1));
+
+    const uint32_t width  = uint32_t(std::max(m_frameSize.x * m_scale, 1.0F));
+    const uint32_t height = uint32_t(std::max(m_frameSize.y * m_scale, 1.0F));
+
+    if (width != m_fitW || height != m_fitH) {
+      m_fitW = width;
+      m_fitH = height;
+
+      a_viewer.resize(width, height, m_scale);
+    }
+  }
+
+  static bool
+  endsWith(const std::string& a_text, const std::string& a_end)
+  {
+    return a_text.size() >= a_end.size() && a_text.compare(a_text.size() - a_end.size(), a_end.size(), a_end) == 0;
+  }
+
+  // Read the model's text files for the source pane (the meshes among the files read are left out), keeping the tab
+  // shown.
+  void
+  readSources(const std::vector<std::string>& a_files)
+  {
+    const std::string shown = (m_file < m_sources.size()) ? m_sources[m_file].m_path : std::string();
+
+    m_sources.clear();
+
+    for (const std::string& path : a_files) {
+      if (endsWith(path, ".stl") || endsWith(path, ".obj") || endsWith(path, ".ply") || endsWith(path, ".vtk") ||
+          endsWith(path, ".STL") || endsWith(path, ".OBJ") || endsWith(path, ".PLY") || endsWith(path, ".VTK")) {
+        continue;
+      }
+
+      std::ifstream in(path, std::ios::binary);
+
+      if (!in) {
+        continue;
+      }
+
+      std::ostringstream text;
+
+      text << in.rdbuf();
+
+      const std::string bytes = text.str();
+
+      if (bytes.find('\0') != std::string::npos) {
+        continue;
+      }
+
+      SourceFile file;
+
+      const std::size_t slash = path.find_last_of("/\\");
+
+      file.m_path  = path;
+      file.m_label = (slash == std::string::npos) ? path : path.substr(slash + 1U);
+
+      std::size_t at = 0;
+
+      while (at <= bytes.size()) {
+        const std::size_t end = std::min(bytes.find('\n', at), bytes.size());
+
+        file.m_starts.push_back(uint32_t(at));
+        file.m_lines.push_back(bytes.substr(at, end - at));
+
+        at = end + 1U;
+      }
+
+      m_sources.push_back(std::move(file));
+    }
+
+    m_file = 0;
+
+    for (std::size_t f = 0; f < m_sources.size(); f++) {
+      m_file = (m_sources[f].m_path == shown) ? f : m_file;
+    }
+  }
+
+  // The source file a node is written in, or the number of files for none.
+  std::size_t
+  sourceOf(const TreeNode& a_node) const
+  {
+    for (std::size_t f = 0; f < m_sources.size(); f++) {
+      if (a_node.m_line > 0U && m_sources[f].m_path == a_node.m_file) {
+        return f;
+      }
+    }
+
+    return m_sources.size();
+  }
+
+  // Select a node: the tree opens to it and the text shows it.
+  void
+  select(const std::vector<TreeNode>& a_tree, const uint32_t a_node)
+  {
+    m_node    = a_node;
+    m_pending = true;
+
+    const std::size_t f = sourceOf(a_tree[a_node]);
+
+    if (f < m_sources.size()) {
+      m_file    = f;
+      m_pickTab = true;
+    }
+  }
+
+  // The node whose text holds a byte of a file most closely (the shortest span holding it), else the first written on
+  // its line; NoNode for none.
+  uint32_t
+  nodeAt(const std::vector<TreeNode>& a_tree, const std::size_t a_file, const uint32_t a_byte) const
+  {
+    const SourceFile& file   = m_sources[a_file];
+    const uint32_t    line   = file.lineOf(a_byte);
+    uint32_t          best   = NoNode;
+    uint32_t          length = uint32_t(-1);
+
+    for (uint32_t n = 0; n < a_tree.size(); n++) {
+      const TreeNode& node = a_tree[n];
+
+      if (node.m_line == 0U || node.m_file != file.m_path) {
+        continue;
+      }
+
+      // The line's text is in the node's, and the node's is shorter than the best's.
+      const uint32_t lineEnd = (line < file.m_starts.size()) ? file.m_starts[line] : uint32_t(-1);
+
+      if (node.m_begin < lineEnd && node.m_end > a_byte && node.m_end - node.m_begin < length) {
+        best   = n;
+        length = node.m_end - node.m_begin;
+      }
+    }
+
+    return best;
+  }
+
+  // The menu bar: the file, editing, what is shown, what can be made, the model, help.
+  template <class S>
+  void
+  menuBar(EBGeometry::Render::Viewer<S>& a_viewer)
+  {
+    using namespace EBGeometry;
+
+    if (!ImGui::BeginMainMenuBar()) {
+      return;
+    }
+
+    Render::Modifiers none;
+    Render::Modifiers ctrl;
+
+    ctrl.m_ctrl = true;
+
+    const bool picked = !a_viewer.selection().m_pieces.empty();
+
+    if (ImGui::BeginMenu("File")) {
+      if (ImGui::MenuItem("Save the frame as an image", "W")) {
+        a_viewer.key(Render::Key::W, none);
+      }
+
+      if (ImGui::MenuItem("Print the view as a view block", "C")) {
+        a_viewer.key(Render::Key::C, none);
+      }
+
+      ImGui::Separator();
+
+      if (ImGui::MenuItem("Quit", "Ctrl+Q")) {
+        m_quit = true;
+      }
+
+      ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Edit")) {
+      if (ImGui::MenuItem("Undo", "Ctrl+Z")) {
+        a_viewer.key(Render::Key::Z, ctrl);
+      }
+
+      if (ImGui::MenuItem("Redo", "Ctrl+Y")) {
+        a_viewer.key(Render::Key::Y, ctrl);
+      }
+
+      ImGui::Separator();
+
+      if (ImGui::MenuItem("Pick nothing", nullptr, false, picked)) {
+        a_viewer.act(Render::PanelAction::UnpickAll);
+      }
+
+      ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("View")) {
+      ImGui::MenuItem("Outliner", nullptr, &m_showOutliner);
+      ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
+      ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
+
+      if (ImGui::BeginMenu("Theme")) {
+        for (int t = 0; t < NumThemes; t++) {
+          if (ImGui::MenuItem(themeName(Theme(t)), nullptr, m_theme == Theme(t))) {
+            m_theme   = Theme(t);
+            m_restyle = true;
+          }
+
+          if (t == int(Theme::StudioLight)) {
+            ImGui::Separator();
+          }
+        }
+
+        ImGui::EndMenu();
+      }
+
+      if (ImGui::BeginMenu("Text size")) {
+        if (ImGui::MenuItem("Larger", nullptr, false, m_textScale < MaxTextScale)) {
+          m_textScale = std::min(m_textScale + 0.1F, MaxTextScale);
+          m_restyle   = true;
+        }
+
+        if (ImGui::MenuItem("Smaller", nullptr, false, m_textScale > MinTextScale)) {
+          m_textScale = std::max(m_textScale - 0.1F, MinTextScale);
+          m_restyle   = true;
+        }
+
+        if (ImGui::MenuItem("Default", nullptr, false, m_textScale != 1.0F)) {
+          m_textScale = 1.0F;
+          m_restyle   = true;
+        }
+
+        ImGui::EndMenu();
+      }
+
+      ImGui::Separator();
+
+      if (ImGui::MenuItem("Front", "1")) {
+        a_viewer.key(Render::Key::Digit1, none);
+      }
+
+      if (ImGui::MenuItem("Side", "2")) {
+        a_viewer.key(Render::Key::Digit2, none);
+      }
+
+      if (ImGui::MenuItem("Top", "3")) {
+        a_viewer.key(Render::Key::Digit3, none);
+      }
+
+      if (ImGui::MenuItem("Reset the camera", "R")) {
+        a_viewer.key(Render::Key::R, none);
+      }
+
+      ImGui::Separator();
+
+      if (ImGui::MenuItem("Slice view", "Z")) {
+        a_viewer.key(Render::Key::Z, none);
+      }
+
+      if constexpr (hasRegionVisibility<S>) {
+        if (ImGui::MenuItem("Exploded view", "Ctrl+E")) {
+          a_viewer.act(Render::PanelAction::Explode);
+        }
+
+        if (ImGui::MenuItem("Details")) {
+          a_viewer.act(Render::PanelAction::Details);
+        }
+      }
+
+      ImGui::EndMenu();
+    }
+
+    if constexpr (hasRegionVisibility<S>) {
+      if (ImGui::BeginMenu("Create")) {
+        if (ImGui::MenuItem("Surface group...")) {
+          a_viewer.act(Render::PanelAction::NewGroup);
+        }
+
+        ImGui::SeparatorText("Into the current surface group");
+
+        if (ImGui::MenuItem("What is picked", nullptr, false, picked)) {
+          a_viewer.act(Render::PanelAction::AddPicked);
+        }
+
+        if (ImGui::MenuItem("The picked pieces' whole surfaces", nullptr, false, picked)) {
+          a_viewer.act(Render::PanelAction::AddSurface);
+        }
+
+        if (ImGui::MenuItem("The picked pieces' regions", nullptr, false, picked)) {
+          a_viewer.act(Render::PanelAction::AddRegion);
+        }
+
+        if (ImGui::MenuItem("The surfaces in no group")) {
+          a_viewer.act(Render::PanelAction::AddRest);
+        }
+
+        ImGui::EndMenu();
+      }
+
+      if (ImGui::BeginMenu("Model")) {
+        if (ImGui::MenuItem("Pick surfaces")) {
+          a_viewer.act(Render::PanelAction::PickMode, 0U);
+        }
+
+        if (ImGui::MenuItem("Pick regions")) {
+          a_viewer.act(Render::PanelAction::PickMode, 1U);
+        }
+
+        if (ImGui::MenuItem("Pick the next piece in no group")) {
+          a_viewer.act(Render::PanelAction::NextUnassigned);
+        }
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Show every region")) {
+          a_viewer.act(Render::PanelAction::ShowAllRegions);
+        }
+
+        if (a_viewer.names().getNumDomains() > 0U && ImGui::MenuItem("Show only the active domain")) {
+          a_viewer.act(Render::PanelAction::OnlyDomain);
+        }
+
+        if (ImGui::MenuItem("Make every surface opaque")) {
+          a_viewer.act(Render::PanelAction::MakeOpaque);
+        }
+
+        ImGui::EndMenu();
+      }
+    }
+
+    if (ImGui::BeginMenu("Help")) {
+      ImGui::MenuItem("Keys", nullptr, &m_showKeys);
+      ImGui::EndMenu();
+    }
+
+    ImGui::EndMainMenuBar();
+  }
+
+  // A bar to drag between two panes: across (a vertical bar, moved by the mouse's x) or down. a_sign is +1 when the
+  // extent grows as the mouse moves right or down, -1 the other way.
+  static void
+  splitter(const char* a_id, const bool a_across, const ImVec2 a_size, float& a_extent, const float a_sign)
+  {
+    ImGui::InvisibleButton(a_id, a_size);
+
+    const bool active = ImGui::IsItemActive();
+
+    if (active || ImGui::IsItemHovered()) {
+      ImGui::SetMouseCursor(a_across ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+    }
+
+    if (active) {
+      a_extent += a_sign * (a_across ? ImGui::GetIO().MouseDelta.x : ImGui::GetIO().MouseDelta.y);
+    }
+
+    ImGui::GetWindowDrawList()->AddRectFilled(
+      ImGui::GetItemRectMin(),
+      ImGui::GetItemRectMax(),
+      ImGui::GetColorU32(active ? ImGuiCol_SeparatorActive : ImGuiCol_Separator));
+  }
+
+  // The panes, side by side under the menu bar and over the status bar, around the frame.
+  template <class S>
+  void
+  layout(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float          bar      = ImGui::GetFrameHeight();
+    const float          status   = ImGui::GetFrameHeightWithSpacing();
+    const float          gap      = 5.0F * ImGui::GetStyle().FontScaleDpi;
+    const ImVec2         at(viewport->Pos.x, viewport->Pos.y + bar);
+    const ImVec2         size(viewport->Size.x, std::max(viewport->Size.y - bar - status, 1.0F));
+
+    // Each pane keeps a sensible size whatever the window's.
+    const float least = 120.0F * ImGui::GetStyle().FontScaleDpi;
+
+    m_left   = std::clamp(m_left, least, std::max(least, 0.4F * size.x));
+    m_right  = std::clamp(m_right, least, std::max(least, 0.4F * size.x));
+    m_bottom = std::clamp(m_bottom, 0.5F * least, std::max(0.5F * least, 0.7F * size.y));
+    m_upper  = std::clamp(m_upper, 0.5F * least, std::max(0.5F * least, size.y - 0.5F * least));
+
+    const float left   = m_showOutliner ? m_left + gap : 0.0F;
+    const float right  = m_showInspector ? m_right + gap : 0.0F;
+    const float middle = std::max(size.x - left - right, 1.0F);
+
+    ImGui::SetNextWindowPos(at);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
+
+    const ImGuiWindowFlags host = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                                  ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground;
+
+    ImGui::Begin("##panes", nullptr, host);
+    ImGui::PopStyleVar(3);
+
+    // The outliner.
+    if (m_showOutliner) {
+      ImGui::BeginChild("outliner", ImVec2(m_left, size.y), ImGuiChildFlags_Borders);
+
+      if (ImGui::BeginTabBar("outliner tabs")) {
+        if (ImGui::BeginTabItem("CSG tree")) {
+          ImGui::BeginChild("tree");
+
+          const uint32_t clicked = treePane(a_model.m_tree, m_node, m_reveal);
+
+          if (clicked != NoNode) {
+            select(a_model.m_tree, clicked);
+          }
+
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
+        if constexpr (hasRegionVisibility<S>) {
+          if (ImGui::BeginTabItem("Regions")) {
+            ImGui::BeginChild("regions");
+            regionsPane(a_viewer, a_model.m_numRegions);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+          }
+
+          if (ImGui::BeginTabItem("Surface groups")) {
+            ImGui::BeginChild("groups");
+            surfaceGroupsPane(a_viewer, a_model.m_numRegions);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+          }
+        }
+
+        ImGui::EndTabBar();
+      }
+
+      ImGui::EndChild();
+      ImGui::SameLine(0.0F, 0.0F);
+      splitter("##left", true, ImVec2(gap, size.y), m_left, 1.0F);
+      ImGui::SameLine(0.0F, 0.0F);
+    }
+
+    // The frame, and the model's text and the messages under it.
+    ImGui::BeginChild("middle", ImVec2(middle, size.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+
+    frame(a_viewer, ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y));
+
+    if (m_showSource) {
+      splitter("##bottom", false, ImVec2(middle, gap), m_bottom, -1.0F);
+      ImGui::BeginChild("source", ImVec2(middle, 0.0F), ImGuiChildFlags_Borders);
+      sources(a_model);
+      ImGui::EndChild();
+    }
+
+    ImGui::EndChild();
+
+    // The inspector, over the render and section settings.
+    if (m_showInspector) {
+      ImGui::SameLine(0.0F, 0.0F);
+      splitter("##right", true, ImVec2(gap, size.y), m_right, -1.0F);
+      ImGui::SameLine(0.0F, 0.0F);
+      ImGui::BeginGroup();
+      ImGui::BeginChild("inspector", ImVec2(m_right, m_upper), ImGuiChildFlags_Borders);
+      inspector(a_viewer, a_model);
+      ImGui::EndChild();
+      splitter("##upper", false, ImVec2(m_right, gap), m_upper, 1.0F);
+      ImGui::BeginChild("settings", ImVec2(m_right, 0.0F), ImGuiChildFlags_Borders);
+
+      if (ImGui::BeginTabBar("settings tabs")) {
+        if (ImGui::BeginTabItem("Render")) {
+          ImGui::BeginChild("render");
+          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+          renderPane(a_viewer);
+          ImGui::PopItemWidth();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Section plane")) {
+          ImGui::BeginChild("section");
+          ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+          sectionPane(a_viewer);
+          ImGui::PopItemWidth();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+
+        ImGui::EndTabBar();
+      }
+
+      ImGui::EndChild();
+      ImGui::EndGroup();
+    }
+
+    ImGui::End();
+  }
+
+  // The frame and the viewer's marks in a space of a size, with the camera's buttons in its corner; input over it (not
+  // over its buttons) goes to the viewer.
+  template <class S>
+  void
+  frame(EBGeometry::Render::Viewer<S>& a_viewer, const ImVec2 a_size)
+  {
+    using namespace EBGeometry;
+
+    const ImGuiWindowFlags flags =
+      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
+    ImGui::BeginChild("frame", a_size, ImGuiChildFlags_None, flags);
+    ImGui::PopStyleVar();
+
+    m_frameAt   = ImGui::GetWindowPos();
+    m_frameSize = a_size;
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+
+    if (m_frame != nullptr) {
+      draw->AddImage(ImTextureRef(ImTextureID(reinterpret_cast<intptr_t>(m_frame))),
+                     m_frameAt,
+                     ImVec2(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y));
+    }
+
+    for (const Render::ViewerMark& mark : a_viewer.marks()) {
+      const ImU32 color = IM_COL32((mark.m_color >> 24U) & 0xFFU,
+                                   (mark.m_color >> 16U) & 0xFFU,
+                                   (mark.m_color >> 8U) & 0xFFU,
+                                   mark.m_color & 0xFFU);
+      const float side  = mark.m_width / m_scale;
+
+      const ImVec2 from(m_frameAt.x + mark.m_x0 / m_scale, m_frameAt.y + mark.m_y0 / m_scale);
+      const ImVec2 to(m_frameAt.x + mark.m_x1 / m_scale, m_frameAt.y + mark.m_y1 / m_scale);
+
+      if (mark.m_marker) {
+        draw->AddRectFilled(ImVec2(from.x - 0.5F * side, from.y - 0.5F * side),
+                            ImVec2(from.x + 0.5F * side, from.y + 0.5F * side),
+                            color);
+      }
+      else {
+        draw->AddLine(from, to, color, side);
+      }
+    }
+
+    // The axes as the camera sees them, in the frame's lower left corner: x red, y green, z blue, each labeled past its
+    // tip, the farthest drawn first.
+    {
+      using T = ShapePrecision<S>;
+
+      Vec3T<T> forward;
+      Vec3T<T> right;
+      Vec3T<T> up;
+
+      a_viewer.camera().frame(forward, right, up);
+
+      const float  unit   = ImGui::GetFontSize();
+      const float  length = 2.0F * unit;
+      const ImVec2 center(m_frameAt.x + 3.0F * unit, m_frameAt.y + a_size.y - 3.0F * unit);
+      const ImU32  colors[3] = {IM_COL32(230, 70, 70, 255), IM_COL32(80, 190, 80, 255), IM_COL32(90, 130, 240, 255)};
+      const char*  labels[3] = {"X", "Y", "Z"};
+
+      int order[3] = {0, 1, 2};
+
+      std::sort(order, order + 3, [&forward](const int a_a, const int a_b) { return forward[a_a] > forward[a_b]; });
+
+      for (const int axis : order) {
+        const float  dx = float(right[axis]);
+        const float  dy = -float(up[axis]);
+        const ImVec2 tip(center.x + length * dx, center.y + length * dy);
+        const ImVec2 text = ImGui::CalcTextSize(labels[axis]);
+
+        draw->AddLine(center, tip, colors[axis], 2.0F * ImGui::GetStyle().FontScaleDpi);
+        draw->AddText(ImVec2(center.x + (length + 0.7F * unit) * dx - 0.5F * text.x,
+                             center.y + (length + 0.7F * unit) * dy - 0.5F * text.y),
+                      colors[axis],
+                      labels[axis]);
+      }
+    }
+
+    // The colorbar of a cost view, in the lower right corner, made again for each frame.
+    const Render::ViewMode mode = a_viewer.settings().m_viewMode;
+
+    if ((mode == Render::ViewMode::CostHit || mode == Render::ViewMode::CostCrossing) &&
+        a_viewer.stats().m_costUnit != Render::CostUnit::None) {
+      if (m_colorbarFrame != a_viewer.frameNumber() || m_colorbar == nullptr) {
+        std::vector<uint32_t> pixels;
+
+        int width  = 0;
+        int height = 0;
+
+        Render::ViewerDetail::drawColorbar(
+          a_viewer.stats(), a_viewer.onDevice(), std::max(1, int(m_scale + 0.5F)), pixels, width, height);
+
+        if (m_colorbar != nullptr) {
+          SDL_DestroyTexture(m_colorbar);
+        }
+
+        m_colorbar = SDL_CreateTexture(m_screen, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, width, height);
+
+        SDL_SetTextureBlendMode(m_colorbar, SDL_BLENDMODE_BLEND);
+        SDL_UpdateTexture(m_colorbar, nullptr, pixels.data(), 4 * width);
+
+        m_colorbarW     = float(width) / m_scale;
+        m_colorbarH     = float(height) / m_scale;
+        m_colorbarFrame = a_viewer.frameNumber();
+      }
+
+      const ImVec2 corner(m_frameAt.x + a_size.x - m_colorbarW - 8.0F, m_frameAt.y + a_size.y - m_colorbarH - 8.0F);
+
+      if (corner.x > m_frameAt.x + 6.0F * ImGui::GetFontSize()) {
+        draw->AddImage(ImTextureRef(ImTextureID(reinterpret_cast<intptr_t>(m_colorbar))),
+                       corner,
+                       ImVec2(corner.x + m_colorbarW, corner.y + m_colorbarH));
+      }
+    }
+
+    // The camera's buttons.
+    const Render::Modifiers none;
+
+    const struct
+    {
+      const char* m_label;
+      Render::Key m_key;
+    } buttons[] = {{"Front", Render::Key::Digit1},
+                   {"Side", Render::Key::Digit2},
+                   {"Top", Render::Key::Digit3},
+                   {"Reset", Render::Key::R},
+                   {"Slice", Render::Key::Z}};
+
+    ImGui::SetCursorPos(ImGui::GetStyle().ItemSpacing);
+
+    for (const auto& button : buttons) {
+      if (ImGui::SmallButton(button.m_label)) {
+        a_viewer.key(button.m_key, none);
+      }
+
+      ImGui::SameLine();
+    }
+
+    ImGui::NewLine();
+
+    m_overFrame = ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive();
+
+    ImGui::EndChild();
+  }
+
+  // The messages, pinned first, and the model's text files, a tab each.
+  void
+  sources(const ModelPanes& a_model)
+  {
+    if (!ImGui::BeginTabBar("source tabs")) {
+      return;
+    }
+
+    if (ImGui::BeginTabItem("Messages",
+                            nullptr,
+                            ImGuiTabItemFlags_Leading | ImGuiTabItemFlags_NoReorder |
+                              (m_pickMessages ? ImGuiTabItemFlags_SetSelected : 0))) {
+      // The messages as one read-only text, so that any part of it can be selected and copied (Ctrl + C), as tall as
+      // its lines so that the pane scrolls it and follows the newest; and buttons copying all of it and clearing it.
+      if (ImGui::SmallButton("Copy all")) {
+        ImGui::SetClipboardText(this->logText().c_str());
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::SmallButton("Clear")) {
+        m_log.clear();
+
+        m_logShown = 0;
+      }
+
+      ImGui::BeginChild("log");
+      ImGui::PushFont(m_mono, 0.0F);
+
+      std::string text = this->logText();
+
+      const float lines  = float(std::count(text.begin(), text.end(), '\n') + 1);
+      const float height = lines * ImGui::GetTextLineHeight() + 2.0F * ImGui::GetStyle().FramePadding.y;
+
+      ImGui::InputTextMultiline("##messages",
+                                text.data(),
+                                text.size() + 1U,
+                                ImVec2(-1.0F, std::max(height, ImGui::GetContentRegionAvail().y)),
+                                ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_NoHorizontalScroll);
+
+      if (m_log.size() != m_logShown) {
+        m_logShown = m_log.size();
+
+        ImGui::SetScrollHereY(1.0F);
+      }
+
+      ImGui::PopFont();
+      ImGui::EndChild();
+      ImGui::EndTabItem();
+    }
+
+    for (std::size_t f = 0; f < m_sources.size(); f++) {
+      const SourceFile&       file  = m_sources[f];
+      const ImGuiTabItemFlags flags = (m_pickTab && f == m_file) ? ImGuiTabItemFlags_SetSelected : 0;
+      const std::string       label = file.m_label + "##" + file.m_path;
+
+      if (!ImGui::BeginTabItem(label.c_str(), nullptr, flags)) {
+        continue;
+      }
+
+      if (!m_pickTab) {
+        m_file = f;
+      }
+
+      // The selected node's lines, when it is written here.
+      uint32_t first = 0;
+      uint32_t last  = 0;
+
+      if (m_node < a_model.m_tree.size() && sourceOf(a_model.m_tree[m_node]) == f) {
+        const TreeNode& node = a_model.m_tree[m_node];
+
+        first = node.m_line;
+        last  = std::max(first, file.lineOf(node.m_end > node.m_begin ? node.m_end - 1U : node.m_begin));
+      }
+
+      ImGui::BeginChild("text", ImVec2(0.0F, 0.0F), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+      ImGui::PushFont(m_mono, 0.0F);
+
+      const int64_t clicked = sourcePane(file, first, last, m_reveal && f == m_file);
+
+      ImGui::PopFont();
+
+      if (clicked >= 0) {
+        const uint32_t at = nodeAt(a_model.m_tree, f, uint32_t(clicked));
+
+        if (at != NoNode) {
+          m_node    = at;
+          m_pending = true;
+        }
+      }
+
+      ImGui::EndChild();
+      ImGui::EndTabItem();
+    }
+
+    m_pickTab      = false;
+    m_pickMessages = false;
+
+    ImGui::EndTabBar();
+  }
+
+  // What is selected: the node of the CSG tree, and what the viewer has picked.
+  template <class S>
+  void
+  inspector(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    ImGui::SeparatorText("Selected node");
+
+    if (m_node < a_model.m_tree.size()) {
+      const TreeNode& node = a_model.m_tree[m_node];
+
+      ImGui::Text("Operation: %s", node.m_operation.c_str());
+
+      if (!node.m_names.empty()) {
+        ImGui::Text("Named: %s", node.m_names.c_str());
+      }
+
+      ImGui::Text("Surfaces: %u", node.m_numSurfaces);
+
+      if (node.m_line > 0U) {
+        ImGui::Text("Written at %s:%u", node.m_file.c_str(), node.m_line);
+        ImGui::SameLine();
+
+        if (ImGui::SmallButton("Show")) {
+          select(a_model.m_tree, m_node);
+        }
+      }
+    }
+    else {
+      ImGui::TextDisabled("Click a node of the tree, a line of the text, or the model");
+    }
+
+    ImGui::SeparatorText("Picked");
+
+    const auto selection = a_viewer.selection();
+
+    if (selection.m_pieces.empty()) {
+      ImGui::TextDisabled("Nothing picked");
+    }
+    else {
+      ImGui::Text("%zu piece%s picked", selection.m_pieces.size(), selection.m_pieces.size() == 1U ? "" : "s");
+
+      if (selection.m_picked) {
+        const auto& point = selection.m_hit.m_point;
+
+        ImGui::Text("At (%.4g, %.4g, %.4g)", double(point[0]), double(point[1]), double(point[2]));
+      }
+
+      if (ImGui::SmallButton("Pick nothing")) {
+        a_viewer.act(Render::PanelAction::UnpickAll);
+      }
+    }
+  }
+
+  // The messages, a line each.
+  std::string
+  logText() const
+  {
+    std::string text;
+
+    for (const std::string& line : m_log) {
+      text += (text.empty() ? "" : "\n") + line;
+    }
+
+    return text;
+  }
+
+  // The viewer's question (a surface group's name, a part's, the exploded view's factor), asked in a dialog: the
+  // answer typed there, given to the viewer with Enter (or OK); Escape (or Cancel) gives none.
+  template <class S>
+  void
+  question(EBGeometry::Render::Viewer<S>& a_viewer)
+  {
+    using namespace EBGeometry;
+
+    const char* id = "Question##viewer";
+
+    if (a_viewer.wantsText() && !ImGui::IsPopupOpen(id)) {
+      m_answer[0] = '\0';
+
+      ImGui::OpenPopup(id);
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(28.0F * ImGui::GetFontSize(), 0.0F));
+
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+      return;
+    }
+
+    if (!a_viewer.wantsText()) {
+      ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+
+      return;
+    }
+
+    // The program's question, else the viewer's prompt (its title while a name or a factor is typed).
+    ImGui::TextWrapped("%s", a_viewer.question().empty() ? a_viewer.title().c_str() : a_viewer.question().c_str());
+
+    if (ImGui::IsWindowAppearing()) {
+      ImGui::SetKeyboardFocusHere();
+    }
+
+    ImGui::SetNextItemWidth(-1.0F);
+
+    const bool entered = ImGui::InputText("##answer", m_answer, sizeof(m_answer), ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool ok      = ImGui::Button("OK");
+
+    ImGui::SameLine();
+
+    const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+
+    if (entered || ok) {
+      a_viewer.text(m_answer);
+      a_viewer.key(Render::Key::Enter, Render::Modifiers());
+
+      // A next question (a second name the edit needs) opens the dialog again, empty.
+      m_answer[0] = '\0';
+
+      ImGui::CloseCurrentPopup();
+    }
+    else if (cancel) {
+      a_viewer.key(Render::Key::Escape, Render::Modifiers());
+
+      ImGui::CloseCurrentPopup();
+    }
+
+    ImGui::EndPopup();
+  }
+
+  // The status bar: the viewer's status (or the question it asks), and the messages' count.
+  template <class S>
+  void
+  statusBar(EBGeometry::Render::Viewer<S>& a_viewer)
+  {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float          height   = ImGui::GetFrameHeightWithSpacing();
+
+    ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x, viewport->Pos.y + viewport->Size.y - height));
+    ImGui::SetNextWindowSize(ImVec2(viewport->Size.x, height));
+
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                   ImGuiWindowFlags_NoNav;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetStyle().WindowPadding.x, 2.0F));
+    ImGui::Begin("##status", nullptr, flags);
+    ImGui::PopStyleVar();
+
+    std::string line;
+
+    for (const std::string& part : a_viewer.status()) {
+      line += (line.empty() ? "" : "   ") + part;
+    }
+
+    const std::string count = "Messages (" + std::to_string(m_log.size()) + ")";
+    const float       wide  = ImGui::CalcTextSize(count.c_str()).x + 2.0F * ImGui::GetStyle().FramePadding.x;
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(line.c_str());
+    ImGui::SameLine(std::max(ImGui::GetWindowWidth() - wide - ImGui::GetStyle().WindowPadding.x, 0.0F));
+
+    if (ImGui::SmallButton(count.c_str())) {
+      m_showSource   = true;
+      m_pickMessages = true;
+    }
+
+    ImGui::End();
+  }
+
+  SDL_Window*              m_window = nullptr;
+  SDL_Renderer*            m_screen = nullptr;
+  SDL_Texture*             m_frame  = nullptr;
+  int                      m_frameW = 0;
+  int                      m_frameH = 0;
+  float                    m_scale  = 1.0F;
+  bool                     m_ok     = false;
+  bool                     m_quit   = false;
+  std::vector<std::string> m_log;
+  std::size_t              m_logShown = 0;
+  std::string              m_title;
+  std::string              m_note;
+
+  // The answer being typed to the viewer's question.
+  char m_answer[256] = {};
+
+  // The colorbar of a cost view, its size (screen units) and the frame it was made for.
+  SDL_Texture* m_colorbar      = nullptr;
+  float        m_colorbarW     = 0.0F;
+  float        m_colorbarH     = 0.0F;
+  uint64_t     m_colorbarFrame = uint64_t(-1);
+
+  // Where the frame is drawn and its size (screen units), the size the viewer was given (pixels), and whether the mouse
+  // is over the frame.
+  ImVec2   m_frameAt   = ImVec2(0.0F, 0.0F);
+  ImVec2   m_frameSize = ImVec2(0.0F, 0.0F);
+  uint32_t m_fitW      = 0;
+  uint32_t m_fitH      = 0;
+  bool     m_overFrame = false;
+
+  // Whether the floor follows the theme.
+  bool m_lookFollows = true;
+
+  // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and one
+  // ray per pixel.
+  bool     m_shadows     = true;
+  bool     m_occlusion   = true;
+  uint32_t m_raysPerSide = 1;
+
+  // The panes shown, and their sizes (screen units): the outliner's and the inspector's widths, the source pane's height
+  // and the inspector's.
+  bool  m_showOutliner  = true;
+  bool  m_showInspector = true;
+  bool  m_showSource    = true;
+  bool  m_showKeys      = false;
+  float m_left          = 300.0F;
+  float m_right         = 360.0F;
+  float m_bottom        = 220.0F;
+  float m_upper         = 220.0F;
+
+  // The fonts, the theme, the text's scale (of the font's size), the display's content scale, and whether the style
+  // changes before the next frame.
+  static constexpr float MinTextScale = 0.7F;
+  static constexpr float MaxTextScale = 1.6F;
+
+  ImFont* m_sans      = nullptr;
+  ImFont* m_mono      = nullptr;
+  Theme   m_theme     = Theme::StudioDark;
+  float   m_textScale = 1.0F;
+  float   m_dpi       = 1.0F;
+  bool    m_restyle   = false;
+
+  // The selected node of the CSG tree, the node of the last pick, and whether the panes go to the selected node (this
+  // frame, and the next).
+  uint32_t m_node    = NoNode;
+  uint32_t m_picked  = NoNode;
+  bool     m_reveal  = false;
+  bool     m_pending = false;
+
+  // The model's text files, the one shown, and whether the window chooses the source pane's tab this frame.
+  std::vector<SourceFile> m_sources;
+  std::size_t             m_file         = 0;
+  bool                    m_pickTab      = false;
+  bool                    m_pickMessages = true;
+};
+
+} // namespace Studio
+
+#endif

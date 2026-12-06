@@ -58,13 +58,28 @@ else
   LDLIBS += -pthread
 endif
 
-# VIEWER=SDL2 builds the window of `ebgstudio view`; it needs SDL2 and sdl2-config.
+# VIEWER=SDL2 builds the window of `ebgstudio view`; it needs SDL2 and sdl2-config. Its panels are Dear ImGui's,
+# fetched at IMGUI_TAG into _deps/imgui on the first build (git and the network needed then) and compiled with the host
+# compiler HOSTCXX, whatever compiles main.cpp.
+IMGUI_TAG ?= v1.93.0
+IMGUI_DIR ?= _deps/imgui
+HOSTCXX   ?= g++
+
+# The window's fonts (SIL Open Font License 1.1), fetched at their tags into _deps/fonts on the first build, checked
+# against their SHA-256, and compiled into the binary: Inter for the panes, JetBrains Mono for the model's text.
+FONT_SANS_URL := https://raw.githubusercontent.com/rsms/inter/v4.1/docs/font-files/InterVariable.ttf
+FONT_SANS_SHA := 4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf
+FONT_MONO_URL := https://raw.githubusercontent.com/JetBrains/JetBrainsMono/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf
+FONT_MONO_SHA := a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f
+
 ifeq ($(VIEWER),SDL2)
-  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags)
+  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends
   LDLIBS   += $(shell sdl2-config --libs)
   ifeq ($(GPU),CUDA)
     CXXFLAGS += -DSDL_DISABLE_IMMINTRIN_H
   endif
+  IMGUI_SOURCES := imgui imgui_draw imgui_tables imgui_widgets backends/imgui_impl_sdl2 backends/imgui_impl_sdlrenderer2
+  IMGUI_OBJECTS := $(foreach s,$(IMGUI_SOURCES),_deps/imgui-$(notdir $(s)).o) _deps/studio-fonts.o
 else ifneq ($(VIEWER),OFF)
   $(error VIEWER must be OFF or SDL2)
 endif
@@ -78,7 +93,7 @@ JOBS    ?= 7
 LIBRARY  := $(wildcard $(EBGEOMETRY_HOME)/EBGeometry.hpp $(EBGEOMETRY_HOME)/Source/*.hpp)
 SETTINGS := $(CXX) $(CXXFLAGS) $(DEFINES) $(LDLIBS)
 $(shell printf '%s\n' '$(SETTINGS)' | cmp -s - .build-flags || printf '%s\n' '$(SETTINGS)' > .build-flags)
-DEPENDS  := .build-flags $(LIBRARY)
+DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Theme.hpp) $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h)
 
 ifeq ($(GPU),CUDA)
 # The render kernels, one translation unit each (see Kernels.hpp, which gives both counts); without the window, only
@@ -91,7 +106,7 @@ KERNELS := $(foreach k,$(shell seq 0 $$(($(COUNT) - 1))),kernel$(k).o)
 
 MAKEFLAGS += -j$(JOBS)
 
-$(TARGET): main.o $(KERNELS)
+$(TARGET): main.o $(KERNELS) $(IMGUI_OBJECTS)
 	$(CXX) $(LINKFLAGS) $^ -o $@ $(LDLIBS)
 
 main.o: main.cpp Writer.hpp Kernels.hpp $(DEPENDS)
@@ -100,10 +115,39 @@ main.o: main.cpp Writer.hpp Kernels.hpp $(DEPENDS)
 kernel%.o: Kernels.cpp Kernels.hpp $(DEPENDS)
 	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) -DEBGEOMETRY_STUDIO_KERNEL=$* -c $< -o $@
 else
-$(TARGET): main.cpp Writer.hpp $(DEPENDS)
-	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) $< -o $@ $(LDLIBS)
+$(TARGET): main.cpp Writer.hpp $(DEPENDS) $(IMGUI_OBJECTS)
+	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) $< $(IMGUI_OBJECTS) -o $@ $(LDLIBS)
 endif
+
+# Dear ImGui: fetched once, at its tag; its sources compiled with the host compiler.
+$(IMGUI_DIR)/imgui.h:
+	git clone --quiet --depth 1 --branch $(IMGUI_TAG) https://github.com/ocornut/imgui.git $(IMGUI_DIR)
+
+_deps/imgui-%.o: $(IMGUI_DIR)/imgui.h
+	$(HOSTCXX) -std=c++17 -O2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -c \
+	  $(firstword $(wildcard $(IMGUI_DIR)/$*.cpp $(IMGUI_DIR)/backends/$*.cpp)) -o $@
+
+# The fonts: fetched once and checked, then turned into C arrays by ImGui's own tool (made extern: a const array at
+# namespace scope is local to its file in C++).
+_deps/fonts/sans.ttf:
+	mkdir -p _deps/fonts && curl -fsSL -o $@.part $(FONT_SANS_URL)
+	echo "$(FONT_SANS_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
+
+_deps/fonts/mono.ttf:
+	mkdir -p _deps/fonts && curl -fsSL -o $@.part $(FONT_MONO_URL)
+	echo "$(FONT_MONO_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
+
+_deps/binary_to_compressed_c: $(IMGUI_DIR)/imgui.h
+	$(HOSTCXX) -O2 $(IMGUI_DIR)/misc/fonts/binary_to_compressed_c.cpp -o $@
+
+_deps/studio-fonts.cpp: _deps/binary_to_compressed_c _deps/fonts/sans.ttf _deps/fonts/mono.ttf
+	./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/sans.ttf StudioInter > $@.raw
+	./_deps/binary_to_compressed_c -nostatic -base85 _deps/fonts/mono.ttf StudioMono >> $@.raw
+	sed 's/^const /extern const /' $@.raw > $@.part && mv $@.part $@ && rm -f $@.raw
+
+_deps/studio-fonts.o: _deps/studio-fonts.cpp
+	$(HOSTCXX) -std=c++17 -O0 -c $< -o $@
 
 .PHONY: clean
 clean:
-	$(RM) $(TARGET) main.o kernel*.o .build-flags
+	$(RM) $(TARGET) main.o kernel*.o .build-flags _deps/imgui-*.o _deps/studio-fonts.*

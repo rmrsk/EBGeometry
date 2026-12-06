@@ -38,3 +38,5 @@ __pycache__/
 Studio/ebgstudio
 Studio/*.o
 Studio/.build-flags
+Studio/_deps/
+ebgeometry-view-*.ppm
