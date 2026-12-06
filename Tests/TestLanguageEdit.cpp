@@ -832,6 +832,26 @@ TEMPLATE_TEST_CASE("LanguageEdit: nodes reordered, moved between combinations an
     CHECK_FALSE(Language::moveNode(model, ball, named, 0).m_refusal.empty());
   }
   {
+    // Reordered, each operand keeps its comments: the lines above it and the one ending its line.
+    const std::string text  = "ebg 1\nobject union(\n  # first\n  sphere((0, 0, 0), 1),  # A\n  box((2, 0, 0), (3, 1, "
+                              "1)),  # B\n  sphere((5, 0, 0), 1)  # C\n)\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 0), 0, 2).m_edits) ==
+          "ebg 1\nobject union(\n  box((2, 0, 0), (3, 1, 1)),  # B\n  sphere((5, 0, 0), 1),  # C\n  # first\n  "
+          "sphere((0, 0, 0), 1)  # A\n)\n");
+  }
+  {
+    // A keyed argument written between the operands is written once, after them.
+    const std::string text  = "ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), smooth = 0.1, sphere((3, 0, 0), 1), "
+                              "sphere((6, 0, 0), 1))\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 2), 0, 0).m_edits) ==
+          "ebg 1\nobject smooth_union(sphere((6, 0, 0), 1), sphere((0, 0, 0), 1), sphere((3, 0, 0), 1), smooth = "
+          "0.1)\n");
+  }
+  {
     const std::string text  = "ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1), sphere((2, 0, "
                               "0), 1))\n";
     const auto        model = Language::parse<T>(text, "test.ebg", pool);
@@ -859,6 +879,16 @@ TEMPLATE_TEST_CASE("LanguageEdit: nodes reordered, moved between combinations an
     CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 2), 0, 0).m_edits) ==
           "ebg 1\nwheel = sphere((0, 0, 0), 1)\nobject overlay {\n  region b = sphere((9, 0, 0), 1)\n  region a = "
           "union(wheel, box((3, 0, 0), (4, 1, 1)))\n}\n");
+  }
+  {
+    // Regions reordered with their comments.
+    const std::string text = "ebg 1\nobject overlay {\n  # the first\n  region a = sphere((0, 0, 0), 1)  # A\n  region "
+                             "b = sphere((3, 0, 0), 1)  # B\n}\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 1), 0, 0).m_edits) ==
+          "ebg 1\nobject overlay {\n  region b = sphere((3, 0, 0), 1)  # B\n  # the first\n  region a = sphere((0, 0, "
+          "0), 1)  # A\n}\n");
   }
   {
     // A value used where it is not yet defined.
