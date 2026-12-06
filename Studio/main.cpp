@@ -1209,8 +1209,8 @@ view(const Options& a_options)
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
 
-  // The window and its panes (Window.hpp), opened first: it keeps the user's choices of how to render (a quick frame
-  // by default: one ray per pixel, no shadows, no ambient occlusion), which the viewer starts with.
+  // The window and its panes (Window.hpp), opened first: it keeps the user's choices of how to render (by default one
+  // ray per pixel, with shadows and ambient occlusion), which the viewer starts with.
   Studio::Window window(1280, 900);
 
   if (!window.ok()) {

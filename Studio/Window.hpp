@@ -141,9 +141,9 @@ public:
     SDL_Quit();
   }
 
-  // The user's choices of how to render, given to settings: the last run's, else a quick frame (one ray per pixel, no
-  // shadows, no ambient occlusion). The library's defaults are for a finished picture; a model being edited is better
-  // served by a frame that is ready at once.
+  // The user's choices of how to render, given to settings: the last run's, else one ray per pixel, with shadows and
+  // ambient occlusion. The library's defaults are for a finished picture; a model being edited is better served by a
+  // frame that is ready at once.
   template <class T>
   void
   renderChoices(EBGeometry::Render::Settings<T>& a_settings) const
