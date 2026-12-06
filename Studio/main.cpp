@@ -1395,8 +1395,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
     case Action::Remove: {
       edits   = Language::remove(model, a_build.m_node);
-      refusal = "that node is not taken out: it is the object, an overlay's last region or the shape a difference "
-                "removes from";
+      refusal = "that node is not taken out: it is the object, an overlay's last region, the shape a difference "
+                "removes from, or an operand of a combination written as a method (a.union(b))";
 
       break;
     }

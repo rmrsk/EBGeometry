@@ -191,7 +191,8 @@ wrap(const Model<T>&                                         a_model,
  * operand when one would be left), a region out of its overlay. A node inside a translation or another operation of
  * one shape is taken out with it.
  * @details The values it used stay defined. The object itself (node 0) is taken out with its statement, leaving the
- * model empty; an overlay's last region takes the overlay with it. A difference's first operand is not taken out.
+ * model empty; an overlay's last region takes the overlay with it. A difference's first operand, and an operand of a
+ * combination written as a method (`a.union(b)`), are not taken out.
  * @tparam T Precision.
  * @param[in] a_model The model.
  * @param[in] a_node  The node (ExprIndex's numbering).
