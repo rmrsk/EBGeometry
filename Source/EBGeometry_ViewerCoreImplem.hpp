@@ -2921,6 +2921,16 @@ public:
     m_changed = true;
   }
 
+  /**
+   * @brief See Viewer::explode().
+   * @return The factor.
+   */
+  T
+  explodeFactor() const noexcept
+  {
+    return m_explode;
+  }
+
   // The ray a pixel (frame pixels) looks along, as PixelQuery casts it through the pixel's center: from the eye in
   // perspective, from the pixel's place on the plane through the target in an orthographic view.
   void
@@ -7285,6 +7295,13 @@ inline void
 Viewer<S>::setExplode(const T a_factor)
 {
   m_core->explodeBy(a_factor);
+}
+
+template <class S>
+inline auto
+Viewer<S>::explode() const noexcept -> T
+{
+  return m_core->explodeFactor();
 }
 
 template <class S>

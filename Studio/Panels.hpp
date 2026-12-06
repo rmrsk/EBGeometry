@@ -942,8 +942,43 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
   }
 }
 
+// The exploded view of a view of regions: on or off (Ctrl + E), and how far the regions move apart (the slider runs to
+// 2; Ctrl + click types up to 10).
+template <class S>
+void
+explodePane(EBGeometry::Render::Viewer<S>& a_viewer)
+{
+  using namespace EBGeometry;
+  using T = ShapePrecision<S>;
+
+  bool on = a_viewer.explode() > T(0);
+
+  if (ImGui::Checkbox("Exploded (Ctrl + E)", &on)) {
+    a_viewer.act(Render::PanelAction::Explode);
+  }
+
+  // Off, the slider is at 0; moved, it turns the view on.
+  float factor = static_cast<float>(a_viewer.explode());
+
+  if (ImGui::SliderFloat("How far", &factor, 0.0F, 2.0F, "%.2f")) {
+    a_viewer.setExplode(T(factor));
+  }
+
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    ImGui::SetTooltip("How far the regions move apart from the middle; Ctrl + Shift + wheel over the frame changes it");
+  }
+
+  if (on) {
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton("Put together")) {
+      a_viewer.setExplode(T(0));
+    }
+  }
+}
+
 // The regions and materials of a view of regions: the active domain, each region shown, translucent or hidden, with its
-// material and color, a highlight of its surfaces; the exploded view. a_materialCell, given, draws each region's material
+// material and color, a highlight of its surfaces. a_materialCell, given, draws each region's material
 // cell (region k, from 1) in place of its name.
 template <class S>
 void
@@ -981,23 +1016,6 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
 
   if (ImGui::Button("Show all regions")) {
     a_viewer.act(Render::PanelAction::ShowAllRegions);
-  }
-
-  // The exploded view: on or off, more or less.
-  if (ImGui::Button("Exploded view (Ctrl + E)")) {
-    a_viewer.act(Render::PanelAction::Explode);
-  }
-
-  ImGui::SameLine();
-
-  if (ImGui::SmallButton("-")) {
-    a_viewer.act(Render::PanelAction::ExplodeLess);
-  }
-
-  ImGui::SameLine();
-
-  if (ImGui::SmallButton("+")) {
-    a_viewer.act(Render::PanelAction::ExplodeMore);
   }
 
   // The regions: up to 64 can be hidden or made translucent (the settings' masks).
