@@ -731,7 +731,7 @@ public:
   /**
    * @brief A panel button's action (see panel()).
    * @param[in] a_action The action.
-   * @param[in] a_index  Its index (see PanelAction).
+   * @param[in] a_index  Its index (see PanelAction); an index out of range does nothing.
    */
   void
   act(PanelAction a_action, uint32_t a_index = 0);

@@ -53,7 +53,7 @@ The classes are in namespace ``Render``:
   per second (below). The renderer prints nothing.
 * ``Render::toCode(camera, settings)`` writes a camera and settings as C++ statements, the fields that differ
   from their defaults: a view found by hand in the window, ready to paste into a program.
-* ``Render::setLook(settings, Render::Look::Studio)`` sets the backdrop and the floor to one of nine named looks
+* ``Render::setLook(settings, Render::Look::Studio)`` sets the backdrop and the floor to one of ten named looks
   (``lookName()`` gives their names), the ones the viewer's B key steps through; change any of their fields
   afterwards to adjust one.
 

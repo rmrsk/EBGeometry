@@ -1165,15 +1165,19 @@ view(const Options& a_options)
       }
     }
 
-    // The new version, then the old one freed: the viewer reads it no more once replace() returns.
+    // The new version, then the old one freed: the viewer reads it no more once replace() returns. The new one is
+    // current before replace(), whose hooks (the exploded view's boxes) read it.
     auto nextMirror = Render::ViewerDetail::mirrorOf(*next->m_regions, *next->m_pool, next->m_domains);
+    auto previous   = std::move(current);
+
+    current = std::move(next);
 
     viewer.replace(
-      *next->m_regions, nextMirror.m_shape.get(), next->m_names, next->m_domains, nextMirror.m_domains, home);
+      *current->m_regions, nextMirror.m_shape.get(), current->m_names, current->m_domains, nextMirror.m_domains, home);
 
-    mirror  = std::move(nextMirror);
-    current = std::move(next);
-    stamps  = current->m_stamps;
+    mirror = std::move(nextMirror);
+    previous.reset();
+    stamps = current->m_stamps;
 
     writer.attach(*current->m_model);
 

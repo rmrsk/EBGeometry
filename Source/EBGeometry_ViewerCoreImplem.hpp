@@ -2651,6 +2651,10 @@ public:
         break;
       }
       case PanelAction::ColorBy: {
+        if (a_index >= sizeof(colorChoices) / sizeof(colorChoices[0])) {
+          break;
+        }
+
         const ColorChoice& choice = colorChoices[a_index];
 
         m_settings.m_colorBy = choice.m_colorBy;
@@ -2694,7 +2698,7 @@ public:
       }
       case PanelAction::SelectDomain: {
         // The active domain keeps its surface groups as edited; the new one's are shown.
-        if (a_index != m_names.getActiveDomain()) {
+        if (a_index < m_names.getNumDomains() && a_index != m_names.getActiveDomain()) {
           m_names.getDomain(m_names.getActiveDomain()) = setup;
 
           m_names.setActiveDomain(a_index);
