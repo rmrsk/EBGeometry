@@ -1902,7 +1902,13 @@ private:
   void
   showTab(const size_t a_tab)
   {
+    // The text typed so far goes to this tab's document, and the text field lets go of it for the next.
     this->flushEdit();
+
+    ImGui::SetWindowFocus(nullptr);
+
+    m_editActive = false;
+    m_editFrom   = uint64_t(-1);
 
     m_session->m_request    = Request::Switch;
     m_session->m_requestTab = a_tab;
