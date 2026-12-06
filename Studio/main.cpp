@@ -2336,6 +2336,11 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       readText  = session.m_document.generation();
       readLive  = session.m_live;
 
+      // The bar over the frame follows the model shown: one shown from the last text that read has text that does not.
+      session.m_unread = current->m_text != session.m_document.text()
+                           ? std::string("the text changed since the model last read, and does not read")
+                           : std::string();
+
       listTabs();
     }
 
