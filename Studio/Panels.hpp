@@ -873,10 +873,16 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
     else {
       char text[512];
 
-      std::snprintf(text, sizeof(text), "%s", value.c_str());
+      // A value too long for the field is not cut: it is edited in the text.
+      if (value.size() + 1U >= sizeof(text)) {
+        ImGui::TextDisabled("%s: too long to edit here; edit it in the text", param.m_name.c_str());
+      }
+      else {
+        std::snprintf(text, sizeof(text), "%s", value.c_str());
 
-      if (ImGui::InputText(param.m_name.c_str(), text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue)) {
-        write(param.m_name, text);
+        if (ImGui::InputText(param.m_name.c_str(), text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue)) {
+          write(param.m_name, text);
+        }
       }
     }
 
