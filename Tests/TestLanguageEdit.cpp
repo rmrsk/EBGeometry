@@ -423,6 +423,23 @@ TEMPLATE_TEST_CASE("LanguageEdit: an empty model's first shape becomes its objec
   CHECK(appliedAndRead<T>(first, Language::remove(withBall, 0)) ==
         "ebg 1\n\n# A new model.\n\nball = sphere((0, 0, 0), 1)\n\n");
   CHECK(Language::remove(model, 0).empty());
+
+  // An operand of a combination written as a method is not taken out.
+  {
+    const std::string method = "ebg 1\nobject sphere((0, 0, 0), 1).union(box((2, 0, 0), (3, 1, 1)))\n";
+    const auto        read   = Language::parse<T>(method, "test.ebg", pool);
+
+    CHECK(Language::remove(read, leafNode(read, 0)).empty());
+    CHECK(Language::remove(read, leafNode(read, 1)).empty());
+  }
+
+  // A material of an empty model is renamed (an empty model has no surface labels to compare with).
+  const std::string withSteel = "ebg 1\n\nmaterial steel { density = 7.8 }\n";
+  const auto        steel     = Language::parse<T>(withSteel, "test.ebg", pool);
+
+  REQUIRE_FALSE(steel.hasObject());
+  CHECK(appliedAndRead<T>(withSteel, Language::rename(steel, Language::NameKind::Material, "steel", "iron")) ==
+        "ebg 1\n\nmaterial iron { density = 7.8 }\n");
 }
 
 TEMPLATE_TEST_CASE("LanguageEdit: regions made of the object's top level", "[LanguageEdit]", EBGEOMETRY_TEST_PRECISIONS)

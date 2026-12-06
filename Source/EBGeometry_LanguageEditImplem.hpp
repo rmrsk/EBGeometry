@@ -803,6 +803,12 @@ public:
       return remove(a_model, parent, a_depth + 1);
     }
 
+    // A combination written as a method (a.union(b)): its receiver is not one of the arguments, so the operands
+    // cannot be taken out as arguments are; refused.
+    if (holds.m_kind == NK::Method) {
+      return {};
+    }
+
     const BuiltinSpec&     spec  = *Language::builtin(holds.m_text);
     const std::vector<int> slots = bound(holds, spec);
     const bool             first = hasFirst(holds);
@@ -911,10 +917,13 @@ public:
       shared = shared || (other != a_kind && namesOf(a_model, other).count(from) > 0);
     }
 
-    const ExprIndex<T>& index = a_model.index();
+    // The surface labels, of an object (an empty model has none, and no index).
+    if (a_model.hasObject()) {
+      const ExprIndex<T>& index = a_model.index();
 
-    for (uint32_t l = 0; l < index.getNumSurfaceLabels(); l++) {
-      shared = shared || index.getSurfaceLabelName(SurfaceLabelId(l)) == from;
+      for (uint32_t l = 0; l < index.getNumSurfaceLabels(); l++) {
+        shared = shared || index.getSurfaceLabelName(SurfaceLabelId(l)) == from;
+      }
     }
 
     Edits edits;
