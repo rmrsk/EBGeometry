@@ -86,6 +86,16 @@ struct TreeAction
   uint32_t m_moved   = NoNode;
   uint32_t m_into    = NoNode;
   uint32_t m_index   = 0;
+
+  // A node right-clicked, for its menu.
+  uint32_t m_menu = NoNode;
+};
+
+// A material the model declares: its name and its properties, each a key and its value as written.
+struct MaterialItem
+{
+  std::string                                      m_name;
+  std::vector<std::pair<std::string, std::string>> m_properties;
 };
 
 // A param of the model, as the Parameters pane shows it: its name, its value as text, its type ("number", "vector",
@@ -118,8 +128,22 @@ struct ModelPanes
   std::vector<ParamItem>   m_params;
   std::string              m_units;
 
-  // The parts: values that are shapes the object does not use (yet), by name.
+  // The values that are shapes the object does not use, by name.
   std::vector<std::string> m_parts;
+
+  // Whether the object's top level is a scene of bodies (a union written in the object statement, or an overlay of
+  // regions) rather than one body, and whether it is an overlay; its regions with their materials, in order; the
+  // materials declared.
+  bool                                             m_scene   = false;
+  bool                                             m_overlay = false;
+  std::vector<std::pair<std::string, std::string>> m_regions;
+  std::vector<MaterialItem>                        m_materials;
+
+  // The node of each leaf (a shape of the object, as the tape numbers them): what a click on a surface picks.
+  std::vector<uint32_t> m_leafNodes;
+
+  // The label of each leaf's surfaces ("" for none).
+  std::vector<std::string> m_leafLabels;
 
   // Whether the model is empty (no object yet): the frame shows how to begin.
   bool m_empty = false;
@@ -160,6 +184,18 @@ struct SourceFile
 };
 
 namespace PanelsDetail {
+
+// A section's heading, a line with its title: with some space above it, so that sections stand apart, unless it is the
+// first thing in its pane.
+inline void
+heading(const char* a_title)
+{
+  if (ImGui::GetCursorPosY() > ImGui::GetStyle().WindowPadding.y + ImGui::GetStyle().ItemSpacing.y + 1.0F) {
+    ImGui::Dummy(ImVec2(0.0F, 0.6F * ImGui::GetFontSize()));
+  }
+
+  ImGui::SeparatorText(a_title);
+}
 
 // A text field over a string, which grows as it is typed in.
 inline bool
@@ -874,14 +910,51 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
   }
 }
 
-// The regions and materials of a view of regions: the active domain, each region shown, translucent or hidden, with its
-// material and color, a highlight of its surfaces; the exploded view.
+// The exploded view of a view of regions: on or off (Ctrl + E), and how far the regions move apart (the slider runs to
+// 2; Ctrl + click types up to 10).
 template <class S>
 void
-regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
-            const uint32_t                 a_numRegions,
-            Session&                       a_session,
-            std::string&                   a_note)
+explodePane(EBGeometry::Render::Viewer<S>& a_viewer)
+{
+  using namespace EBGeometry;
+  using T = ShapePrecision<S>;
+
+  bool on = a_viewer.explode() > T(0);
+
+  if (ImGui::Checkbox("Exploded (Ctrl + E)", &on)) {
+    a_viewer.act(Render::PanelAction::Explode);
+  }
+
+  // Off, the slider is at 0; moved, it turns the view on.
+  float factor = static_cast<float>(a_viewer.explode());
+
+  if (ImGui::SliderFloat("How far", &factor, 0.0F, 2.0F, "%.2f")) {
+    a_viewer.setExplode(T(factor));
+  }
+
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    ImGui::SetTooltip("How far the regions move apart from the middle; Ctrl + Shift + wheel over the frame changes it");
+  }
+
+  if (on) {
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton("Put together")) {
+      a_viewer.setExplode(T(0));
+    }
+  }
+}
+
+// The regions and materials of a view of regions: the active domain, each region shown, translucent or hidden, with its
+// material and color, a highlight of its surfaces. a_materialCell, given, draws each region's material
+// cell (region k, from 1) in place of its name.
+template <class S>
+void
+regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
+            const uint32_t                       a_numRegions,
+            Session&                             a_session,
+            std::string&                         a_note,
+            const std::function<void(uint32_t)>& a_materialCell = {})
 {
   using namespace EBGeometry;
   using T = ShapePrecision<S>;
@@ -913,38 +986,23 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
     a_viewer.act(Render::PanelAction::ShowAllRegions);
   }
 
-  // The exploded view: on or off, more or less.
-  if (ImGui::Button("Exploded view (Ctrl + E)")) {
-    a_viewer.act(Render::PanelAction::Explode);
-  }
-
-  ImGui::SameLine();
-
-  if (ImGui::SmallButton("-")) {
-    a_viewer.act(Render::PanelAction::ExplodeLess);
-  }
-
-  ImGui::SameLine();
-
-  if (ImGui::SmallButton("+")) {
-    a_viewer.act(Render::PanelAction::ExplodeMore);
-  }
-
   // The regions: up to 64 can be hidden or made translucent (the settings' masks).
   Render::Settings<T> settings = a_viewer.settings();
   RegionSettings&     regions  = settings.m_regions;
 
   bool changed = false;
 
-  const ImGuiTableFlags flags =
-    ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
+  // With a material cell of the caller's, the table is as tall as its rows (what holds it scrolls) and the cell has a
+  // share of the width; alone, it scrolls in the space left.
+  const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit |
+                                (a_materialCell ? ImGuiTableFlags_None : ImGuiTableFlags_ScrollY);
 
   if (ImGui::BeginTable("regions", 5, flags, ImVec2(0.0F, 0.0F))) {
     ImGui::TableSetupColumn("");
     ImGui::TableSetupColumn("Shown");
     ImGui::TableSetupColumn("Translucent");
-    ImGui::TableSetupColumn("Region", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Material");
+    ImGui::TableSetupColumn("Region", ImGuiTableColumnFlags_WidthStretch, 1.0F);
+    ImGui::TableSetupColumn("Material", a_materialCell ? ImGuiTableColumnFlags_WidthStretch : 0, 1.0F);
     ImGui::TableHeadersRow();
 
     for (uint32_t k = 1; k < a_numRegions; k++) {
@@ -1092,7 +1150,11 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
       ImGui::TableNextColumn();
 
-      if (material != RegionNames::None) {
+      // The material: drawn by the caller (a choice of it), else its name, renamed when double-clicked.
+      if (a_materialCell) {
+        a_materialCell(k);
+      }
+      else if (material != RegionNames::None) {
         const std::string& of = names.material(material, false);
 
         if (const auto to = PanelsDetail::renamable(of, "material " + of + "#" + std::to_string(k), false, clicked)) {
@@ -1364,7 +1426,8 @@ inline TreeAction
 treePane(const std::vector<TreeNode>& a_tree,
          const uint32_t               a_selected,
          const std::vector<uint32_t>& a_marked,
-         const bool                   a_reveal)
+         const bool                   a_reveal,
+         const bool                   a_scene = false)
 {
   TreeAction action;
 
@@ -1436,10 +1499,16 @@ treePane(const std::vector<TreeNode>& a_tree,
 
   const auto draw = [&](const auto& a_self, const uint32_t a_node) -> void {
     const TreeNode& node  = a_tree[a_node];
+    const bool      scene = a_scene && a_node == 0U;
     std::string     label = node.m_operation;
 
     if (!node.m_names.empty()) {
       label += "  " + node.m_names;
+    }
+
+    // The scene: its bodies, not a node of its own.
+    if (scene) {
+      label = "Scene: " + std::to_string(children[0].size()) + (children[0].size() == 1U ? " body" : " bodies");
     }
 
     ImGuiTreeNodeFlags flags =
@@ -1449,7 +1518,10 @@ treePane(const std::vector<TreeNode>& a_tree,
       flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     }
 
-    if (a_node == a_selected || std::find(a_marked.begin(), a_marked.end(), a_node) != a_marked.end()) {
+    if (scene) {
+      flags |= ImGuiTreeNodeFlags_DefaultOpen;
+    }
+    else if (a_node == a_selected || std::find(a_marked.begin(), a_marked.end(), a_node) != a_marked.end()) {
       flags |= ImGuiTreeNodeFlags_Selected;
     }
 
@@ -1460,9 +1532,12 @@ treePane(const std::vector<TreeNode>& a_tree,
     const bool open =
       ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<intptr_t>(a_node)), flags, "%s", label.c_str());
 
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && !scene) {
       action.m_clicked = a_node;
       action.m_ctrl    = ImGui::GetIO().KeyCtrl;
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !scene) {
+      action.m_menu = a_node;
     }
 
     if (a_node != 0U && ImGui::BeginDragDropSource()) {
@@ -1487,7 +1562,7 @@ treePane(const std::vector<TreeNode>& a_tree,
       ImGui::SetScrollHereY(0.5F);
     }
 
-    if (ImGui::IsItemHovered()) {
+    if (ImGui::IsItemHovered() && !scene) {
       ImGui::SetTooltip("%s%s%u %s",
                         node.m_file.c_str(),
                         node.m_line > 0U ? (":" + std::to_string(node.m_line) + "\n").c_str() : "\n",
@@ -1511,21 +1586,29 @@ treePane(const std::vector<TreeNode>& a_tree,
   return action;
 }
 
-// The model's parts: the values that are shapes the object does not use, which Create > Combine combines with it. A
-// part clicked is ticked for Combine (or unticked).
-inline void
+// The values that are shapes the object does not use: each with a button adding it to the scene. A value clicked is
+// ticked for Combine (or unticked). Returns the value whose button was pressed ("" for none).
+inline std::string
 partsPane(const std::vector<std::string>& a_parts, std::vector<std::string>& a_ticked)
 {
-  ImGui::SeparatorText("Parts");
+  std::string added;
 
   if (a_parts.empty()) {
-    ImGui::TextDisabled("None: a shape made with no combination selected is a part");
-
-    return;
+    return added;
   }
+
+  PanelsDetail::heading("Unused");
 
   for (const std::string& part : a_parts) {
     const auto ticked = std::find(a_ticked.begin(), a_ticked.end(), part);
+
+    ImGui::PushID(part.c_str());
+
+    if (ImGui::SmallButton("Add to scene")) {
+      added = part;
+    }
+
+    ImGui::SameLine();
 
     if (ImGui::Selectable(part.c_str(), ticked != a_ticked.end())) {
       if (ticked != a_ticked.end()) {
@@ -1537,9 +1620,13 @@ partsPane(const std::vector<std::string>& a_parts, std::vector<std::string>& a_t
     }
 
     if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Not drawn: the object does not use it. Create > Combine... combines it with the object");
+      ImGui::SetTooltip("A value the object does not use: not drawn");
     }
+
+    ImGui::PopID();
   }
+
+  return added;
 }
 
 // A text file of the model, with line numbers: the lines from a_first to a_last (from 1; 0 for none) are marked, and
@@ -1770,7 +1857,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
   const auto group = [&names](const uint32_t a_group) { return names.surfaceGroup(a_group, false); };
 
   // What a click picks.
-  ImGui::SeparatorText("Pick");
+  PanelsDetail::heading("Pick");
 
   int mode = selection.m_pickRegions ? 1 : 0;
 
@@ -1857,7 +1944,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
   // The surface groups: the current one (added to) marked; each shown, translucent or hidden; renamed, copied,
   // deleted; with the selectors it holds.
-  ImGui::SeparatorText("Surface groups");
+  PanelsDetail::heading("Surface groups");
 
   const RegionSettings& regions = a_viewer.settings().m_regions;
 
@@ -1933,7 +2020,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
   }
 
   // The coloring.
-  ImGui::SeparatorText("Color by");
+  PanelsDetail::heading("Color by");
 
   Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
 
@@ -1942,11 +2029,11 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
   }
 
   // The regions, as in the Regions tab.
-  ImGui::SeparatorText("Regions");
+  PanelsDetail::heading("Regions");
   regionsPane(a_viewer, a_numRegions, a_session, a_note);
 
   // The rest of the viewer's panel: the domains, the probe, the pieces.
-  ImGui::SeparatorText("More");
+  PanelsDetail::heading("More");
   pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
 }
 
@@ -1964,7 +2051,7 @@ keysPane(const EBGeometry::Render::Viewer<S>& a_viewer)
 
     for (const Render::KeyHelp& key : group.m_keys) {
       if (key.m_keys == nullptr) {
-        ImGui::SeparatorText(key.m_what);
+        PanelsDetail::heading(key.m_what);
       }
       else {
         ImGui::BulletText("%s: %s", key.m_keys, key.m_what);

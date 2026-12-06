@@ -751,6 +751,13 @@ public:
   setExplode(T a_factor);
 
   /**
+   * @brief The exploded view's factor, as setExplode(), the panel, Ctrl + E and the wheel leave it.
+   * @return The factor, 0 to 10 (0: not exploded).
+   */
+  T
+  explode() const noexcept;
+
+  /**
    * @brief Renders the full frame now, at the frame's size, and writes it as a binary PPM image.
    * @param[in] a_path The file.
    * @return Whether it was written.
