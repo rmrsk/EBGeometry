@@ -356,13 +356,17 @@ vector(const char* a_label, EBGeometry::Vec3T<T>& a_value, const float a_speed =
   return false;
 }
 
-// A combo over a list of names; true when another was chosen.
+// A combo over a list of names; true when another was chosen. a_prefix, given, goes before the name the closed combo
+// shows ("Color: Material"), for a combo without a label beside it.
 inline bool
-combo(const char* a_label, int& a_index, const std::vector<std::string>& a_names)
+combo(const char* a_label, int& a_index, const std::vector<std::string>& a_names, const char* a_prefix = nullptr)
 {
   bool chosen = false;
 
-  if (ImGui::BeginCombo(a_label, (a_index >= 0 && a_index < int(a_names.size())) ? a_names[a_index].c_str() : "")) {
+  const std::string shown = std::string(a_prefix != nullptr ? a_prefix : "") +
+                            ((a_index >= 0 && a_index < int(a_names.size())) ? a_names[a_index] : std::string());
+
+  if (ImGui::BeginCombo(a_label, shown.c_str())) {
     for (int i = 0; i < int(a_names.size()); i++) {
       if (ImGui::Selectable(a_names[i].c_str(), i == a_index)) {
         chosen  = chosen || i != a_index;
@@ -455,10 +459,12 @@ section(const char* a_label)
 }
 
 // The coloring of settings (one color, by object, by normal; for a view of regions by a kind of key) as a combo; true
-// when another was chosen.
+// when another was chosen. a_label and a_prefix as for combo(): the frame's corner shows it as "Color: Material".
 template <class S>
 bool
-colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings)
+colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings,
+        const char*                                                  a_label  = "Color by",
+        const char*                                                  a_prefix = nullptr)
 {
   using namespace EBGeometry;
 
@@ -485,7 +491,7 @@ colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings)
       coloring = (keys[k] == settings.m_regions.m_coloring) ? k : coloring;
     }
 
-    if (combo("Color by", coloring, names)) {
+    if (combo(a_label, coloring, names, a_prefix)) {
       settings.m_colorBy = (coloring == 7)   ? Render::ColorBy::Normal
                            : (coloring == 8) ? Render::ColorBy::Uniform
                                              : Render::ColorBy::Primitive;
@@ -500,7 +506,7 @@ colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings)
   else {
     int coloring = static_cast<int>(settings.m_colorBy);
 
-    if (combo("Color by", coloring, {"One color", "Object", "Normal"})) {
+    if (combo(a_label, coloring, {"One color", "Object", "Normal"}, a_prefix)) {
       settings.m_colorBy = static_cast<Render::ColorBy>(coloring);
       return true;
     }
@@ -1897,7 +1903,9 @@ sourcePane(const SourceFile& a_file, const uint32_t a_first, const uint32_t a_la
 // subdomains, the surface groups, the probe, the pieces of surface; each line as text with its buttons.
 template <class S>
 void
-pickingPane(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<std::string>& a_leaveOut = {})
+pickingPane(EBGeometry::Render::Viewer<S>&  a_viewer,
+            const std::vector<std::string>& a_leaveOut = {},
+            const std::vector<std::string>& a_only     = {})
 {
   using namespace EBGeometry;
 
@@ -1910,10 +1918,14 @@ pickingPane(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<std::stri
     const Render::PanelRow& row = rows[r];
 
     if (!row.m_text.empty() && row.m_text.front() != ' ') {
-      leftOut = false;
+      leftOut = !a_only.empty();
 
       for (const std::string& heading : a_leaveOut) {
         leftOut = leftOut || row.m_text.rfind(heading, 0) == 0;
+      }
+
+      for (const std::string& heading : a_only) {
+        leftOut = leftOut && row.m_text.rfind(heading, 0) != 0;
       }
     }
 
@@ -2055,15 +2067,13 @@ selectorText(const EBGeometry::SurfaceSelector& a_selector, const EBGeometry::Re
   return text.empty() ? std::string("every surface") : text;
 }
 
-// The surface groups of the active domain, and what goes into them: what a click picks (a part of a surface, or a
-// region), what is picked and the ways to add it to the current group, the groups with their selectors, the coloring,
-// the regions (as in the Regions tab), and the rest of the viewer's panel (the domains, the probe, the pieces).
+// The surface groups of the active domain: a list of them to choose the current one from (shown, faded or hidden;
+// renamed, copied or deleted from its menu), then the current group, with what it holds and how to add the surfaces
+// picked to it, then how much of the surface the groups cover. What a click picks (a part of a surface, or a region)
+// is chosen in the frame's corner.
 template <class S>
 void
-surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
-                  const uint32_t                 a_numRegions,
-                  Session&                       a_session,
-                  std::string&                   a_note)
+surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
 {
   using namespace EBGeometry;
 
@@ -2073,97 +2083,33 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
   const auto group = [&names](const uint32_t a_group) { return names.surfaceGroup(a_group, false); };
 
-  // What a click picks.
-  PanelsDetail::heading("Pick");
+  const uint32_t numGroups = setup.getNumSurfaceGroups();
+  const bool     haveGroup = selection.m_currentGroup < numGroups;
 
-  int mode = selection.m_pickRegions ? 1 : 0;
+  // A hint, grayed and wrapped at the pane's edge.
+  const auto hint = [](const char* a_text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", a_text);
+    ImGui::PopStyleColor();
+  };
 
-  if (PanelsDetail::combo("A click picks", mode, {"The part of a surface clicked", "The region clicked"})) {
-    a_viewer.act(Render::PanelAction::PickMode, uint32_t(mode));
+  // The groups.
+  if (ImGui::Button("+ New surface group")) {
+    a_viewer.act(Render::PanelAction::NewGroup);
   }
 
-  ImGui::TextDisabled("Ctrl + click picks several; ] and [ step the last out to the levels above it and back");
-
-  // What is picked, and the ways to add it to the current group.
-  if (selection.m_pieces.empty()) {
-    ImGui::TextDisabled("Nothing picked: click a surface");
-  }
-  else {
-    const ImGuiTableFlags flags =
-      ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
-
-    if (ImGui::BeginTable("picked", 2, flags)) {
-      ImGui::TableSetupColumn("Picked", ImGuiTableColumnFlags_WidthStretch);
-      ImGui::TableSetupColumn("");
-      ImGui::TableHeadersRow();
-
-      for (std::size_t i = 0; i < selection.m_pieces.size(); i++) {
-        const SurfaceRef<ShapePrecision<S>>& piece = selection.m_pieces[i].m_piece;
-
-        ImGui::PushID(int(i));
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-
-        if (selection.m_pickRegions) {
-          ImGui::TextUnformatted(
-            (names.region(selection.m_pieces[i].m_selector.m_regionA, false) + ", all its surfaces").c_str());
-        }
-        else {
-          ImGui::Text("%s, part %u, between %s and %s",
-                      names.surface(piece.m_surface, false).c_str(),
-                      piece.m_part,
-                      names.region(piece.m_ownerRegion, false).c_str(),
-                      names.region(piece.m_neighborRegion, false).c_str());
-        }
-
-        ImGui::TableNextColumn();
-
-        if (ImGui::SmallButton("Unpick")) {
-          a_viewer.act(Render::PanelAction::Unpick, uint32_t(i));
-        }
-
-        ImGui::PopID();
-      }
-
-      ImGui::EndTable();
-    }
-
-    if (ImGui::SmallButton("Pick nothing")) {
-      a_viewer.act(Render::PanelAction::UnpickAll);
-    }
-
-    ImGui::Text("Add to %s:", group(selection.m_currentGroup).c_str());
-
-    const struct
-    {
-      const char*         m_label;
-      Render::PanelAction m_action;
-    } ways[] = {{"What is picked", Render::PanelAction::AddPicked},
-                {"All its parts", Render::PanelAction::AddPiece},
-                {"Whole surfaces", Render::PanelAction::AddSurface},
-                {"Their regions", Render::PanelAction::AddRegion},
-                {"The interfaces", Render::PanelAction::AddInterface}};
-
-    for (const auto& way : ways) {
-      if (ImGui::SmallButton(way.m_label)) {
-        a_viewer.act(way.m_action);
-      }
-
-      ImGui::SameLine();
-    }
-
-    ImGui::NewLine();
-
-    if (ImGui::SmallButton(("Remove from " + group(selection.m_currentGroup)).c_str())) {
-      a_viewer.act(Render::PanelAction::RemovePiece);
-    }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    ImGui::SetTooltip("Start a surface group and type its name; it becomes the one surfaces are added to");
   }
 
-  // The surface groups: the current one (added to) marked; each shown, translucent or hidden; renamed, copied,
-  // deleted; with the selectors it holds.
-  PanelsDetail::heading("Surface groups");
+  if (numGroups == 0U) {
+    ImGui::Spacing();
+    ImGui::TextWrapped("No surface groups yet. A surface group names a set of surfaces, for instance those a solver "
+                       "gives one boundary condition. Start one with + New surface group, click surfaces in the "
+                       "model to pick them, and add them to it.");
 
-  const RegionSettings& regions = a_viewer.settings().m_regions;
+    return;
+  }
 
   // The groups of one region: those with a selector naming it on either side. A group made only of labels, materials
   // or surfaces names no region, and shows under all regions only.
@@ -2180,10 +2126,23 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
     int chosen = only == SurfaceSelector::Any ? 0 : int(only) + 1;
 
-    if (PanelsDetail::combo("Of the region", chosen, choices)) {
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0F);
+
+    if (PanelsDetail::combo("##of region", chosen, choices, "Of: ")) {
       only = chosen == 0 ? SurfaceSelector::Any : uint32_t(chosen - 1);
     }
   }
+
+  const auto selectorsOf = [&](const uint32_t a_group) {
+    uint32_t count = 0;
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      count += setup.getSurfaceGroupOfSelector(i) == a_group ? 1U : 0U;
+    }
+
+    return count;
+  };
 
   const auto ofRegion = [&](const uint32_t a_group) {
     if (only == SurfaceSelector::Any) {
@@ -2201,105 +2160,203 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
     return false;
   };
 
+  const RegionSettings& regions = a_viewer.settings().m_regions;
+
   uint32_t hidden = 0;
 
-  for (uint32_t g = 0; g < setup.getNumSurfaceGroups(); g++) {
-    if (!ofRegion(g)) {
-      hidden++;
+  const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
 
-      continue;
-    }
+  if (ImGui::BeginTable("groups", 3, flags)) {
+    ImGui::TableSetupColumn("Shown");
+    ImGui::TableSetupColumn("Surface group", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Holds");
+    ImGui::TableHeadersRow();
 
-    ImGui::PushID(int(g));
+    for (uint32_t g = 0; g < numGroups; g++) {
+      if (!ofRegion(g)) {
+        hidden++;
 
-    const bool current = g == selection.m_currentGroup;
-
-    if (ImGui::Selectable(group(g).c_str(),
-                          current,
-                          ImGuiSelectableFlags_AllowOverlap,
-                          ImVec2(0.4F * ImGui::GetContentRegionAvail().x, 0.0F))) {
-      a_viewer.act(Render::PanelAction::CurrentGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    const char* state = regions.isSurfaceGroupHidden(g)        ? "Show"
-                        : regions.isSurfaceGroupSeenThrough(g) ? "Hide"
-                                                               : "Fade";
-
-    if (ImGui::SmallButton(state)) {
-      a_viewer.act(Render::PanelAction::HideGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    if (ImGui::SmallButton("Rename")) {
-      PanelsDetail::act(a_viewer, Render::PanelAction::RenameGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    if (ImGui::SmallButton("Copy")) {
-      a_viewer.act(Render::PanelAction::CopyGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    if (ImGui::SmallButton("Delete")) {
-      a_viewer.act(Render::PanelAction::DeleteGroup, g);
-    }
-
-    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
-      if (setup.getSurfaceGroupOfSelector(i) != g) {
         continue;
       }
 
-      ImGui::PushID(int(i));
-      ImGui::Indent();
-      ImGui::BulletText("%s", selectorText(setup.getSelector(i), names).c_str());
-      ImGui::SameLine();
+      ImGui::PushID(int(g));
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
 
-      if (ImGui::SmallButton("x")) {
-        a_viewer.act(Render::PanelAction::RemoveSelector, i);
+      // Shown, faded or hidden: a click steps to the next.
+      const char* state = regions.isSurfaceGroupHidden(g)        ? "Hidden"
+                          : regions.isSurfaceGroupSeenThrough(g) ? "Faded"
+                                                                 : "Shown";
+
+      if (ImGui::SmallButton(state)) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
       }
 
-      ImGui::Unindent();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Shown, faded or hidden in the frame: click for the next");
+      }
+
+      ImGui::TableNextColumn();
+
+      // The current group (the one added to) is selected; a click makes another current and highlights its surfaces,
+      // a double-click renames it, and its menu renames, copies or deletes it.
+      const bool current = g == selection.m_currentGroup;
+
+      if (ImGui::Selectable(group(g).c_str(),
+                            current,
+                            ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap |
+                              ImGuiSelectableFlags_AllowDoubleClick)) {
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+          a_viewer.act(Render::PanelAction::RenameGroup, g);
+        }
+        else if (!current) {
+          a_viewer.act(Render::PanelAction::CurrentGroup, g);
+        }
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Click: add to this group and highlight it; double-click: rename; right-click: more");
+      }
+
+      if (ImGui::BeginPopupContextItem("group menu")) {
+        if (ImGui::MenuItem("Rename")) {
+          a_viewer.act(Render::PanelAction::RenameGroup, g);
+        }
+
+        if (ImGui::MenuItem("Copy")) {
+          a_viewer.act(Render::PanelAction::CopyGroup, g);
+        }
+
+        if (ImGui::MenuItem("Delete")) {
+          a_viewer.act(Render::PanelAction::DeleteGroup, g);
+        }
+
+        ImGui::EndPopup();
+      }
+
+      ImGui::TableNextColumn();
+
+      const uint32_t count = selectorsOf(g);
+
+      ImGui::TextDisabled("%u %s", count, count == 1U ? "entry" : "entries");
+
       ImGui::PopID();
     }
 
-    ImGui::PopID();
+    ImGui::EndTable();
   }
 
   if (hidden > 0U) {
     ImGui::TextDisabled("%u group(s) not of %s (or naming no region)", hidden, names.region(only, false).c_str());
   }
 
-  if (ImGui::SmallButton("+ New surface group")) {
-    PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
+  // The current group: what it holds, and what is picked to add to it.
+  if (haveGroup) {
+    PanelsDetail::heading(group(selection.m_currentGroup).c_str());
+
+    bool holds = false;
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      if (setup.getSurfaceGroupOfSelector(i) != selection.m_currentGroup) {
+        continue;
+      }
+
+      holds = true;
+
+      ImGui::PushID(int(i));
+
+      if (ImGui::SmallButton("x")) {
+        a_viewer.act(Render::PanelAction::RemoveSelector, i);
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Take this entry out of the group");
+      }
+
+      ImGui::SameLine();
+      ImGui::TextWrapped("%s", selectorText(setup.getSelector(i), names).c_str());
+      ImGui::PopID();
+    }
+
+    if (!holds) {
+      hint("Empty: pick surfaces in the model and add them below");
+    }
+
+    ImGui::Spacing();
+
+    if (selection.m_pieces.empty()) {
+      hint("Click a surface in the model to pick it (Ctrl + click picks several; ] and [ step the last out to the "
+           "levels above it and back)");
+    }
+    else {
+      ImGui::Text("Picked: %zu", selection.m_pieces.size());
+
+      for (std::size_t i = 0; i < selection.m_pieces.size(); i++) {
+        const SurfaceRef<ShapePrecision<S>>& piece = selection.m_pieces[i].m_piece;
+
+        ImGui::PushID(int(i));
+
+        if (ImGui::SmallButton("x")) {
+          a_viewer.act(Render::PanelAction::Unpick, uint32_t(i));
+        }
+
+        ImGui::SameLine();
+
+        if (selection.m_pickRegions) {
+          ImGui::TextWrapped(
+            "%s", (names.region(selection.m_pieces[i].m_selector.m_regionA, false) + ", all its surfaces").c_str());
+        }
+        else {
+          ImGui::TextWrapped("%s, part %u, between %s and %s",
+                             names.surface(piece.m_surface, false).c_str(),
+                             piece.m_part,
+                             names.region(piece.m_ownerRegion, false).c_str(),
+                             names.region(piece.m_neighborRegion, false).c_str());
+        }
+
+        ImGui::PopID();
+      }
+
+      // What of it is added: the choice is kept between picks.
+      static int way = 0;
+
+      const std::vector<std::string> ways{
+        "What is picked", "All its parts", "Whole surfaces", "Their regions", "The interfaces"};
+      const Render::PanelAction actions[] = {Render::PanelAction::AddPicked,
+                                             Render::PanelAction::AddPiece,
+                                             Render::PanelAction::AddSurface,
+                                             Render::PanelAction::AddRegion,
+                                             Render::PanelAction::AddInterface};
+
+      if (ImGui::Button("Add")) {
+        a_viewer.act(actions[way]);
+      }
+
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(ImGui::CalcTextSize("The interfaces").x + 2.0F * ImGui::GetFrameHeight());
+      PanelsDetail::combo("##way", way, ways);
+      ImGui::SameLine();
+      ImGui::Text("to %s", group(selection.m_currentGroup).c_str());
+
+      if (ImGui::SmallButton(("Remove them from " + group(selection.m_currentGroup)).c_str())) {
+        a_viewer.act(Render::PanelAction::RemovePiece);
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::SmallButton("Pick nothing")) {
+        a_viewer.act(Render::PanelAction::UnpickAll);
+      }
+    }
+
+    if (ImGui::SmallButton(("Add every surface in no group to " + group(selection.m_currentGroup)).c_str())) {
+      a_viewer.act(Render::PanelAction::AddRest);
+    }
   }
 
-  ImGui::SameLine();
-
-  if (ImGui::SmallButton(("Add the remaining surfaces to " + group(selection.m_currentGroup)).c_str())) {
-    a_viewer.act(Render::PanelAction::AddRest);
-  }
-
-  // The coloring.
-  PanelsDetail::heading("Color by");
-
-  Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
-
-  if (PanelsDetail::colorBy<S>(settings)) {
-    a_viewer.setSettings(settings);
-  }
-
-  // The regions, as in the Regions tab.
-  PanelsDetail::heading("Regions");
-  regionsPane(a_viewer, a_numRegions, a_session, a_note);
-
-  // The rest of the viewer's panel: the domains, the probe, the pieces.
-  PanelsDetail::heading("More");
-  pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
+  // How much of the surface the groups cover, and the next piece in none.
+  ImGui::Spacing();
+  pickingPane(a_viewer, {}, {"Pieces of surface"});
 }
 
 // The key menus, as the viewer lists them.

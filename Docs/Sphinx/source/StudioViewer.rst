@@ -21,11 +21,14 @@ The panes stand side by side around the frame:
     materials or made new; under them, each material with its name and properties, changed, taken out or added, and
     *+ New material*. An object with no regions offers *Make regions* first. The CSG tree is under it all.
   * *Surfaces*: *Picked* (what a click in the model picks, each level of it from the body down to the shape clicked,
-    the tiles moving or changing it, and the viewer's picking: what a click picks, the pieces of surface, the probe),
-    *All surfaces* (every label with the shapes carrying it, each label renamed in place, and the shapes with no label,
-    each labeled with *Label...* when a value names it) and *Surface groups* (what a click picks, what is picked and
-    the ways to add it to the current group, the groups with their selectors, *Of the region* showing only the
-    groups with a selector naming that region, and what the surfaces are colored by; see below).
+    the tiles moving or changing it, and the viewer's picking: the pieces of surface, the probe), *All surfaces*
+    (every label with the shapes carrying it, each label renamed in place, and the shapes with no label, each labeled
+    with *Label...* when a value names it) and *Surface groups*: *+ New surface group*, then the groups in a list
+    (each shown, faded or hidden in the frame, and what it holds; a click makes one current and highlights its
+    surfaces, a double-click renames it, a right click copies or deletes it; *Of* shows only the groups with a
+    selector naming a region), then the current group (what it holds, each entry with a button taking it out, what is
+    picked, and *Add* with a choice of what to add of it), then how many pieces of surface are in no group (see
+    below). What a click picks, a part of a surface or a whole region, is chosen in the frame's corner.
   * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
     written into the text when it is let go.
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
@@ -45,7 +48,9 @@ The panes stand side by side around the frame:
 * **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view,
   *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame,
   *Explode* (for a model with regions, lit while exploded), which drops down the exploded view's, and in its upper
-  right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others.
+  right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others, and beside it what
+  the shaded view is colored by and, in the Surfaces mode, what a click picks (on a row below when the frame is
+  narrow).
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):
@@ -170,7 +175,8 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   its line (see :ref:`Chap:LanguageModels`).
 * **Rename** a region by double-clicking its name in the Materials mode, or a material by typing a new name in its
   *name* field: everywhere the model's own files use it as that (the region's overlay, subdomains and selectors; the
-  material's statement and regions), not in a file that includes the model.
+  material's statement and regions), not in a file that includes the model. A name is one word of letters, digits and
+  underscores: spaces typed in it become underscores (``outer nozzle`` is written ``outer_nozzle``).
 
 Picking a shape
 ---------------
@@ -205,13 +211,14 @@ They can be written in the setup file, or made in the window by pointing at surf
 2. Click a surface group in the Surface groups tab to make it current, or *+ New surface group* to start one (its name
    asked in a dialog).
 3. Click a surface: the part clicked is picked (a cylinder's cap, a box's face; on a mesh, the face group clicked, or
-   the whole mesh when it has none); Ctrl + click picks more. The tab's *Pick* choice picks whole regions instead.
+   the whole mesh when it has none); Ctrl + click picks more. *Pick: Region* in the frame's corner picks whole regions
+   instead.
    ``]`` steps the last pick out to the levels above it (the whole surface, the shape, each composition holding it up
    to the whole object), ``[`` back in; the status line names the level by the value that makes it.
-4. Add what is picked to the current surface group: Enter, or the tab's buttons, which also add all the picked
+4. Add what is picked to the current surface group: Enter, or the tab's *Add*, whose choice also adds all the picked
    pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions (and
-   Create > Into the current surface group does the same). Backspace removes them; a group's selectors are listed
-   under it, each with a button to take it out.
+   Create > Into the current surface group does the same). Backspace removes them; the current group's entries are
+   listed under the groups, each with a button to take it out.
 
 Splitting a mesh into parts
 ---------------------------
@@ -233,8 +240,8 @@ The part is then a surface like any other: click it to add it to a surface group
 was picked on; a new version of the mesh with other faces makes reading the model an error that names the parts
 file, and the faces are picked again.
 
-Model > Pick the next piece in no group turns the camera to the next piece of surface that is in no surface group, and
-*Add the remaining surfaces* puts every such piece into the current group: a domain is complete when there are none
+Model > Pick the next piece in no group (or *Next unassigned* in the tab) turns the camera to the next piece of surface
+that is in no surface group, and *Add every surface in no group* puts every such piece into the current group: a domain is complete when there are none
 (``ebgstudio check --domain``).
 
 What it writes
