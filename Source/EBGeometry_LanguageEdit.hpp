@@ -236,7 +236,8 @@ remove(const Model<T>& a_model, uint32_t a_node);
 /**
  * @brief Take several nodes out as one change, each as remove() takes one out.
  * @details A node inside another of the nodes goes with it, and a combination or an overlay all of whose operands or
- * regions are among the nodes goes itself (the whole object, when it comes to that). A combination losing all its
+ * regions are among the nodes goes itself (the whole object, when it comes to that; a difference too, its first operand
+ * included, while its first operand with only some of the others is refused). A combination losing all its
  * operands but one is replaced by that one, as with one node. The edits are computed together, so the operands taken
  * from one combination are counted together. Refused, with no edits, when any node is not taken out (see remove()).
  * @tparam T Precision.

@@ -790,6 +790,7 @@ instantiateFunctionTemplates()
     (void)Language::addShape(model, "sphere((0, 0, 0), 1)", "ball", Language::NoNode);
     (void)Language::wrap(model, 0, "translate", {{"", "(1, 0, 0)"}});
     (void)Language::remove(model, 0);
+    (void)Language::remove(model, std::vector<uint32_t>{0});
     (void)Language::rename(model, Language::NameKind::Region, "a", "b");
     (void)Language::usesOf(model, "r");
     (void)Language::addParam(model, "r", "1", "Sizes");

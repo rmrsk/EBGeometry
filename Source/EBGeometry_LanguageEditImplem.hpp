@@ -893,7 +893,8 @@ public:
    * @brief Take several nodes out as one change (see Language::remove()).
    * @details The nodes are first brought to the level where they are taken out, as remove() does with one: a node
    * inside another marked node is dropped, a node inside an operation of one shape stands for that operation, and a
-   * combination or an overlay all of whose operands or regions are marked stands for itself. This repeats until
+   * combination or an overlay all of whose operands or regions are marked (a difference's first included) stands for
+   * itself. This repeats until
    * nothing moves. Then each combination holding marked operands loses them together: each run of neighboring operands
    * with the separators of one side, or, when one operand would be left (a difference: none but the first), the
    * combination is replaced by it. The edits are computed from the one model, so a run of operands is never
@@ -1041,7 +1042,22 @@ public:
         const std::vector<int> slots = bound(holds, spec);
         const bool             first = hasFirst(holds);
 
+        // A difference losing its first operand goes whole when all its operands go, and is refused otherwise.
         if (first && holder.m_children.count(static_cast<size_t>(slots[0])) > 0) {
+          bool all = true;
+
+          for (size_t c = 0; c < holds.m_children.size(); c++) {
+            const bool positional = c >= holds.m_keys.size() || holds.m_keys[c].empty();
+
+            all = all && (!positional || holder.m_children.count(c) > 0);
+          }
+
+          if (all) {
+            raised.insert(node);
+
+            continue;
+          }
+
           for (const uint32_t other : marked) {
             const Span* at = callOf(a_model, other);
 

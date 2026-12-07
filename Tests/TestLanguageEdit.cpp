@@ -396,6 +396,22 @@ TEMPLATE_TEST_CASE("LanguageEdit: several nodes taken out as one change", "[Lang
 
     CHECK(first.m_edits.empty());
     CHECK_THAT(first.m_refusal, Catch::Matchers::ContainsSubstring("difference removes from"));
+
+    // All its operands, the first included: the difference goes, here the object.
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 1, 2}).m_edits) == "ebg 1\n");
+  }
+  {
+    const std::string text =
+      "ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1), sphere((4, 0, 0), 1), smooth = 0.3)\n";
+    const auto model = Language::parse<T>(text, "test.ebg", pool);
+
+    // A keyed argument after the operands stays, with its separator, whichever run goes.
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 1}).m_edits) == "ebg 1\nobject sphere((4, 0, 0), 1)\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {1, 2}).m_edits) == "ebg 1\nobject sphere((0, 0, 0), 1)\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {2}).m_edits) ==
+          "ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1), smooth = 0.3)\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {0}).m_edits) ==
+          "ebg 1\nobject smooth_union(sphere((2, 0, 0), 1), sphere((4, 0, 0), 1), smooth = 0.3)\n");
   }
   {
     const std::string text  = "ebg 1\nobject overlay {\n  region a = sphere((0, 0, 0), 1)\n  region b = sphere((3, 0, "
