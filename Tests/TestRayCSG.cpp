@@ -1141,6 +1141,12 @@ TEMPLATE_TEST_CASE("Ray: a marched shape in a scaled frame is found within the c
   const Tape<T> tape(pool, Scale(torus, T(20)));
   const auto    fused = Fused::Scale(torus, T(20));
 
+  // The same torus through two scales, 4 then 5, with a union between them so that they stay two frames: the
+  // factors multiply (a turn about the torus's own axis leaves it the same shape; the ball is far from every ray).
+  const SphereSDF<T> far(Vec3T<T>(T(100), T(0), T(0)), T(1));
+  const Tape<T>      nestedTape(pool, Scale(Union(Rotate(Scale(torus, T(4)), T(90), 1), far), T(5)));
+  const auto nestedFused = Fused::Scale(Fused::Union(Fused::Rotate(Fused::Scale(torus, T(4)), T(90), 1), far), T(5));
+
   pool.freeze();
 
   // The length scale of the scene, as a renderer gives it: the march's tolerance is a fraction of it, in its units.
@@ -1153,8 +1159,12 @@ TEMPLATE_TEST_CASE("Ray: a marched shape in a scaled frame is found within the c
 
   using F = std::decay_t<decltype(fused)>;
 
-  const std::vector<T> fromTape  = evaluateOnHost<T>(HitOffSurface<T, Tape<T>>{tape, options}, rays);
-  const std::vector<T> fromFused = evaluateOnHost<T>(HitOffSurface<T, F>{fused, options}, rays);
+  using N = std::decay_t<decltype(nestedFused)>;
+
+  const std::vector<T> fromTape        = evaluateOnHost<T>(HitOffSurface<T, Tape<T>>{tape, options}, rays);
+  const std::vector<T> fromFused       = evaluateOnHost<T>(HitOffSurface<T, F>{fused, options}, rays);
+  const std::vector<T> fromNested      = evaluateOnHost<T>(HitOffSurface<T, Tape<T>>{nestedTape, options}, rays);
+  const std::vector<T> fromNestedFused = evaluateOnHost<T>(HitOffSurface<T, N>{nestedFused, options}, rays);
 
   size_t hits = 0;
 
@@ -1163,6 +1173,9 @@ TEMPLATE_TEST_CASE("Ray: a marched shape in a scaled frame is found within the c
 
     CHECK(fromTape[i] <= allowed);
     CHECK(fromFused[i] <= allowed);
+    CHECK(fromNested[i] <= allowed);
+    CHECK(fromNestedFused[i] <= allowed);
+    CHECK((fromNested[i] >= T(0)) == (fromTape[i] >= T(0)));
   }
 
   REQUIRE(hits > rays.size() / 2U);
@@ -1176,10 +1189,15 @@ TEMPLATE_TEST_CASE("Ray: a marched shape in a scaled frame is found within the c
   const std::vector<T> onDevice =
     evaluateOnDevice<T>(HitOffSurface<T, Tape<T>>{tape.rebasedView(device), options}, rays);
   const std::vector<T> fusedOnDevice = evaluateOnDevice<T>(HitOffSurface<T, F>{fused, options}, rays);
+  const std::vector<T> nestedOnDevice =
+    evaluateOnDevice<T>(HitOffSurface<T, Tape<T>>{nestedTape.rebasedView(device), options}, rays);
+  const std::vector<T> nestedFusedOnDevice = evaluateOnDevice<T>(HitOffSurface<T, N>{nestedFused, options}, rays);
 
   for (size_t i = 0; i < rays.size(); i++) {
     CHECK(onDevice[i] <= allowed);
     CHECK(fusedOnDevice[i] <= allowed);
+    CHECK(nestedOnDevice[i] <= allowed);
+    CHECK(nestedFusedOnDevice[i] <= allowed);
   }
 }
 
