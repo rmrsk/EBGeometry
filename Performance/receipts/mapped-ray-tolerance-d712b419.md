@@ -296,7 +296,7 @@ date: 2026-12-07
 
 ## Device comparison (CUDA): yellow
 
-**Accepted:** -
+**Accepted:** Accept as side effect of restructured kernels
 
 `4c3563fe` against `75c06f60` (75c06f6097c52dcef801fd89088aa41b4a4ab158), 2026-12-07.
 
