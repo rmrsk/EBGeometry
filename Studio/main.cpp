@@ -23,6 +23,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel5)
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -577,6 +578,52 @@ params(const Options& a_options, Pool& a_pool)
   }
 
   return 0;
+}
+
+// A camera backed off along its line of sight, its target and direction kept, until the whole of a box is in view
+// (with a margin); a camera that sees it already, and a box that is not bounded, leave it as it is. The frame is
+// taken as at least as wide as it is tall, so the vertical field of view decides.
+template <class T, class Box>
+Render::Camera<T>
+seeingAll(Render::Camera<T> a_camera, const Box& a_box)
+{
+  const Vec3T<T> lo = a_box.getLowCorner();
+  const Vec3T<T> hi = a_box.getHighCorner();
+
+  for (int k = 0; k < 3; k++) {
+    if (!std::isfinite(double(lo[k])) || !std::isfinite(double(hi[k])) || lo[k] > hi[k]) {
+      return a_camera;
+    }
+  }
+
+  Vec3T<T> forward = a_camera.m_target - a_camera.eye();
+  const T  length  = forward.length();
+  Vec3T<T> right   = cross(forward, a_camera.m_up);
+  const T  wide    = right.length();
+  const T  tanHalf = T(std::tan(0.5 * double(a_camera.m_fieldOfView) * 3.14159265358979323846 / 180.0));
+
+  if (!(length > T(0)) || !(wide > T(0)) || !(tanHalf > T(0))) {
+    return a_camera;
+  }
+
+  forward = forward / length;
+  right   = right / wide;
+
+  const Vec3T<T> up = cross(right, forward);
+
+  T needed = T(0);
+
+  for (int k = 0; k < 8; k++) {
+    const Vec3T<T> corner((k & 1) != 0 ? hi[0] : lo[0], (k & 2) != 0 ? hi[1] : lo[1], (k & 4) != 0 ? hi[2] : lo[2]);
+    const Vec3T<T> q       = corner - a_camera.m_target;
+    const T        lateral = T(1.05) * std::max(std::abs(dot(q, right)), std::abs(dot(q, up)));
+
+    needed = std::max(needed, a_camera.m_orthographic ? lateral / tanHalf : lateral / tanHalf - dot(q, forward));
+  }
+
+  a_camera.m_distance = std::max(a_camera.m_distance, needed);
+
+  return a_camera;
 }
 
 // The camera and settings a model's view block gives, over the viewer's defaults: regions colored by material.
@@ -1143,8 +1190,9 @@ view(const Options& a_options)
   viewer.setExplode(T(a_options.m_explode));
 
   while (Render::ViewerDetail::runWindow(viewer, &hooks)) {
-    // R goes to the new model's own view: its view block's camera, or one fitted to its geometry. A view block the
-    // window cannot use (a value of the wrong type) is reported, and R keeps the camera shown.
+    // R goes to the new model's own view: its view block's camera, or one fitted to its geometry, backed away when
+    // the model no longer fits it. A view block the window cannot use (a value of the wrong type) is reported, and R
+    // keeps the camera shown.
     Render::Camera<T>   home = viewer.camera();
     Render::Settings<T> fresh;
     bool                viewRead = false;
@@ -1154,6 +1202,9 @@ view(const Options& a_options)
 
       try {
         viewOf(*next->m_model, *next->m_regions, home, fresh);
+
+        // A model that has grown past its own view (a shape scaled up, say): R backs away until it is all in view.
+        home = seeingAll(home, next->m_regions->computeBoundingVolume());
 
         viewRead = true;
       } catch (const RequireError&) {
