@@ -77,15 +77,18 @@ struct TreeNode
   }
 };
 
-// What the CSG tree pane was asked: a node clicked (with Ctrl, to add it to the nodes marked, or take it out), or a
-// node dragged onto another: into it, at m_index among its operands.
+// What the CSG tree pane was asked: a node clicked (with Ctrl, to add it to the nodes marked, or take it out; with
+// Shift, to mark the rows from the last one clicked), or a node dragged onto another: into it, at m_index among its
+// operands. m_rows: the nodes shown, top to bottom.
 struct TreeAction
 {
-  uint32_t m_clicked = NoNode;
-  bool     m_ctrl    = false;
-  uint32_t m_moved   = NoNode;
-  uint32_t m_into    = NoNode;
-  uint32_t m_index   = 0;
+  uint32_t              m_clicked = NoNode;
+  bool                  m_ctrl    = false;
+  bool                  m_shift   = false;
+  std::vector<uint32_t> m_rows;
+  uint32_t              m_moved = NoNode;
+  uint32_t              m_into  = NoNode;
+  uint32_t              m_index = 0;
 
   // A node right-clicked, for its menu.
   uint32_t m_menu = NoNode;
@@ -1629,7 +1632,7 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
 }
 
 // The model's CSG tree: each node of the object, what it does, the names its text gives it and where it is written. The
-// selected node and the nodes marked (Ctrl + click) are marked; a_reveal opens the path to the selected one and scrolls
+// selected node and the nodes marked (Ctrl + click, Shift + click for the rows between) are marked; a_reveal opens the path to the selected one and scrolls
 // to it. A node dragged onto a combination or an overlay goes into it, at its end; onto another node, before it, in the
 // combination or overlay holding that node. Returns what was clicked or dragged.
 inline TreeAction
@@ -1742,9 +1745,13 @@ treePane(const std::vector<TreeNode>& a_tree,
     const bool open =
       ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<intptr_t>(a_node)), flags, "%s", label.c_str());
 
+    if (!scene) {
+      action.m_rows.push_back(a_node);
+    }
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && !scene) {
       action.m_clicked = a_node;
       action.m_ctrl    = ImGui::GetIO().KeyCtrl;
+      action.m_shift   = ImGui::GetIO().KeyShift;
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !scene) {
       action.m_menu = a_node;

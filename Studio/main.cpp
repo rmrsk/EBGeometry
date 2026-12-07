@@ -1670,6 +1670,16 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       break;
     }
     case Action::Remove: {
+      // Several nodes: taken out together, or none with the reason.
+      if (!a_build.m_nodes.empty()) {
+        const Language::EditResult result = Language::remove(model, a_build.m_nodes);
+
+        edits   = result.m_edits;
+        refusal = result.m_refusal;
+
+        break;
+      }
+
       edits   = Language::remove(model, a_build.m_node);
       refusal = "that node is not taken out: it is the object, an overlay's last region, the shape a difference "
                 "removes from, or an operand of a combination written as a method (a.union(b))";

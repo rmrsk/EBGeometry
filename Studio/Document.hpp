@@ -384,7 +384,7 @@ struct Build
     AddShape,    // m_value, a call, added as a value named m_name, into m_node (or the object's top level).
     Wrap,        // m_node (or each of m_nodes) wrapped in operation m_name, with m_arguments after it.
     Unwrap,      // m_node's operation taken away, what it holds kept in its place.
-    Remove,      // m_node taken out of what holds it.
+    Remove,      // m_node (or each of m_nodes, together) taken out of what holds it.
     Rename,      // m_name renamed m_value: a region, a material, a surface group, a param or a label (m_rename).
     AddParam,    // A param m_name = m_value, in group m_group.
     RemoveParam, // The param m_name, read nowhere.

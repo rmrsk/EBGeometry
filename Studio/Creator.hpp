@@ -783,10 +783,10 @@ tileName(const std::string_view a_name)
   return name;
 }
 
-// A tile of the palette: the built-in's icon over its name, a_size square, grayed when not enabled. Returns whether it
-// was clicked.
+// A tile of the palette: the built-in's icon over its name, a_size square, grayed when not enabled; with a_drag, it can
+// be dragged, carrying its name as a payload of that type. Returns whether it was clicked.
 inline bool
-tile(const char* a_name, const bool a_enabled, const float a_size)
+tile(const char* a_name, const bool a_enabled, const float a_size, const char* a_drag = nullptr)
 {
   ImGui::PushID(a_name);
 
@@ -798,6 +798,12 @@ tile(const char* a_name, const bool a_enabled, const float a_size)
   const bool clicked = ImGui::InvisibleButton("tile", ImVec2(a_size, a_size));
   const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
   const bool held    = ImGui::IsItemActive();
+
+  if (a_drag != nullptr && a_enabled && ImGui::BeginDragDropSource()) {
+    ImGui::SetDragDropPayload(a_drag, a_name, std::char_traits<char>::length(a_name) + 1U);
+    ImGui::Text("%s", tileName(a_name).c_str());
+    ImGui::EndDragDropSource();
+  }
 
   ImGui::EndDisabled();
 
