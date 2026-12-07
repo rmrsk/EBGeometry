@@ -37,8 +37,9 @@ The panes stand side by side around the frame:
     it for the whole group.
 
 * **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
-  each does and the names the text gives it. Clicking a node selects it and shows its line in the text; a right click
-  opens its menu (move, change or combine it, or delete it). Drag a node onto a combination or an overlay to move it
+  each does and the names the text gives it. Clicking a node selects it and shows its line in the text; Ctrl + click
+  marks several, Shift + click marks the rows shown from the last one clicked (Ctrl + Shift adds them to the marks); a
+  right click opens its menu (move, change or combine it, or delete it). Drag a node onto a combination or an overlay to move it
   into it, or onto another node to move it before that one. Under the tree, *Unused*: the values that are shapes the
   object does not use (not drawn), each with *Add to scene*.
 * **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view,
@@ -131,6 +132,9 @@ overlay; an object of one body is the scene of that body. It is not a node of it
 * **A shape's tile** opens its form in the details panel (*Make*; under the palette when the details are hidden): its
   name and its arguments, filled in for the scene (placed at its middle, sized to it). *Add* makes it a new body; *Add & keep* makes it and keeps the form, with the next free
   name, to add another. The first shape of an empty model becomes its object. The mesh tile asks for a file first.
+* **A primitive's tile dragged into the frame** adds the shape there at once, as a body: under the pointer, on the
+  level plane through the point the camera looks at, sized to what the view shows there (an eighth of its height,
+  rounded). It is selected, so the details show its arguments to fine-tune.
   **Create > Shape** lists the same shapes by family, and opens the same form as a dialog.
 * **Combining bodies**: a click in the model selects the body clicked; Ctrl + click (in the model or the tree) marks
   several. With two or more marked, a bar along the frame's foot offers *Union*, *Subtract* (the others taken from the
@@ -139,10 +143,16 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   a union grows rather than nesting; the same holds for an intersection, and for a difference marked first. The smooth
   combinations open a form for their radius. Shapes a combination reads that are defined further down the file move
   up with it, so the model still reads.
-* **Move and modify**: with a node selected, a move or modifier tile (or the node's menu, a right click in the tree, or
-  the details' *Operation* button) wraps it in the operation: ``translate(node, shift)``, ``offset(node,
-  distance)``. A node of a named value is changed where the value is defined, so every use of it changes. **Delete**
-  takes the node out of what holds it, with everything under it; deleting the whole object leaves the model empty.
+* **Move and modify**: with a node selected, a move or modifier tile (or the node's menu, a right click in the tree or
+  on a body in the frame, or the details' *Operation* button) wraps it in the operation: ``translate(node, shift)``,
+  ``offset(node, distance)``. A node of a named value is changed where the value is defined, so every use of it
+  changes. In the Create mode a right click in the frame picks the body there and opens its menu, with *Probe here*
+  for the viewer's probe; a right drag still zooms to the rectangle drawn.
+* **Delete** (the Delete key, or the node's menu) takes the selected node out of what holds it, with everything under
+  it, or, when the selected node is marked, every node marked, as one change that Ctrl + Z takes back. A combination
+  whose operands all go goes too, and one left with a single operand becomes that operand; deleting the whole object
+  leaves the model empty. When one of them cannot be taken out (the shape a difference subtracts from), nothing is,
+  and Messages says why. In the Surfaces mode, the Delete key deletes the surface group being added to.
   **Remove operation (keep its shapes)** takes only the operation away: a move or a modifier gives way to its shape,
   and a combination's shapes take its place (a union of bodies comes apart into the bodies again).
 * **Model > Make regions** makes the scene's bodies regions, an overlay with a region for each, named after it, for a
