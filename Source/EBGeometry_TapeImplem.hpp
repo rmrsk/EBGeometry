@@ -2927,7 +2927,8 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
     case RayOp::PushAffine: {
       rays[nr] = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t1);
 
-      scaled         = *options;
+      // Assigned as the union's member, which begins its lifetime.
+      slot.m_options = *options;
       scaled.m_scale = options->m_scale * rays[nr].m_scale;
       options        = &scaled;
 
@@ -3262,7 +3263,8 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
       rays[nr] = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t0);
       maps[nr] = c.m_a;
 
-      scaled         = *options;
+      // Assigned as the union's member, which begins its lifetime.
+      slot.m_options = *options;
       scaled.m_scale = options->m_scale * rays[nr].m_scale;
       options        = &scaled;
 
