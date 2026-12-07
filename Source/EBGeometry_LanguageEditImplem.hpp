@@ -14,6 +14,7 @@
 // Std includes
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <set>
 #include <tuple>
 
@@ -857,6 +858,304 @@ public:
     }
 
     return {TextEdit{f.m_name, holds.m_span.m_begin, holds.m_span.m_end, text(f, remains->m_span)}};
+  }
+
+  /**
+   * @brief A node in words, for a refusal: its value's name, or the start of the call making it.
+   */
+  static std::string
+  nodeWords(const Model<T>& a_model, const uint32_t a_node)
+  {
+    const NodeSite* site = a_model.siteOfNode(a_node);
+
+    if (site != nullptr && !site->m_names.empty()) {
+      return "'" + site->m_names.front() + "'";
+    }
+
+    const Span* at = callOf(a_model, a_node);
+
+    if (at != nullptr) {
+      if (const std::optional<Found> found = find(a_model, *at)) {
+        std::string call = text(*found->m_file, at->m_begin < at->m_end ? *at : found->node().m_span);
+
+        if (call.size() > 40) {
+          call = call.substr(0, 37) + "...";
+        }
+
+        return "'" + call + "'";
+      }
+    }
+
+    return "node " + std::to_string(a_node);
+  }
+
+  /**
+   * @brief Take several nodes out as one change (see Language::remove()).
+   * @details The nodes are first brought to the level where they are taken out, as remove() does with one: a node
+   * inside another marked node is dropped, a node inside an operation of one shape stands for that operation, and a
+   * combination or an overlay all of whose operands or regions are marked stands for itself. This repeats until
+   * nothing moves. Then each combination holding marked operands loses them together: each run of neighboring operands
+   * with the separators of one side, or, when one operand would be left (a difference: none but the first), the
+   * combination is replaced by it. The edits are computed from the one model, so a run of operands is never
+   * counted against operands that go too.
+   */
+  static EditResult
+  remove(const Model<T>& a_model, const std::vector<uint32_t>& a_nodes)
+  {
+    EditResult result;
+
+    if (a_nodes.empty()) {
+      return result;
+    }
+
+    if (!a_model.hasObject()) {
+      result.m_refusal = "the model has no object";
+
+      return result;
+    }
+
+    const ExprIndex<T>& index = a_model.index();
+    std::set<uint32_t>  marked;
+
+    for (const uint32_t node : a_nodes) {
+      if (node >= index.getNumNodes()) {
+        result.m_refusal = "node " + std::to_string(node) + " is not a node of the object";
+
+        return result;
+      }
+
+      marked.insert(node);
+    }
+
+    // A marked operand, by the combination or overlay holding it: its syntax and which children of it are marked.
+    struct Holder
+    {
+      Found            m_found;
+      std::set<size_t> m_children;
+    };
+
+    std::map<uint32_t, Holder> holders;
+
+    const auto refuse = [&](const uint32_t a_node, const std::string& a_why) {
+      result.m_refusal = nodeWords(a_model, a_node) + " is not taken out: " + a_why;
+      result.m_edits.clear();
+
+      return result;
+    };
+
+    for (size_t round = 0;; round++) {
+      if (round > 256) {
+        result.m_refusal = "the nodes are not taken out: the tree is too deep";
+
+        return result;
+      }
+
+      // A node inside another marked node goes with it.
+      for (auto at = marked.begin(); at != marked.end();) {
+        bool inside = false;
+
+        for (uint32_t p = index.getNode(*at).m_parent; p != ExprIndex<T>::None && !inside;
+             p          = index.getNode(p).m_parent) {
+          inside = marked.count(p) > 0;
+        }
+
+        at = inside ? marked.erase(at) : std::next(at);
+      }
+
+      // The object marked: everything goes with its statement.
+      if (marked.count(0U) > 0) {
+        result.m_edits = remove(a_model, 0U);
+
+        if (result.m_edits.empty()) {
+          result.m_refusal = "the object's statement is not found";
+        }
+
+        return result;
+      }
+
+      holders.clear();
+
+      std::set<uint32_t> raised;
+
+      for (const uint32_t node : marked) {
+        const Span* at = callOf(a_model, node);
+
+        if (at == nullptr) {
+          return refuse(node, "no call of the text makes it");
+        }
+
+        // The nearest node above it made by another call.
+        uint32_t parent = index.getNode(node).m_parent;
+
+        while (parent != ExprIndex<T>::None &&
+               (callOf(a_model, parent) == nullptr || same(*callOf(a_model, parent), *at))) {
+          parent = index.getNode(parent).m_parent;
+        }
+
+        if (parent == ExprIndex<T>::None) {
+          return refuse(node, "nothing in the text holds it");
+        }
+
+        const std::optional<Found> found = find(a_model, *callOf(a_model, parent));
+
+        if (!found.has_value()) {
+          return refuse(node, "the call holding it is not found");
+        }
+
+        const Node& holds = found->node();
+        const int   k     = childHolding(a_model, holds, *at);
+
+        if (k < 0) {
+          return refuse(node, "the call holding it is not found");
+        }
+
+        // In an operation of one shape: the operation goes.
+        if (holds.m_kind != NK::Overlay && !isCombination(holds)) {
+          raised.insert(parent);
+
+          continue;
+        }
+        if (holds.m_kind == NK::Method) {
+          return refuse(node, "it is an operand of a combination written as a method (a.union(b))");
+        }
+
+        Holder& holder = holders[parent];
+
+        holder.m_found = *found;
+        holder.m_children.insert(static_cast<size_t>(k));
+      }
+
+      // A combination or an overlay losing all it holds goes itself.
+      for (const auto& [node, holder] : holders) {
+        const Node& holds = holder.m_found.node();
+
+        if (holds.m_kind == NK::Overlay) {
+          if (holder.m_children.size() >= holds.m_children.size()) {
+            raised.insert(node);
+          }
+
+          continue;
+        }
+
+        const BuiltinSpec&     spec  = *Language::builtin(holds.m_text);
+        const std::vector<int> slots = bound(holds, spec);
+        const bool             first = hasFirst(holds);
+
+        if (first && holder.m_children.count(static_cast<size_t>(slots[0])) > 0) {
+          for (const uint32_t other : marked) {
+            const Span* at = callOf(a_model, other);
+
+            if (at != nullptr && childHolding(a_model, holds, *at) == slots[0]) {
+              return refuse(other, "it is the shape a difference removes from");
+            }
+          }
+
+          return refuse(node, "it would lose the shape it removes from");
+        }
+
+        size_t left = 0;
+
+        for (size_t c = 0; c < holds.m_children.size(); c++) {
+          const bool positional = c >= holds.m_keys.size() || holds.m_keys[c].empty();
+
+          if (positional && !(first && slots[0] == static_cast<int>(c)) && holder.m_children.count(c) == 0) {
+            left++;
+          }
+        }
+
+        if (!first && left == 0) {
+          raised.insert(node);
+        }
+      }
+
+      if (raised.empty()) {
+        break;
+      }
+
+      for (const uint32_t node : raised) {
+        marked.insert(node);
+      }
+    }
+
+    for (const auto& [node, holder] : holders) {
+      const Syntax::File& f     = *holder.m_found.m_file;
+      const Node&         holds = holder.m_found.node();
+
+      if (holds.m_kind == NK::Overlay) {
+        for (const size_t c : holder.m_children) {
+          result.m_edits.push_back(removeLine(f, holds.m_children[c].m_span));
+        }
+
+        continue;
+      }
+
+      const BuiltinSpec&     spec  = *Language::builtin(holds.m_text);
+      const std::vector<int> slots = bound(holds, spec);
+      const bool             first = hasFirst(holds);
+
+      std::vector<size_t> left;
+
+      for (size_t c = 0; c < holds.m_children.size(); c++) {
+        const bool positional = c >= holds.m_keys.size() || holds.m_keys[c].empty();
+
+        if (positional && !(first && slots[0] == static_cast<int>(c)) && holder.m_children.count(c) == 0) {
+          left.push_back(c);
+        }
+      }
+
+      // One shape would be left (for a difference, its first): the combination becomes it.
+      if (first ? left.empty() : left.size() == 1U) {
+        const Node& remains = holds.m_children[first ? static_cast<size_t>(slots[0]) : left[0]];
+
+        result.m_edits.push_back(TextEdit{f.m_name, holds.m_span.m_begin, holds.m_span.m_end, text(f, remains.m_span)});
+
+        continue;
+      }
+
+      // Each run of neighboring marked operands, with the separators before it (after it, for a run at the start).
+      const std::vector<size_t> taken(holder.m_children.begin(), holder.m_children.end());
+
+      for (size_t i = 0; i < taken.size();) {
+        size_t j = i;
+
+        while (j + 1 < taken.size() && taken[j + 1] == taken[j] + 1) {
+          j++;
+        }
+
+        const size_t from = taken[i];
+        const size_t to   = taken[j];
+
+        if (from > 0) {
+          result.m_edits.push_back(
+            TextEdit{f.m_name, holds.m_children[from - 1].m_span.m_end, holds.m_children[to].m_span.m_end, ""});
+        }
+        else {
+          result.m_edits.push_back(
+            TextEdit{f.m_name, holds.m_children[from].m_span.m_begin, holds.m_children[to + 1].m_span.m_begin, ""});
+        }
+
+        i = j + 1;
+      }
+    }
+
+    // Later bytes first, within a file; edits that meet are refused rather than written over each other.
+    std::sort(result.m_edits.begin(), result.m_edits.end(), [](const TextEdit& a_first, const TextEdit& a_second) {
+      return std::tie(a_first.m_file, a_second.m_begin) < std::tie(a_second.m_file, a_first.m_begin);
+    });
+
+    for (size_t e = 1; e < result.m_edits.size(); e++) {
+      const TextEdit& later   = result.m_edits[e - 1];
+      const TextEdit& earlier = result.m_edits[e];
+
+      if (later.m_file == earlier.m_file && earlier.m_end > later.m_begin) {
+        result.m_edits.clear();
+        result.m_refusal = "the nodes are not taken out: their changes to the text would overlap";
+
+        return result;
+      }
+    }
+
+    return result;
   }
 
   /**
@@ -3800,6 +4099,13 @@ std::vector<TextEdit>
 remove(const Model<T>& a_model, const uint32_t a_node)
 {
   return LanguageDetail::Editor<T>::remove(a_model, a_node);
+}
+
+template <class T>
+EditResult
+remove(const Model<T>& a_model, const std::vector<uint32_t>& a_nodes)
+{
+  return LanguageDetail::Editor<T>::remove(a_model, a_nodes);
 }
 
 template <class T>
