@@ -2849,9 +2849,11 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
 
   RayDetail::MappedRay<T> rays[PointStackSize];
 
-  // The options in the top frame's lengths: their length scale is multiplied by each map's scale as it is pushed,
-  // and divided by it as it is popped. Changed only there, so that a clause passes them without a copy.
-  RayOptions<T> options = a_options;
+  // The options in the top frame's lengths: a_options until a map is pushed, then a copy whose length scale is
+  // multiplied by each map's scale as it is pushed and divided by it as it is popped. Copied only there, so that a
+  // tape without maps passes a_options as it is.
+  RayOptions<T>        scaled;
+  const RayOptions<T>* options = &a_options;
 
   uint32_t nl = 0;
   uint32_t nr = 0;
@@ -2865,7 +2867,7 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
 
     switch (c.m_op) {
     case RayOp::Leaf: {
-      this->rayLeaf(c, top.m_ray, top.m_t0, top.m_t1, options, firstOnly, a_base, a_location, lists[nl]);
+      this->rayLeaf(c, top.m_ray, top.m_t0, top.m_t1, *options, firstOnly, a_base, a_location, lists[nl]);
 
       // A crossing is named by its leaf's clause, which rayLeafHit() finds again.
       RayDetail::nameLeaf(pc, lists[nl++]);
@@ -2878,7 +2880,7 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
       // An intersection's operand is marched only within the spans of the operands before it.
       if ((c.m_flags & 2U) != 0U) {
         this->template rayMarchedWithin<D>(
-          c, top.m_ray, options, !a_all && (c.m_flags & 4U) != 0U, lists[nl - 2], a_base, a_location, spans);
+          c, top.m_ray, *options, !a_all && (c.m_flags & 4U) != 0U, lists[nl - 2], a_base, a_location, spans);
       }
       else {
         const T* box = params + c.m_b;
@@ -2890,7 +2892,7 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
                                  a_base,
                                  a_location};
 
-        RayDetail::shapeSpans(subtree, top.m_ray, top.m_t0, top.m_t1, options, firstOnly, spans);
+        RayDetail::shapeSpans(subtree, top.m_ray, top.m_t0, top.m_t1, *options, firstOnly, spans);
       }
 
       RayDetail::nameLeaf(pc, spans);
@@ -2924,7 +2926,9 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
     case RayOp::PushAffine: {
       rays[nr] = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t1);
 
-      options.m_scale *= rays[nr].m_scale;
+      scaled         = *options;
+      scaled.m_scale = options->m_scale * rays[nr].m_scale;
+      options        = &scaled;
 
       nr++;
 
@@ -2933,7 +2937,8 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
     case RayOp::PopAffine: {
       nr--;
 
-      options.m_scale = (nr == 1U) ? a_options.m_scale : options.m_scale / rays[nr].m_scale;
+      scaled.m_scale /= rays[nr].m_scale;
+      options = (nr == 1U) ? &a_options : &scaled;
 
       RayDetail::mapBack(rays[nr], rays[nr - 1].m_t0, rays[nr - 1].m_t1, lists[nl - 1]);
 
@@ -2941,7 +2946,7 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
     }
     case RayOp::UnionBVH: {
       if constexpr (D > 0) {
-        this->template rayUnion<D>(c, top.m_ray, top.m_t0, top.m_t1, options, a_all, a_base, a_location, lists[nl++]);
+        this->template rayUnion<D>(c, top.m_ray, top.m_t0, top.m_t1, *options, a_all, a_base, a_location, lists[nl++]);
       }
       else {
         EBGEOMETRY_EXPECT(false);
@@ -3183,9 +3188,11 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
   RayDetail::MappedRay<T> rays[PointStackSize];
   uint32_t                maps[PointStackSize];
 
-  // The options in the top frame's lengths: their length scale is multiplied by each map's scale as it is pushed,
-  // and divided by it as it is popped. Changed only there, so that a clause passes them without a copy.
-  RayOptions<T> options = a_options;
+  // The options in the top frame's lengths: a_options until a map is pushed, then a copy whose length scale is
+  // multiplied by each map's scale as it is pushed and divided by it as it is popped. Copied only there, so that a
+  // tape without maps passes a_options as it is.
+  RayOptions<T>        scaled;
+  const RayOptions<T>* options = &a_options;
 
   uint32_t nr = 0;
 
@@ -3203,7 +3210,7 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
           // A level set's crossing: resolved only in the level-set walk (see resolveLevelHit()); its leaf number
           // is in m_b of a Leaf clause and in m_c of a deferred one.
           if constexpr (Level) {
-            hit = this->levelClauseHit(c, top.m_ray, top.m_t0, options, a_base, a_location);
+            hit = this->levelClauseHit(c, top.m_ray, top.m_t0, *options, a_base, a_location);
 
             hit.m_primitive = (c.m_op == RayOp::Leaf) ? c.m_b : c.m_c;
           }
@@ -3219,7 +3226,7 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
       }
 
       if (c.m_op == RayOp::Leaf) {
-        hit = this->primitiveLeafHit(c, top.m_ray, top.m_t0, options, a_base, a_location);
+        hit = this->primitiveLeafHit(c, top.m_ray, top.m_t0, *options, a_base, a_location);
 
         if constexpr (!Part) {
           hit.m_primitive = c.m_b;
@@ -3237,7 +3244,7 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
                                  a_base,
                                  a_location};
 
-        hit = RayDetail::leafHit(subtree, top.m_ray, top.m_t0, options);
+        hit = RayDetail::leafHit(subtree, top.m_ray, top.m_t0, *options);
 
         hit.m_primitive = MarchedLeaf;
       }
@@ -3253,7 +3260,9 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
       rays[nr] = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t0);
       maps[nr] = c.m_a;
 
-      options.m_scale *= rays[nr].m_scale;
+      scaled         = *options;
+      scaled.m_scale = options->m_scale * rays[nr].m_scale;
+      options        = &scaled;
 
       nr++;
 
@@ -3262,7 +3271,8 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
     case RayOp::PopAffine: {
       nr--;
 
-      options.m_scale = (nr == 1U) ? a_options.m_scale : options.m_scale / rays[nr].m_scale;
+      scaled.m_scale /= rays[nr].m_scale;
+      options = (nr == 1U) ? &a_options : &scaled;
 
       break;
     }
@@ -3303,7 +3313,7 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
 
         if (operand != UINT32_MAX && operand != a_program && operand >= c.m_b && operand < c.m_c) {
           hit = this->template rayLeafHit<D - 1, Level, Part>(
-            operand, top.m_ray, top.m_t0, a_clause, options, a_base, a_location);
+            operand, top.m_ray, top.m_t0, a_clause, *options, a_base, a_location);
         }
       }
 
