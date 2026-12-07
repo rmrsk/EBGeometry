@@ -1695,16 +1695,30 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
                                       : (a_build.m_rename == Renamed::Label)    ? Language::NameKind::Label
                                                                                 : Language::NameKind::SurfaceGroup;
 
-      // A name is one word: letters, digits and underscores, not starting with a digit (a label is any text).
-      const std::string& to   = a_build.m_value;
-      const bool         word = !to.empty() && std::isdigit(static_cast<unsigned char>(to.front())) == 0 &&
+      // A name is one word: letters, digits and underscores, not starting with a digit (a label is any text). Spaces
+      // typed in a name (Outer nozzle) become underscores (Outer_nozzle), as a name cannot hold them.
+      std::string to = a_build.m_value;
+
+      if (kind != Language::NameKind::Label) {
+        while (!to.empty() && std::isspace(static_cast<unsigned char>(to.back())) != 0) {
+          to.pop_back();
+        }
+
+        to.erase(0, std::min(to.size(), to.find_first_not_of(" \t")));
+
+        std::replace_if(
+          to.begin(), to.end(), [](const char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }, '_');
+      }
+
+      const bool word = !to.empty() && std::isdigit(static_cast<unsigned char>(to.front())) == 0 &&
                         std::all_of(to.begin(), to.end(), [](const char c) {
                           return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
                         });
 
       if (kind != Language::NameKind::Label && !word) {
-        refusal = "'" + a_build.m_name + "' is not renamed '" + to +
-                  "': a name is one word of letters, digits and underscores, not starting with a digit";
+        refusal = "'" + a_build.m_name + "' is not renamed '" + a_build.m_value +
+                  "': a name is one word of letters, digits and underscores, not starting with a digit (outer_nozzle, "
+                  "say)";
 
         break;
       }
