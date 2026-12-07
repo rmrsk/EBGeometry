@@ -1813,8 +1813,10 @@ struct RayForm<RayDetail::LevelView<S>, std::enable_if_t<RayDetail::HasLevelForm
 
       const auto inner = mappedView(a_view);
 
+      RayDetail::OptionsSlot<T> slot;
+
       HitT<T> hit = EBGeometry::firstHit(
-        inner, mapped.m_ray, mapped.m_t0, mapped.m_t1, RayDetail::scaledOptions(a_options, mapped.m_scale));
+        inner, mapped.m_ray, mapped.m_t0, mapped.m_t1, RayDetail::scaledOptions(a_options, mapped.m_scale, slot));
 
       if (hit.m_status != HitStatus::Miss) {
         hit.m_t = Math::clamp(hit.m_t / mapped.m_scale, a_tMin, a_tMax);
@@ -1907,11 +1909,13 @@ struct RayForm<RayDetail::LevelView<S>, std::enable_if_t<RayDetail::HasLevelForm
       const CSGOps::AffineCoefficients<T> m      = CSGOps::affineCoefficients(map.m_map);
       const RayDetail::MappedRay<T>       mapped = RayDetail::mapRay(m.m_values, a_ray, a_tMin, a_tMax);
 
+      RayDetail::OptionsSlot<T> slot;
+
       RayDetail::shapeSpans(mappedView(a_view),
                             mapped.m_ray,
                             mapped.m_t0,
                             mapped.m_t1,
-                            RayDetail::scaledOptions(a_options, mapped.m_scale),
+                            RayDetail::scaledOptions(a_options, mapped.m_scale, slot),
                             a_firstOnly,
                             a_spans);
       RayDetail::mapBack(mapped, a_tMin, a_tMax, a_spans);

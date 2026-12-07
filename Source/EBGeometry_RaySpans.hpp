@@ -457,28 +457,57 @@ struct MappedRay
 };
 
 /**
+ * @brief Room for ray options that are written only when they are needed.
+ * @details Internal helper; not part of the public API. A RayOptions declared in a function writes its defaults at
+ * every call; in the tape's ray loops, which run for every ray and every program, those stores alone slowed the device
+ * kernels noticeably, while the options scaled for a map are needed only once a map is pushed. Assigning m_options
+ * begins its lifetime (a trivial assignment to a union member).
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+union OptionsSlot {
+  /**
+   * @brief Leaves m_options unwritten.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  OptionsSlot() noexcept
+  {}
+
+  /**
+   * @brief The options, once assigned.
+   */
+  RayOptions<T> m_options;
+};
+
+/**
  * @brief Ray options for a ray mapped into an operand's frame: the length scale times the factor that turns lengths
  * along the original ray into lengths along the mapped one (MappedRay::m_scale, or their product through nested maps).
  * @details Internal helper; not part of the public API. The tolerance, the step and the bounding box's pad are
  * fractions of RayOptions::m_scale, so a scale given in the original frame's lengths must be given in the operand's
  * too: kept as it was, a shape scaled up by 20 is marched to a tolerance 20 times too coarse, and its hits lie
  * further from its surface than shading starts its shadow and occlusion rays. A scale of 0 (the operand's own box
- * decides) stays 0.
+ * decides) stays 0, and the options are then passed on as they are, as they are for a factor of 1: the slot is written
+ * only when the scale changes.
  * @tparam T Floating-point precision.
- * @param[in] a_options The options along the original ray.
- * @param[in] a_factor  Length along the mapped ray per length along the original.
- * @return The options along the mapped ray.
+ * @param[in]  a_options The options along the original ray.
+ * @param[in]  a_factor  Length along the mapped ray per length along the original.
+ * @param[out] a_slot    Where scaled options are written; it must outlive the reference returned.
+ * @return The options along the mapped ray: a_options, or a_slot's.
  */
 template <class T>
 [[nodiscard]] EBGEOMETRY_HOST_DEVICE
-inline RayOptions<T>
-scaledOptions(const RayOptions<T>& a_options, const T a_factor) noexcept
+inline const RayOptions<T>&
+scaledOptions(const RayOptions<T>& a_options, const T a_factor, OptionsSlot<T>& a_slot) noexcept
 {
-  RayOptions<T> options = a_options;
+  if (a_options.m_scale == T(0) || a_factor == T(1)) {
+    return a_options;
+  }
 
-  options.m_scale *= a_factor;
+  a_slot.m_options = a_options;
 
-  return options;
+  a_slot.m_options.m_scale *= a_factor;
+
+  return a_slot.m_options;
 }
 
 /**

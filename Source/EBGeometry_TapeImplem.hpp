@@ -2850,10 +2850,11 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
   RayDetail::MappedRay<T> rays[PointStackSize];
 
   // The options in the top frame's lengths: a_options until a map is pushed, then a copy whose length scale is
-  // multiplied by each map's scale as it is pushed and divided by it as it is popped. Copied only there, so that a
-  // tape without maps passes a_options as it is.
-  RayOptions<T>        scaled;
-  const RayOptions<T>* options = &a_options;
+  // multiplied by each map's scale as it is pushed and divided by it as it is popped. The copy is written only there
+  // (OptionsSlot), so that a tape without maps passes a_options as it is and writes no options of its own.
+  RayDetail::OptionsSlot<T> slot;
+  RayOptions<T>&            scaled  = slot.m_options;
+  const RayOptions<T>*      options = &a_options;
 
   uint32_t nl = 0;
   uint32_t nr = 0;
@@ -3189,10 +3190,11 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
   uint32_t                maps[PointStackSize];
 
   // The options in the top frame's lengths: a_options until a map is pushed, then a copy whose length scale is
-  // multiplied by each map's scale as it is pushed and divided by it as it is popped. Copied only there, so that a
-  // tape without maps passes a_options as it is.
-  RayOptions<T>        scaled;
-  const RayOptions<T>* options = &a_options;
+  // multiplied by each map's scale as it is pushed and divided by it as it is popped. The copy is written only there
+  // (OptionsSlot), so that a tape without maps passes a_options as it is and writes no options of its own.
+  RayDetail::OptionsSlot<T> slot;
+  RayOptions<T>&            scaled  = slot.m_options;
+  const RayOptions<T>*      options = &a_options;
 
   uint32_t nr = 0;
 
@@ -3503,8 +3505,10 @@ Tape<T, UserPrimitives...>::rayLevelWithin(const TapeDetail::RayClause& a_clause
 
     const RayDetail::MappedRay<T> m = RayDetail::mapRay(block + 1, a_ray, t0, a_within.m_horizon);
 
+    RayDetail::OptionsSlot<T> slot;
+
     RayDetail::levelSpansWithin(
-      view, m.m_ray, a_within, m.m_scale, RayDetail::scaledOptions(a_options, m.m_scale), a_firstOnly, a_spans);
+      view, m.m_ray, a_within, m.m_scale, RayDetail::scaledOptions(a_options, m.m_scale, slot), a_firstOnly, a_spans);
     RayDetail::mapBack(m, t0, a_within.m_horizon, a_spans);
   });
 }
@@ -3542,7 +3546,9 @@ Tape<T, UserPrimitives...>::levelClauseHit(const TapeDetail::RayClause& a_clause
 
     const RayDetail::MappedRay<T> m = RayDetail::mapRay(params + a_clause.m_b + 1, a_ray, a_t, a_t);
 
-    hit = RayDetail::levelLeafHit(view, m.m_ray, m.m_t0, RayDetail::scaledOptions(a_options, m.m_scale));
+    RayDetail::OptionsSlot<T> slot;
+
+    hit = RayDetail::levelLeafHit(view, m.m_ray, m.m_t0, RayDetail::scaledOptions(a_options, m.m_scale, slot));
 
     hit.m_t      = a_t;
     hit.m_point  = a_ray.at(a_t);
