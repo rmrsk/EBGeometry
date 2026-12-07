@@ -138,7 +138,7 @@ union, and fully inlined, the copies multiply at every level, until an optimized
 longer finishes in reasonable time and memory. Mark such a function ``EBGEOMETRY_DEVICE_NOINLINE`` (``EBGeometry_GPU.hpp``),
 which keeps it out of line in the device pass and changes nothing on the host. The ray queries are the
 other place this matters: a march, a span list or a pixel of the renderer evaluates or traces the shape
-from many places (the bisection, each way out of the march, the shadow rays, the occlusion samples), and inlined,
+from many places (the bisection, each way out of the march, the shadow and occlusion rays), and inlined,
 each of them would be a copy of a mesh's distance or of a tape's trace, and the device compile would
 take many times longer and much more memory. They reach the shape through a few out-of-line helpers
 (``RayDetail::valueAt()``, ``primitiveOf()``, ``gradientNormal()``, ``march()`` and ``shapeHit()``, and
