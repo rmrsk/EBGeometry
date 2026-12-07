@@ -66,11 +66,9 @@ The camera looks either in perspective, every ray leaving the eye, or orthograph
 and leaving a plane through the eye, so that sizes do not shrink with distance; a near clip starts every
 ray some way from the eye, so that whatever is nearer is not seen.
 
-A shadow is a ray query on the shape too, like the ray from the eye, and ambient occlusion samples the
-shape's distance at a few points off the surface, so each costs further queries wherever a pixel's ray
-meets the surface: turning them off (as the viewer does while the camera moves) makes a frame much
-quicker. Ambient occlusion darkens where the surface comes back near a point (a crease, a corner, a part
-close by), smoothly, and a region hidden from view darkens its neighbors as a shown one does.
+Shadows and ambient occlusion are ray queries on the shape too, like the ray from the eye, so each costs
+further rays wherever a pixel's ray meets the surface: turning them off (as the viewer does while the
+camera moves) makes a frame much quicker.
 
 Other views
 -----------
