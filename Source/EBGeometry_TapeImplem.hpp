@@ -2849,20 +2849,19 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
 
   RayDetail::MappedRay<T> rays[PointStackSize];
 
-  // Length along each frame's ray per length along a_ray, for the options' length scale in that frame.
-  T factors[PointStackSize];
+  // The options in the top frame's lengths: their length scale is multiplied by each map's scale as it is pushed,
+  // and divided by it as it is popped. Changed only there, so that a clause passes them without a copy.
+  RayOptions<T> options = a_options;
 
   uint32_t nl = 0;
   uint32_t nr = 0;
 
-  factors[nr] = T(1);
-  rays[nr++]  = RayDetail::MappedRay<T>{a_ray, T(1), a_t0, a_t1};
+  rays[nr++] = RayDetail::MappedRay<T>{a_ray, T(1), a_t0, a_t1};
 
   for (uint32_t pc = range.m_begin; pc < range.m_end; pc++) {
     const TapeDetail::RayClause    c         = TapeDetail::rayClause(clauses[pc]);
     const RayDetail::MappedRay<T>& top       = rays[nr - 1];
     const bool                     firstOnly = !a_all && (c.m_flags & 1U) == 0U;
-    const RayOptions<T>            options   = RayDetail::scaledOptions(a_options, factors[nr - 1]);
 
     switch (c.m_op) {
     case RayOp::Leaf: {
@@ -2923,8 +2922,9 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
       break;
     }
     case RayOp::PushAffine: {
-      rays[nr]    = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t1);
-      factors[nr] = factors[nr - 1] * rays[nr].m_scale;
+      rays[nr] = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t1);
+
+      options.m_scale *= rays[nr].m_scale;
 
       nr++;
 
@@ -2932,6 +2932,8 @@ Tape<T, UserPrimitives...>::rayEvaluate(const uint32_t       a_program,
     }
     case RayOp::PopAffine: {
       nr--;
+
+      options.m_scale = (nr == 1U) ? a_options.m_scale : options.m_scale / rays[nr].m_scale;
 
       RayDetail::mapBack(rays[nr], rays[nr - 1].m_t0, rays[nr - 1].m_t1, lists[nl - 1]);
 
@@ -3181,20 +3183,19 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
   RayDetail::MappedRay<T> rays[PointStackSize];
   uint32_t                maps[PointStackSize];
 
-  // Length along each frame's ray per length along a_ray, for the options' length scale in that frame.
-  T factors[PointStackSize];
+  // The options in the top frame's lengths: their length scale is multiplied by each map's scale as it is pushed,
+  // and divided by it as it is popped. Changed only there, so that a clause passes them without a copy.
+  RayOptions<T> options = a_options;
 
   uint32_t nr = 0;
 
-  factors[nr] = T(1);
-  rays[nr++]  = RayDetail::MappedRay<T>{a_ray, T(1), a_t, a_t};
+  rays[nr++] = RayDetail::MappedRay<T>{a_ray, T(1), a_t, a_t};
 
   HitT<T> hit;
 
   for (uint32_t pc = range.m_begin; pc < range.m_end && !hit.hit(); pc++) {
-    const TapeDetail::RayClause    c       = TapeDetail::rayClause(clauses[pc]);
-    const RayDetail::MappedRay<T>& top     = rays[nr - 1];
-    const RayOptions<T>            options = RayDetail::scaledOptions(a_options, factors[nr - 1]);
+    const TapeDetail::RayClause    c   = TapeDetail::rayClause(clauses[pc]);
+    const RayDetail::MappedRay<T>& top = rays[nr - 1];
 
     if (pc == a_clause) {
       if constexpr (hasFeature<TapeFeature::ExactOffsets>) {
@@ -3249,9 +3250,10 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
 
     switch (c.m_op) {
     case RayOp::PushAffine: {
-      rays[nr]    = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t0);
-      maps[nr]    = c.m_a;
-      factors[nr] = factors[nr - 1] * rays[nr].m_scale;
+      rays[nr] = RayDetail::mapRay(params + c.m_a, top.m_ray, top.m_t0, top.m_t0);
+      maps[nr] = c.m_a;
+
+      options.m_scale *= rays[nr].m_scale;
 
       nr++;
 
@@ -3259,6 +3261,8 @@ Tape<T, UserPrimitives...>::rayLeafHit(const uint32_t       a_program,
     }
     case RayOp::PopAffine: {
       nr--;
+
+      options.m_scale = (nr == 1U) ? a_options.m_scale : options.m_scale / rays[nr].m_scale;
 
       break;
     }
