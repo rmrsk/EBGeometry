@@ -1668,6 +1668,8 @@ private:
    * @details The cut shape's value is sampled at a few points along the normal, out to a reach: in the open each is
    * as far from the surface as it is from the point, and a surface closer than that (a crease, a corner, a part
    * nearby) darkens by how much closer it is, the nearer samples weighing more. It changes smoothly with the point.
+   * The farthest sample is taken first: a value is never more than the distance to the surface, so when it reaches
+   * past the reach, the nearer samples are in the open too, and a point in the open costs one value instead of five.
    * Rays cast around the normal were ruled out: a ray passing the edge of a part nearby goes from a near blocker to
    * none at once, so the shading jumped along sharp lines that followed the curvature (and supersampling cast the same
    * rays). A region hidden from view (Settings::m_hidden) is in the value, and darkens its neighbors as a shown one does.
@@ -1683,12 +1685,20 @@ private:
 
     const T reach = T(0.07) * m_scale;
 
+    // The farthest sample first: when no surface is within the reach of it, the ball of that radius around it holds
+    // the balls around the nearer samples, so none of them darkens, and one value settles the point in the open.
+    const T far = m_object.signedDistance(a_point + reach * a_normal);
+
+    if (far >= reach) {
+      return T(1);
+    }
+
     T dark  = T(0);
     T total = T(0);
 
     for (int k = 1; k <= Samples; k++) {
       const T h      = reach * T(k) / T(Samples);
-      const T d      = m_object.signedDistance(a_point + h * a_normal);
+      const T d      = (k == Samples) ? far : m_object.signedDistance(a_point + h * a_normal);
       const T weight = T(1) / T(k);
 
       dark += weight * Math::clamp((h - d) / h, T(0), T(1));
