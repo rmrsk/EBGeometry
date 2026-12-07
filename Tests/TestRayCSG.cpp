@@ -1084,6 +1084,105 @@ TEMPLATE_TEST_CASE("Ray: a union through a BVH (Accelerate::BVH) is traced to th
   }
 }
 
+namespace {
+
+// How far from the surface a ray's first hit lies, with the options' length scale given in the caller's units (as a
+// renderer gives it); -1 for no hit.
+template <class T, class Shape>
+struct HitOffSurface
+{
+  Shape         m_shape;
+  RayOptions<T> m_options;
+
+  EBGEOMETRY_HOST_DEVICE
+  T
+  operator()(const RayT<T>& a_ray) const noexcept
+  {
+    const HitT<T> hit = firstHit(m_shape, a_ray, T(0), T(200), m_options);
+
+    return hit.hit() ? std::abs(m_shape.signedDistance(hit.m_point)) : -T(1);
+  }
+};
+
+// Rays from a ring around and above a large torus, at points near the top of its tube.
+template <class T>
+std::vector<RayT<T>>
+torusRays()
+{
+  using Vec3 = Vec3T<T>;
+
+  std::vector<RayT<T>> rays;
+
+  for (int i = 0; i < 48; i++) {
+    const T    a = T(0.13) * T(i);
+    const Vec3 origin(T(40) * std::cos(a), T(15), T(40) * std::sin(a));
+    const Vec3 target(T(16) * std::cos(T(2.1) * a), T(4) + T(0.02) * T(i), T(16) * std::sin(T(2.1) * a));
+
+    rays.push_back(RayT<T>{origin, normalized(target - origin)});
+  }
+
+  return rays;
+}
+
+} // namespace
+
+TEMPLATE_TEST_CASE("Ray: a marched shape in a scaled frame is found within the caller's tolerance, on host and device",
+                   "[Ray][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  using namespace EBGeometryTestGPU;
+
+  // A torus has no ray form, so it is marched; scaled up by 20, its frame's lengths are a twentieth of the caller's.
+  const TorusSDF<T> torus(Vec3T<T>::zeros(), T(0.8), T(0.25));
+
+  Pool          pool(hostMemoryResource());
+  const Tape<T> tape(pool, Scale(torus, T(20)));
+  const auto    fused = Fused::Scale(torus, T(20));
+
+  pool.freeze();
+
+  // The length scale of the scene, as a renderer gives it: the march's tolerance is a fraction of it, in its units.
+  RayOptions<T> options;
+
+  options.m_scale = T(40);
+
+  const T                    allowed = T(2) * options.m_tolerance * options.m_scale;
+  const std::vector<RayT<T>> rays    = torusRays<T>();
+
+  using F = std::decay_t<decltype(fused)>;
+
+  const std::vector<T> fromTape  = evaluateOnHost<T>(HitOffSurface<T, Tape<T>>{tape, options}, rays);
+  const std::vector<T> fromFused = evaluateOnHost<T>(HitOffSurface<T, F>{fused, options}, rays);
+
+  size_t hits = 0;
+
+  for (size_t i = 0; i < rays.size(); i++) {
+    hits += (fromTape[i] >= T(0)) ? 1U : 0U;
+
+    CHECK(fromTape[i] <= allowed);
+    CHECK(fromFused[i] <= allowed);
+  }
+
+  REQUIRE(hits > rays.size() / 2U);
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  const Pool device = Pool::mirror(pool, deviceTestResource());
+
+  const std::vector<T> onDevice =
+    evaluateOnDevice<T>(HitOffSurface<T, Tape<T>>{tape.rebasedView(device), options}, rays);
+  const std::vector<T> fusedOnDevice = evaluateOnDevice<T>(HitOffSurface<T, F>{fused, options}, rays);
+
+  for (size_t i = 0; i < rays.size(); i++) {
+    CHECK(onDevice[i] <= allowed);
+    CHECK(fusedOnDevice[i] <= allowed);
+  }
+}
+
 TEMPLATE_TEST_CASE("Ray: device ray queries of compositions match the host", "[Ray][gpu]", EBGEOMETRY_TEST_PRECISIONS)
 {
   using T    = TestType;

@@ -457,6 +457,31 @@ struct MappedRay
 };
 
 /**
+ * @brief Ray options for a ray mapped into an operand's frame: the length scale times the factor that turns lengths
+ * along the original ray into lengths along the mapped one (MappedRay::m_scale, or their product through nested maps).
+ * @details Internal helper; not part of the public API. The tolerance, the step and the bounding box's pad are
+ * fractions of RayOptions::m_scale, so a scale given in the original frame's lengths must be given in the operand's
+ * too: kept as it was, a shape scaled up by 20 is marched to a tolerance 20 times too coarse, and its hits lie
+ * further from its surface than shading starts its shadow and occlusion rays. A scale of 0 (the operand's own box
+ * decides) stays 0.
+ * @tparam T Floating-point precision.
+ * @param[in] a_options The options along the original ray.
+ * @param[in] a_factor  Length along the mapped ray per length along the original.
+ * @return The options along the mapped ray.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST_DEVICE
+inline RayOptions<T>
+scaledOptions(const RayOptions<T>& a_options, const T a_factor) noexcept
+{
+  RayOptions<T> options = a_options;
+
+  options.m_scale *= a_factor;
+
+  return options;
+}
+
+/**
  * @brief A ray mapped by an affine map (CSGOps::affinePoint()'s coefficients: the matrix's rows, then the
  * shift).
  * @details Internal helper; not part of the public API.
