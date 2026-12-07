@@ -31,7 +31,6 @@
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
-#include "imgui_internal.h"
 
 #include "Creator.hpp"
 #include "EBGeometry.hpp"
@@ -3854,15 +3853,19 @@ private:
       ImGui::EndPopup();
     }
 
-    // A shape dragged from the palette and dropped here.
-    if (m_mode == Mode::Create &&
-        ImGui::BeginDragDropTargetCustom(ImRect(m_frameAt, ImVec2(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y)),
-                                         ImGui::GetID("frame drop"))) {
-      if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ebgstudio shape")) {
-        this->dropShape(a_viewer, static_cast<const char*>(payload->Data), ImGui::GetMousePos());
-      }
+    // A shape dragged from the palette and dropped here: an item over the whole frame, with no id, takes the drop
+    // without being hovered as an item (the viewer still gets the pointer).
+    if (m_mode == Mode::Create && ImGui::GetDragDropPayload() != nullptr) {
+      ImGui::SetCursorScreenPos(m_frameAt);
+      ImGui::Dummy(a_size);
 
-      ImGui::EndDragDropTarget();
+      if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ebgstudio shape")) {
+          this->dropShape(a_viewer, static_cast<const char*>(payload->Data), ImGui::GetMousePos());
+        }
+
+        ImGui::EndDragDropTarget();
+      }
     }
 
     m_overFrame = ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive();
