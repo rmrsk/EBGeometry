@@ -69,6 +69,116 @@ TEMPLATE_TEST_CASE("Render: a primitive color set in the table replaces the pale
   CHECK(right.r + right.g + right.b > 0);
 }
 
+TEMPLATE_TEST_CASE("Render: ambient occlusion darkens a plate around a block smoothly, with no line where it jumps",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // A plate (primitive 0, white) with a block standing on it (primitive 1, red), seen from above, in ambient light
+  // only: on the plate, the shade is the occlusion.
+  const TestUtils::Compiled<T> scene(Union(BoxSDF<T>(Vec3(T(-4), T(-1), T(-4)), Vec3(T(4), T(0), T(4))),
+                                           BoxSDF<T>(Vec3(T(-0.5), T(0), T(-0.5)), Vec3(T(0.5), T(2), T(0.5)))));
+
+  // Close on the block, about three units across (orthographic: as tall as the perspective view at the target), so
+  // that the occlusion, whose reach is a fixed fraction of the whole scene, spans tens of pixels.
+  Render::Camera<T> camera = Render::Camera<T>::fit(scene.tape().computeBoundingVolume(), Render::View::Top);
+
+  camera.m_target       = Vec3::zeros();
+  camera.m_orthographic = true;
+  camera.m_distance     = T(1.5) / std::tan(T(0.5) * camera.m_fieldOfView * T(3.14159265358979323846) / T(180));
+
+  constexpr uint32_t size = 128;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_light          = Vec3(T(0), T(1), T(0));
+  settings.m_lightIntensity = T(0);
+  settings.m_ambient        = T(1);
+  settings.m_fillIntensity  = T(0);
+  settings.m_specular       = T(0);
+  settings.m_shadows        = false;
+  settings.m_occlusion      = true;
+  settings.m_colorBy        = Render::ColorBy::Primitive;
+
+  settings.m_primitiveColors[0] = Vec3(T(1), T(1), T(1));
+  settings.m_primitiveColors[1] = Vec3(T(1), T(0), T(0));
+
+  Render::Image image;
+
+  (void)Render::Renderer<T>(settings).render(scene.tape(), camera, image);
+
+  // The plate's pixels: a neutral gray, and two pixels or more from the block's and from the plate's edge.
+  const auto isBlock = [&](const int a_x, const int a_y) {
+    const Channels c = channels(image.at(uint32_t(a_x), uint32_t(a_y)));
+
+    return c.r > c.g + 20;
+  };
+  const auto onPlate = [&](const int a_x, const int a_y) {
+    for (int dy = -2; dy <= 2; dy++) {
+      for (int dx = -2; dx <= 2; dx++) {
+        const int x = a_x + dx;
+        const int y = a_y + dy;
+
+        if (x < 0 || y < 0 || x >= int(size) || y >= int(size) || isBlock(x, y)) {
+          return false;
+        }
+
+        const Channels n = channels(image.at(uint32_t(x), uint32_t(y)));
+
+        if (std::abs(n.r - n.b) > 2) {
+          return false;
+        }
+      }
+    }
+
+    // The backdrop is a bluish gray; the plate, white in shade, is a neutral one.
+    const Channels c = channels(image.at(uint32_t(a_x), uint32_t(a_y)));
+
+    return std::abs(c.r - c.b) <= 2 && std::abs(c.g - c.b) <= 2;
+  };
+
+  // A kink: a step between two pixels well above the steps beside it, as where the occlusion jumps along a line;
+  // a smooth shade changes step by step.
+  const auto shade = [&](const int a_x, const int a_y) { return channels(image.at(uint32_t(a_x), uint32_t(a_y))).g; };
+
+  int kink      = 0;
+  int brightest = 0;
+  int darkest   = 255;
+
+  for (int y = 0; y < int(size); y++) {
+    for (int x = 0; x < int(size); x++) {
+      if (!onPlate(x, y)) {
+        continue;
+      }
+
+      brightest = std::max(brightest, shade(x, y));
+      darkest   = std::min(darkest, shade(x, y));
+
+      if (x >= 1 && x + 2 < int(size) && onPlate(x - 1, y) && onPlate(x + 2, y)) {
+        const int before = std::abs(shade(x, y) - shade(x - 1, y));
+        const int at     = std::abs(shade(x + 1, y) - shade(x, y));
+        const int after  = std::abs(shade(x + 2, y) - shade(x + 1, y));
+
+        kink = std::max(kink, at - std::max(before, after));
+      }
+      if (y >= 1 && y + 2 < int(size) && onPlate(x, y - 1) && onPlate(x, y + 2)) {
+        const int before = std::abs(shade(x, y) - shade(x, y - 1));
+        const int at     = std::abs(shade(x, y + 1) - shade(x, y));
+        const int after  = std::abs(shade(x, y + 2) - shade(x, y + 1));
+
+        kink = std::max(kink, at - std::max(before, after));
+      }
+    }
+  }
+
+  // The block darkens the plate beside it, all around, with no line where the shade jumps (four rays around the
+  // normal cut the darkening off in line with the block's faces).
+  CHECK(darkest < brightest - 20);
+  CHECK(kink <= 4);
+}
+
 TEMPLATE_TEST_CASE("Render: coloring by normal shows the surface's direction", "[Render]", EBGEOMETRY_TEST_PRECISIONS)
 {
   using T    = TestType;
