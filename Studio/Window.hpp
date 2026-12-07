@@ -1342,7 +1342,9 @@ private:
     return "";
   }
 
-  // A name for a new shape that no node of the tree is named: its built-in's name with the first free number.
+  // A name for a new shape that nothing in the model is named: its built-in's name with the first free number. A name
+  // is taken by a node of the tree, a value the object does not use (one taken out of it keeps its definition), a
+  // region or a param.
   std::string
   freeName(const std::string& a_base) const
   {
@@ -1353,6 +1355,18 @@ private:
       if (m_panes != nullptr) {
         for (const TreeNode& node : m_panes->m_tree) {
           taken = taken || (", " + node.m_names + ",").find(", " + name + ",") != std::string::npos;
+        }
+
+        for (const std::string& part : m_panes->m_parts) {
+          taken = taken || part == name;
+        }
+
+        for (const auto& region : m_panes->m_regions) {
+          taken = taken || region.first == name;
+        }
+
+        for (const ParamItem& param : m_panes->m_params) {
+          taken = taken || param.m_name == name;
         }
       }
 
@@ -2794,7 +2808,7 @@ private:
         if constexpr (hasRegionVisibility<S>) {
           if (ImGui::BeginTabItem("Surface groups")) {
             ImGui::BeginChild("groups");
-            surfaceGroupsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote);
+            surfaceGroupsPane(a_viewer, a_model.m_numRegions);
             ImGui::EndChild();
             ImGui::EndTabItem();
           }
@@ -3149,7 +3163,7 @@ private:
     }
 
     PanelsDetail::heading("Picking");
-    pickingPane(a_viewer, {"Color by", "Regions", "Surface groups"});
+    pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
   }
 
   // A built-in's call as a tooltip shows it: its name and its arguments, the optional ones in brackets.
@@ -3767,7 +3781,12 @@ private:
 
       wide += ImGui::GetFrameHeight() + 2.0F * ImGui::GetStyle().FramePadding.x;
 
-      ImGui::SetCursorPos(ImVec2(a_size.x - wide - spacing, margin.y + ImGui::GetStyle().ItemSpacing.y));
+      const float top = margin.y + ImGui::GetStyle().ItemSpacing.y;
+      const float pad = ImGui::GetFrameHeight() + 2.0F * ImGui::GetStyle().FramePadding.x;
+
+      float left = a_size.x - wide - spacing;
+
+      ImGui::SetCursorPos(ImVec2(left, top));
       ImGui::SetNextItemWidth(wide);
 
       if (ImGui::BeginCombo("##view", views[current >= 0 && current < 5 ? current : 0])) {
@@ -3779,6 +3798,47 @@ private:
         }
 
         ImGui::EndCombo();
+      }
+
+      // The next menu to the left of the last, or, when the frame is too narrow for it, at the right end of a row below.
+      float row = top;
+
+      const auto place = [&](const float a_wide) {
+        left -= a_wide + spacing;
+
+        if (left < spacing) {
+          row += ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
+          left = a_size.x - a_wide - spacing;
+        }
+
+        ImGui::SetCursorPos(ImVec2(left, row));
+        ImGui::SetNextItemWidth(a_wide);
+      };
+
+      // The coloring, beside it: only the shaded view has one.
+      if (settings.m_viewMode == Render::ViewMode::Shaded) {
+        place(ImGui::CalcTextSize("Color: Surface label").x + pad);
+
+        if (PanelsDetail::colorBy<S>(settings, "##color by", "Color: ")) {
+          a_viewer.setSettings(settings);
+        }
+      }
+
+      // What a click picks, while surfaces are picked for surface groups.
+      if constexpr (hasRegionVisibility<S>) {
+        if (m_mode == Mode::Surfaces) {
+          int pick = a_viewer.selection().m_pickRegions ? 1 : 0;
+
+          place(ImGui::CalcTextSize("Pick: Surface part").x + pad);
+
+          if (PanelsDetail::combo("##pick", pick, {"Surface part", "Region"}, "Pick: ")) {
+            a_viewer.act(Render::PanelAction::PickMode, uint32_t(pick));
+          }
+
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("What a click on the model picks: the part of a surface clicked, or the region there");
+          }
+        }
       }
     }
 
