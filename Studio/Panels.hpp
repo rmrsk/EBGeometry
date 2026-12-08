@@ -2172,9 +2172,22 @@ selectorText(const EBGeometry::SurfaceSelector& a_selector, const EBGeometry::Re
   return text.empty() ? std::string("every surface") : text;
 }
 
+// How the Domain mode shows something in the frame: the coloring (or the one there, kept), the key shown alone, the
+// highlighted surface group and regions, and the regions seen through (every other surface faded).
+struct DomainLook
+{
+  bool                       m_on           = false;
+  bool                       m_keepColoring = true;
+  EBGeometry::RegionColoring m_coloring     = EBGeometry::RegionColoring::Material;
+  uint32_t                   m_only         = EBGeometry::RegionSettings::None;
+  uint32_t                   m_group        = EBGeometry::RegionSettings::None;
+  uint64_t                   m_regions      = 0U;
+  uint64_t                   m_through      = 0U;
+};
+
 // What the Domain mode has chosen and shows (in the details): a subdomain, a surface group, or a boundary (a pair of
-// regions with surfaces between them, by their indices, and a piece of it the viewer can pick); and which coloring the
-// frame shows for it, with the one it had before.
+// regions with surfaces between them, by their indices, and a piece of it the viewer can pick); and what the frame
+// shows for it, with what the frame showed before.
 struct DomainView
 {
   enum class Kind
@@ -2192,10 +2205,14 @@ struct DomainView
   uint32_t    m_piece  = 0;
   bool        m_found  = false;
 
-  // The frame colored by boundaries (interfaces) or by conditions (surface groups), and the coloring to go back to.
-  bool                       m_showBoundaries = false;
-  bool                       m_showConditions = false;
-  EBGeometry::RegionColoring m_before         = EBGeometry::RegionColoring::Material;
+  // A step shown in the frame (at most one): the regions computed in, the boundaries, or the conditions.
+  bool m_showRegions    = false;
+  bool m_showBoundaries = false;
+  bool m_showConditions = false;
+
+  // What the frame shows for the Domain mode (m_on false: nothing of its own), and what it showed before.
+  DomainLook m_applied;
+  DomainLook m_saved;
 
   // A domain made here: its name while it is typed, and the name to select once the model is read with it.
   std::string m_newDomain;
@@ -2208,7 +2225,84 @@ struct DomainView
     m_kind = a_kind;
     m_name = a_name;
   }
+
+  // Choose it, or choose nothing when it is chosen already (a second click on a row lets go of it).
+  void
+  toggle(const Kind a_kind, const std::string& a_name)
+  {
+    if (m_kind == a_kind && m_name == a_name) {
+      choose(Kind::None, "");
+    }
+    else {
+      choose(a_kind, a_name);
+    }
+  }
 };
+
+// Show a look in the frame, or (a_look.m_on false) give the frame back what it showed before the Domain mode changed
+// it. A field something else changed since (the coloring chosen in the frame's combo, a surface group highlighted by
+// the viewer) is left as it is.
+template <class S>
+void
+domainLook(EBGeometry::Render::Viewer<S>& a_viewer, DomainView& a_view, const DomainLook& a_look)
+{
+  using namespace EBGeometry;
+
+  Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
+  RegionSettings&                     regions  = settings.m_regions;
+  DomainLook&                         had      = a_view.m_applied;
+  const DomainLook&                   saved    = a_view.m_saved;
+
+  if (!a_look.m_on) {
+    if (had.m_on) {
+      regions.m_coloring =
+        (!had.m_keepColoring && regions.m_coloring == had.m_coloring) ? saved.m_coloring : regions.m_coloring;
+      regions.m_only           = (regions.m_only == had.m_only) ? saved.m_only : regions.m_only;
+      regions.m_highlightGroup = (regions.m_highlightGroup == had.m_group) ? saved.m_group : regions.m_highlightGroup;
+      regions.m_highlightRegions =
+        (regions.m_highlightRegions == had.m_regions) ? saved.m_regions : regions.m_highlightRegions;
+      regions.m_throughRegions =
+        (regions.m_throughRegions == had.m_through) ? saved.m_through : regions.m_throughRegions;
+
+      had.m_on = false;
+
+      a_viewer.setSettings(settings);
+    }
+
+    return;
+  }
+
+  if (!had.m_on) {
+    a_view.m_saved = DomainLook{true,
+                                false,
+                                regions.m_coloring,
+                                regions.m_only,
+                                regions.m_highlightGroup,
+                                regions.m_highlightRegions,
+                                regions.m_throughRegions};
+  }
+
+  // A look keeping the coloring keeps the one there, or goes back to the one before a look that set its own.
+  const bool           forced   = had.m_on && !had.m_keepColoring && regions.m_coloring == had.m_coloring;
+  const RegionColoring kept     = forced ? saved.m_coloring : regions.m_coloring;
+  const RegionColoring coloring = a_look.m_keepColoring ? kept : a_look.m_coloring;
+  const bool           same     = regions.m_coloring == coloring && regions.m_only == a_look.m_only &&
+                    regions.m_highlightGroup == a_look.m_group && regions.m_highlightRegions == a_look.m_regions &&
+                    regions.m_throughRegions == a_look.m_through;
+
+  if (!same) {
+    regions.m_coloring         = coloring;
+    regions.m_only             = a_look.m_only;
+    regions.m_highlightGroup   = a_look.m_group;
+    regions.m_highlightRegions = a_look.m_regions;
+    regions.m_throughRegions   = a_look.m_through;
+
+    a_viewer.setSettings(settings);
+  }
+
+  had            = a_look;
+  had.m_coloring = coloring;
+}
 
 // A boundary of the active domain: the surfaces between two regions (by index), in words, the surface group holding
 // them ("" for none, "partly" or "several" when they are split), a piece of it to pick (the viewer's list index) and
@@ -2384,7 +2478,12 @@ enum class StepState
 };
 
 inline bool
-stepHeading(const int a_number, const char* a_title, const StepState a_state, const std::string& a_status, bool* a_show)
+stepHeading(const int          a_number,
+            const char*        a_title,
+            const StepState    a_state,
+            const std::string& a_status,
+            bool*              a_show,
+            const char*        a_tip = "")
 {
   // A wide gap between steps, so that each reads as its own block.
   ImGui::Dummy(ImVec2(1.0F, 1.5F * ImGui::GetFontSize()));
@@ -2431,7 +2530,7 @@ stepHeading(const int a_number, const char* a_title, const StepState a_state, co
     ImGui::EndDisabled();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ImGui::SetTooltip("Color the frame as the swatches here: each one, one color");
+      ImGui::SetTooltip("%s", a_tip);
     }
 
     ImGui::Unindent(1.4F * font + ImGui::GetStyle().ItemSpacing.x);
@@ -2648,17 +2747,15 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
   // The domain an edit of its subdomains goes into: the active one, or the one a model with none is given.
   const std::string domainOfEdits = numDomains > 0U ? domainName : a_session.m_newDomain;
 
-  // Show a coloring in the frame, or go back to the one before.
-  const auto showColoring = [&](const bool a_on, const RegionColoring a_coloring) {
-    Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
+  // A step's toggle turned on: the others off, and nothing chosen, so that the frame shows the step.
+  const auto shown = [&a_view](const int a_step, const bool a_on) {
+    if (a_on) {
+      a_view.m_showRegions    = a_step == 1;
+      a_view.m_showBoundaries = a_step == 2;
+      a_view.m_showConditions = a_step == 3;
 
-    if (a_on && !a_view.m_showBoundaries && !a_view.m_showConditions) {
-      a_view.m_before = settings.m_regions.m_coloring;
+      a_view.choose(DomainView::Kind::None, "");
     }
-
-    settings.m_regions.m_coloring = a_on ? a_coloring : a_view.m_before;
-
-    a_viewer.setSettings(settings);
   };
 
   // (1) Where it computes: the object's regions (the outside first), each in a subdomain or not.
@@ -2668,12 +2765,15 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     computed += setup.computesIn(k) ? 1U : 0U;
   }
 
-  stepHeading(1,
-              "Where it computes",
-              computed > 0U ? StepState::Done : StepState::ToDo,
-              computed > 0U ? std::to_string(computed) + " of " + std::to_string(numRegions - 1U) + " regions"
-                            : std::string("no region yet"),
-              nullptr);
+  if (stepHeading(1,
+                  "Where it computes",
+                  computed > 0U ? StepState::Done : StepState::ToDo,
+                  computed > 0U ? std::to_string(computed) + " of " + std::to_string(numRegions - 1U) + " regions"
+                                : std::string("no region yet"),
+                  &a_view.m_showRegions,
+                  "Highlight the regions it computes in, the rest faded")) {
+    shown(1, a_view.m_showRegions);
+  }
 
   if (computed == 0U) {
     hint("A subdomain is a region (or several) the computation runs in. Make one for each region it computes in.");
@@ -2710,7 +2810,7 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
 
     if (in) {
       if (ImGui::Selectable(label.c_str(), chosen)) {
-        a_view.choose(DomainView::Kind::Subdomain, names.subdomain(subdomain, false));
+        a_view.toggle(DomainView::Kind::Subdomain, names.subdomain(subdomain, false));
       }
     }
     else {
@@ -2757,10 +2857,13 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
                                        : open == 0U   ? std::string("each has a condition")
                                                       : std::to_string(open) + " without a condition";
 
-  if (stepHeading(2, "Its boundaries", boundariesState, boundariesStatus, &a_view.m_showBoundaries)) {
-    showColoring(a_view.m_showBoundaries, RegionColoring::Interface);
-
-    a_view.m_showConditions = false;
+  if (stepHeading(2,
+                  "Its boundaries",
+                  boundariesState,
+                  boundariesStatus,
+                  &a_view.m_showBoundaries,
+                  "Color the boundaries as the swatches here, the other surfaces faded")) {
+    shown(2, a_view.m_showBoundaries);
   }
 
   if (computed == 0U) {
@@ -2781,7 +2884,7 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
       const bool chosen =
         a_view.m_kind == DomainView::Kind::Boundary && a_view.m_first == b.m_first && a_view.m_second == b.m_second;
       if (ImGui::Selectable(b.m_words.c_str(), chosen, ImGuiSelectableFlags_AllowOverlap)) {
-        a_view.choose(DomainView::Kind::Boundary, b.m_words);
+        a_view.toggle(DomainView::Kind::Boundary, b.m_words);
         a_view.m_first  = b.m_first;
         a_view.m_second = b.m_second;
         a_view.m_piece  = b.m_piece;
@@ -2859,10 +2962,13 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
                                          ? std::string("none yet")
                                          : std::to_string(numGroups) + (numGroups == 1U ? " condition" : " conditions");
 
-  if (stepHeading(3, "Its conditions", conditionsState, conditionsStatus, &a_view.m_showConditions)) {
-    showColoring(a_view.m_showConditions, RegionColoring::SurfaceGroup);
-
-    a_view.m_showBoundaries = false;
+  if (stepHeading(3,
+                  "Its conditions",
+                  conditionsState,
+                  conditionsStatus,
+                  &a_view.m_showConditions,
+                  "Color the conditions' surfaces as the swatches here, the other surfaces faded")) {
+    shown(3, a_view.m_showConditions);
   }
 
   hint("A condition (a surface group) names surfaces and carries the values a solver reads on them: click one to "
@@ -2881,7 +2987,7 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
                                                                           : "";
 
     if (ImGui::Selectable((group(g) + state).c_str(), chosen)) {
-      a_view.choose(DomainView::Kind::Group, group(g));
+      a_view.toggle(DomainView::Kind::Group, group(g));
 
       if (g != selection.m_currentGroup) {
         a_viewer.act(Render::PanelAction::CurrentGroup, g);
@@ -2911,7 +3017,10 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
   }
 
   // Groups made by pointing at surfaces in the frame (a group that is not one boundary).
-  if (ImGui::TreeNodeEx("by picking", ImGuiTreeNodeFlags_SpanAvailWidth, "Add surfaces by picking them in the frame")) {
+  const bool picking =
+    ImGui::TreeNodeEx("by picking", ImGuiTreeNodeFlags_SpanAvailWidth, "Add surfaces by picking them in the frame");
+
+  if (picking) {
     if (ImGui::SmallButton("+ New condition")) {
       const uint32_t made = newGroup(a_viewer, "condition" + std::to_string(numGroups + 1U));
 
@@ -2996,6 +3105,65 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     }
 
     ImGui::TreePop();
+  }
+
+  // What the frame shows: the row chosen, highlighted with every other surface faded (a boundary shown alone: the
+  // viewer highlights no single interface), else the step shown, else nothing of the Domain mode's. Picking surfaces
+  // shows the picked ones instead.
+  {
+    uint64_t all      = 0U;
+    uint64_t computes = 0U;
+
+    for (uint32_t k = 0; k < numRegions && k < 64U; k++) {
+      all |= uint64_t(1) << k;
+      computes |= (setup.subdomainOf(k) != Subdomains::None) ? (uint64_t(1) << k) : uint64_t(0);
+    }
+
+    DomainLook look;
+
+    look.m_on = !picking;
+
+    if (a_view.m_kind == DomainView::Kind::Subdomain) {
+      uint64_t mask = 0U;
+
+      for (uint32_t k = 0; k < numRegions && k < 64U; k++) {
+        const uint32_t s = setup.subdomainOf(k);
+
+        mask |=
+          (s != Subdomains::None && names.subdomain(s, false) == a_view.m_name) ? (uint64_t(1) << k) : uint64_t(0);
+      }
+
+      look.m_regions = mask;
+      look.m_through = all;
+    }
+    else if (a_view.m_kind == DomainView::Kind::Group) {
+      for (uint32_t g = 0; g < numGroups; g++) {
+        look.m_group = group(g) == a_view.m_name ? g : look.m_group;
+      }
+
+      look.m_keepColoring = false;
+      look.m_coloring     = RegionColoring::SurfaceGroup;
+      look.m_through      = all;
+    }
+    else if (a_view.m_kind == DomainView::Kind::Boundary) {
+      look.m_keepColoring = false;
+      look.m_coloring     = RegionColoring::Interface;
+      look.m_only         = RegionSettings::interfaceKey(a_view.m_first, a_view.m_second);
+    }
+    else if (a_view.m_showRegions) {
+      look.m_regions = computes;
+      look.m_through = all;
+    }
+    else if (a_view.m_showBoundaries || a_view.m_showConditions) {
+      look.m_keepColoring = false;
+      look.m_coloring     = a_view.m_showBoundaries ? RegionColoring::Interface : RegionColoring::SurfaceGroup;
+      look.m_through      = all & ~computes;
+    }
+    else {
+      look.m_on = false;
+    }
+
+    domainLook(a_viewer, a_view, look);
   }
 
   // Starting over, after a warning: the conditions taken out, or the subdomains too.

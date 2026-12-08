@@ -2845,6 +2845,13 @@ private:
     m_upper = std::clamp(
       m_upper, 4.0F * ImGui::GetFontSize(), std::max(4.0F * ImGui::GetFontSize(), total - 6.0F * ImGui::GetFontSize()));
 
+    // The Domain mode's highlights and fading are its own: another mode gets the frame back as it was.
+    if constexpr (hasRegionVisibility<S>) {
+      if (m_mode != Mode::Domain) {
+        domainLook(a_viewer, m_domainView, DomainLook{});
+      }
+    }
+
     switch (m_mode) {
     case Mode::Create:
     case Mode::Regions: {
