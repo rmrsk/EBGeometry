@@ -149,6 +149,45 @@ subdomainEdit(const Language::Model<T>& a_model,
   return std::nullopt;
 }
 
+// The subdomain a_name taken out of the domain a_domain: its line, with its line break (or, on a line shared with other
+// text, the subdomain alone). Nothing when the domain has no such subdomain.
+template <class T>
+std::optional<Language::TextEdit>
+subdomainRemoval(const Language::Model<T>& a_model, const std::string& a_domain, const std::string& a_name)
+{
+  for (const Language::Syntax::File& f : a_model.sources()) {
+    for (const Language::Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_kind != Language::Syntax::StatementKind::Domain || statement.m_name != a_domain) {
+        continue;
+      }
+
+      for (const Language::Syntax::DomainItem& item : statement.m_items) {
+        if (!item.m_subdomain || item.m_name != a_name) {
+          continue;
+        }
+
+        const std::string& text  = f.m_text;
+        const size_t       start = text.rfind('\n', item.m_span.m_begin == 0U ? 0U : item.m_span.m_begin - 1U);
+        const size_t       from  = (start == std::string::npos) ? 0U : start + 1U;
+        const size_t       end   = text.find('\n', item.m_span.m_end);
+
+        // Alone on its line (blanks and a comment after it aside): the whole line goes.
+        const bool before = text.find_first_not_of(" \t", from) == item.m_span.m_begin;
+        const auto rest   = text.find_first_not_of(" \t", item.m_span.m_end);
+        const bool after  = rest == std::string::npos || rest == end || text[rest] == '#';
+
+        if (before && after && end != std::string::npos) {
+          return Language::TextEdit{f.m_name, uint32_t(from), uint32_t(end + 1U), ""};
+        }
+
+        return Language::TextEdit{f.m_name, item.m_span.m_begin, item.m_span.m_end, ""};
+      }
+    }
+  }
+
+  return std::nullopt;
+}
+
 template <class T>
 class Writer
 {
