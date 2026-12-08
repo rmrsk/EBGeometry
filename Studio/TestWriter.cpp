@@ -7,6 +7,7 @@
 
 #include "Writer.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -344,6 +345,58 @@ TEST_CASE("Writer: a second domain is added empty at the end of the main file, a
   CHECK(again.getNumDomains() == model.getNumDomains() + 1U);
   CHECK(again.domain("heat").getNumSubdomains() == 0U);
   CHECK(again.domain("flow").getNumSubdomains() == model.domain("flow").getNumSubdomains());
+}
+
+TEST_CASE("Writer: a domain reset takes out its conditions, or everything in it, and reads", "[Studio]")
+{
+  const std::string folder = copyOfWire("domain-reset");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+  const std::string original  = Studio::readFile(setupFile).value_or("");
+
+  // Applied back to front, so that each edit's offsets still index the text.
+  const auto applied = [&original](std::vector<Language::TextEdit> a_edits) {
+    std::sort(a_edits.begin(), a_edits.end(), [](const auto& a, const auto& b) { return a.m_begin > b.m_begin; });
+
+    std::string text = original;
+
+    for (const Language::TextEdit& e : a_edits) {
+      text.replace(e.m_begin, e.m_end - e.m_begin, e.m_text);
+    }
+
+    return text;
+  };
+
+  // A domain the model does not have: nothing to take out.
+  CHECK(Studio::domainReset(model, "heat", false).empty());
+
+  // The conditions: the subdomains kept.
+  const std::string conditions = applied(Studio::domainReset(model, "flow", false));
+
+  CHECK(conditions.find("group") == std::string::npos);
+  CHECK(conditions.find("velocity") == std::string::npos);
+  CHECK(conditions.find("subdomain fluid = gas") != std::string::npos);
+
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, conditions}}, {{setupFile, original}}));
+
+  const auto kept = Language::read<T>(setupFile, pool);
+
+  CHECK(kept.domain("flow").getNumSubdomains() == model.domain("flow").getNumSubdomains());
+  CHECK(kept.domain("flow").setup().getNumSurfaceGroups() == 0U);
+
+  // Everything: the domain left empty, and still read.
+  const std::string all = applied(Studio::domainReset(model, "flow", true));
+
+  CHECK(all.find("subdomain") == std::string::npos);
+
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, all}}, {{setupFile, conditions}}));
+
+  const auto empty = Language::read<T>(setupFile, pool);
+
+  CHECK(empty.domain("flow").getNumSubdomains() == 0U);
 }
 
 TEST_CASE("Writer: a subdomain is taken out with its line, and the rest of the domain kept", "[Studio]")

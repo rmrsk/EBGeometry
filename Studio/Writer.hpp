@@ -149,8 +149,30 @@ subdomainEdit(const Language::Model<T>& a_model,
   return std::nullopt;
 }
 
-// The subdomain a_name taken out of the domain a_domain: its line, with its line break (or, on a line shared with other
-// text, the subdomain alone). Nothing when the domain has no such subdomain.
+// A domain's item taken out of the file a_file's text: its line, with its line break (or, on a line shared with other
+// text, the item alone).
+inline Language::TextEdit
+itemRemoval(const Language::Syntax::File& a_file, const Language::Syntax::DomainItem& a_item)
+{
+  const std::string& text  = a_file.m_text;
+  const size_t       start = text.rfind('\n', a_item.m_span.m_begin == 0U ? 0U : a_item.m_span.m_begin - 1U);
+  const size_t       from  = (start == std::string::npos) ? 0U : start + 1U;
+  const size_t       end   = text.find('\n', a_item.m_span.m_end);
+
+  // Alone on its line (blanks and a comment after it aside): the whole line goes.
+  const bool before = text.find_first_not_of(" \t", from) == a_item.m_span.m_begin;
+  const auto rest   = text.find_first_not_of(" \t", a_item.m_span.m_end);
+  const bool after  = rest == std::string::npos || rest == end || text[rest] == '#';
+
+  if (before && after && end != std::string::npos) {
+    return Language::TextEdit{a_file.m_name, uint32_t(from), uint32_t(end + 1U), ""};
+  }
+
+  return Language::TextEdit{a_file.m_name, a_item.m_span.m_begin, a_item.m_span.m_end, ""};
+}
+
+// The subdomain a_name taken out of the domain a_domain (see itemRemoval()). Nothing when the domain has no such
+// subdomain.
 template <class T>
 std::optional<Language::TextEdit>
 subdomainRemoval(const Language::Model<T>& a_model, const std::string& a_domain, const std::string& a_name)
@@ -162,30 +184,39 @@ subdomainRemoval(const Language::Model<T>& a_model, const std::string& a_domain,
       }
 
       for (const Language::Syntax::DomainItem& item : statement.m_items) {
-        if (!item.m_subdomain || item.m_name != a_name) {
-          continue;
+        if (item.m_subdomain && item.m_name == a_name) {
+          return itemRemoval(f, item);
         }
-
-        const std::string& text  = f.m_text;
-        const size_t       start = text.rfind('\n', item.m_span.m_begin == 0U ? 0U : item.m_span.m_begin - 1U);
-        const size_t       from  = (start == std::string::npos) ? 0U : start + 1U;
-        const size_t       end   = text.find('\n', item.m_span.m_end);
-
-        // Alone on its line (blanks and a comment after it aside): the whole line goes.
-        const bool before = text.find_first_not_of(" \t", from) == item.m_span.m_begin;
-        const auto rest   = text.find_first_not_of(" \t", item.m_span.m_end);
-        const bool after  = rest == std::string::npos || rest == end || text[rest] == '#';
-
-        if (before && after && end != std::string::npos) {
-          return Language::TextEdit{f.m_name, uint32_t(from), uint32_t(end + 1U), ""};
-        }
-
-        return Language::TextEdit{f.m_name, item.m_span.m_begin, item.m_span.m_end, ""};
       }
     }
   }
 
   return std::nullopt;
+}
+
+// The domain a_domain reset: its surface groups taken out (its conditions, with their values), and with a_all its
+// subdomains too, leaving the domain empty. No edits when the domain has nothing to take out.
+template <class T>
+std::vector<Language::TextEdit>
+domainReset(const Language::Model<T>& a_model, const std::string& a_domain, const bool a_all)
+{
+  std::vector<Language::TextEdit> edits;
+
+  for (const Language::Syntax::File& f : a_model.sources()) {
+    for (const Language::Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_kind != Language::Syntax::StatementKind::Domain || statement.m_name != a_domain) {
+        continue;
+      }
+
+      for (const Language::Syntax::DomainItem& item : statement.m_items) {
+        if (a_all || !item.m_subdomain) {
+          edits.push_back(itemRemoval(f, item));
+        }
+      }
+    }
+  }
+
+  return edits;
 }
 
 // An empty domain a_name at the end of the file a_file (the main file), or nothing when the model has a domain of that

@@ -1979,6 +1979,12 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       break;
     }
+    case Action::ResetDomain: {
+      edits   = Studio::domainReset(model, a_build.m_group, a_build.m_value == "all");
+      refusal = "the domain '" + a_build.m_group + "' has nothing to take out";
+
+      break;
+    }
     case Action::LabelShape: {
       // A label statement, `name.label("label")`, on the line after the value's definition.
       refusal = "'" + a_build.m_name +
