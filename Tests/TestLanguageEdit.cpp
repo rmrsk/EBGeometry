@@ -324,6 +324,116 @@ TEMPLATE_TEST_CASE("LanguageEdit: a node taken out of its combination or its ove
   }
 }
 
+TEMPLATE_TEST_CASE("LanguageEdit: several nodes taken out as one change", "[LanguageEdit]", EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const auto removed = [](const Language::Model<T>& a_model, const std::vector<uint32_t>& a_leaves) {
+    std::vector<uint32_t> nodes;
+
+    for (const uint32_t leaf : a_leaves) {
+      nodes.push_back(leafNode(a_model, leaf));
+    }
+
+    return Language::remove(a_model, nodes);
+  };
+
+  {
+    const std::string text =
+      "ebg 1\nobject union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1), sphere((4, 0, 0), 1), sphere((6, 0, 0), 1))\n";
+    const auto model = Language::parse<T>(text, "test.ebg", pool);
+
+    // Neighbors in the middle, at the start, and two runs apart; the operands are counted together.
+    CHECK(appliedAndRead<T>(text, removed(model, {1, 2}).m_edits) ==
+          "ebg 1\nobject union(sphere((0, 0, 0), 1), sphere((6, 0, 0), 1))\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {1, 0}).m_edits) ==
+          "ebg 1\nobject union(sphere((4, 0, 0), 1), sphere((6, 0, 0), 1))\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 2}).m_edits) ==
+          "ebg 1\nobject union(sphere((2, 0, 0), 1), sphere((6, 0, 0), 1))\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {2, 3}).m_edits) ==
+          "ebg 1\nobject union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1))\n");
+
+    // All but one: the union becomes it. All: the object goes.
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 1, 3}).m_edits) == "ebg 1\nobject sphere((4, 0, 0), 1)\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 1, 2, 3}).m_edits) == "ebg 1\n");
+
+    // No nodes: nothing to do, and nothing refused.
+    const Language::EditResult none = Language::remove(model, std::vector<uint32_t>{});
+
+    CHECK(none.m_edits.empty());
+    CHECK(none.m_refusal.empty());
+  }
+  {
+    const std::string text =
+      "ebg 1\nobject union(sphere((0, 0, 0), 1), translate(box((0, 0, 0), (1, 1, 1)), (2, 0, 0)), sphere((5, 0, 0), "
+      "1))\n";
+    const auto     model = Language::parse<T>(text, "test.ebg", pool);
+    const uint32_t box   = leafNode(model, 1);
+
+    // A node and the operation holding it: the operation goes once.
+    CHECK(appliedAndRead<T>(text, Language::remove(model, std::vector<uint32_t>{box, parentOf(model, box)}).m_edits) ==
+          "ebg 1\nobject union(sphere((0, 0, 0), 1), sphere((5, 0, 0), 1))\n");
+  }
+  {
+    const std::string text =
+      "ebg 1\nobject union(sphere((0, 0, 0), 1), union(sphere((2, 0, 0), 1), sphere((4, 0, 0), 1)))\n";
+    const auto model = Language::parse<T>(text, "test.ebg", pool);
+
+    // The inner union loses both operands and goes; the outer one is left with one.
+    CHECK(appliedAndRead<T>(text, removed(model, {1, 2}).m_edits) == "ebg 1\nobject sphere((0, 0, 0), 1)\n");
+  }
+  {
+    const std::string text =
+      "ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1), sphere((2, 0, 0), 1))\n";
+    const auto model = Language::parse<T>(text, "test.ebg", pool);
+
+    // A difference keeps its first operand, and is refused it.
+    CHECK(appliedAndRead<T>(text, removed(model, {1, 2}).m_edits) == "ebg 1\nobject box((0, 0, 0), (2, 2, 2))\n");
+
+    const Language::EditResult first = removed(model, {0, 1});
+
+    CHECK(first.m_edits.empty());
+    CHECK_THAT(first.m_refusal, Catch::Matchers::ContainsSubstring("difference removes from"));
+
+    // All its operands, the first included: the difference goes, here the object.
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 1, 2}).m_edits) == "ebg 1\n");
+  }
+  {
+    const std::string text =
+      "ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1), sphere((4, 0, 0), 1), smooth = 0.3)\n";
+    const auto model = Language::parse<T>(text, "test.ebg", pool);
+
+    // A keyed argument after the operands stays, with its separator, whichever run goes.
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 1}).m_edits) == "ebg 1\nobject sphere((4, 0, 0), 1)\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {1, 2}).m_edits) == "ebg 1\nobject sphere((0, 0, 0), 1)\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {2}).m_edits) ==
+          "ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1), smooth = 0.3)\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {0}).m_edits) ==
+          "ebg 1\nobject smooth_union(sphere((2, 0, 0), 1), sphere((4, 0, 0), 1), smooth = 0.3)\n");
+  }
+  {
+    const std::string text  = "ebg 1\nobject overlay {\n  region a = sphere((0, 0, 0), 1)\n  region b = sphere((3, 0, "
+                              "0), 1)\n  region c = sphere((6, 0, 0), 1)\n}\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 2}).m_edits) ==
+          "ebg 1\nobject overlay {\n  region b = sphere((3, 0, 0), 1)\n}\n");
+    CHECK(appliedAndRead<T>(text, removed(model, {0, 1, 2}).m_edits) == "ebg 1\n");
+  }
+  {
+    const std::string text  = "ebg 1\na = sphere((0, 0, 0), 1)\nobject a.union(sphere((2, 0, 0), 1))\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    // A combination written as a method: refused, with the reason.
+    const Language::EditResult method = removed(model, {1});
+
+    CHECK(method.m_edits.empty());
+    CHECK_THAT(method.m_refusal, Catch::Matchers::ContainsSubstring("method"));
+  }
+}
+
 TEMPLATE_TEST_CASE("LanguageEdit: a region, a material and a surface group renamed where the model uses them",
                    "[LanguageEdit]",
                    EBGEOMETRY_TEST_PRECISIONS)
