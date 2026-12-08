@@ -12,7 +12,7 @@ current camera as a ``view`` block to paste into the model, so that it opens the
 The panes stand side by side around the frame:
 
 * **The activity bar**, at the far left: a button for each mode of the left panel, in the order a model is made (Ctrl +
-  1 to 6). Choosing the mode shown hides the panel; choosing any mode shows it. The window opens in Create. The mode
+  1 to 7). Choosing the mode shown hides the panel; choosing any mode shows it. The window opens in Create. The mode
   also says what a click in the frame picks: a body in Create, a region in Regions, a piece of surface in Domain, a
   whole surface in Labels (a right click in the frame picks something else there, see below).
 
@@ -41,11 +41,17 @@ The panes stand side by side around the frame:
     labeled from the details once clicked (see `Labeling surfaces`_).
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
     and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU), and
-    under them the section plane and, for a model with regions, the exploded view (on or off, and how far the
-    regions move apart; *Put together* turns it off). Many settings (the light's, the floor's reflection, the field of
-    view and near clip, the section plane's look, the grid lines') have a small reset button after them while they
-    differ from the default, which puts it back; *Reset the light* and *Reset the section's colors and opacities* do
-    it for the whole group.
+    under them, for a model with regions, the exploded view (on or off, and how far the regions move apart; *Put
+    together* turns it off).
+  * *Analyze*: looking into the model and measuring it. The section plane: the slice view, where the plane cuts, the
+    side it removes and how, the lines of equal distance, the field the sheet shows, and folded under *Look* its
+    opacities, fills and colors (see `The section plane`_). Under *Measure*, the grid lines and rulers (their look
+    folded), and the readout of the point probed (right click, *Probe here*): where it is, its region, the active
+    domain's subdomain and functions there, and the nearest surface with its surface group.
+
+  Many settings (the light's, the floor's reflection, the field of view and near clip, the section plane's look, the
+  grid lines') have a small reset button after them while they differ from the default, which puts it back; *Reset
+  the light* and *Reset the section's colors and opacities* do it for the whole group.
 
 * **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
   each does and the names the text gives it. Clicking a node selects it and shows its line in the text; Ctrl + click
@@ -80,7 +86,7 @@ The panes stand side by side around the frame:
     change it (see `Labeling surfaces`_).
   * *Parameters*: the parameter double-clicked, or the new one, in a form: its name, value, group and description,
     and where it is read. (Elsewhere, *Create > Parameter* and *Make a parameter* open the same form as a dialog.)
-  * *View*: none; the frame takes the room.
+  * *View* and *Analyze*: none; the frame takes the room.
 
 The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print
 the view, Quit or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and
@@ -95,7 +101,7 @@ asks (a name to give, say) opens a dialog.
 The section plane
 -----------------
 
-The section plane (the frame's *Section* button, or under the render settings in the View mode) cuts the model with a
+The section plane (the frame's *Section* button, or the Analyze mode) cuts the model with a
 plane: across x, y or z, or at any angle (its two angles, or its normal
 and a point typed in), through the point last picked, along the picked surface's normal, or facing the camera. The
 cut's face, the sheet the plane is drawn on and the lines of equal distance to the surface each take a color; the
