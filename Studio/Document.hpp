@@ -397,13 +397,14 @@ struct Build
     AddValue,    // m_value, a call, added as a part (a value the object does not use) named m_name.
     Combine, // m_nodes and the parts m_parts combined by operation m_name, with m_arguments after them; named m_param.
     AddBody, // m_value, a call, added as a value named m_name, and the value added to the scene as a body.
-    AddToScene,     // The value m_name added to the scene as a body.
-    AddMaterial,    // A material m_name with the properties m_arguments.
-    SetMaterial,    // The region m_name given the material m_value ("" for none).
-    SetProperty,    // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
-    LabelShape,     // The shape value m_name's surfaces labeled m_value: a label statement after its definition.
-    AddSubdomain,   // A subdomain m_name of the region m_value in the domain m_group (made, when the model has none).
-    RemoveSubdomain // The subdomain m_name of the domain m_group taken out.
+    AddToScene,   // The value m_name added to the scene as a body.
+    AddMaterial,  // A material m_name with the properties m_arguments.
+    SetMaterial,  // The region m_name given the material m_value ("" for none).
+    SetProperty,  // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
+    LabelShape,   // The shape value m_name's surfaces labeled m_value: a label statement after its definition.
+    AddSubdomain, // A subdomain m_name of the region m_value in the domain m_group (made, when the model has none).
+    RemoveSubdomain, // The subdomain m_name of the domain m_group taken out.
+    AddDomain        // An empty domain m_name, at the end of the main file.
   };
 
   enum class Renamed

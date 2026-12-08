@@ -1968,6 +1968,17 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       break;
     }
+    case Action::AddDomain: {
+      if (const auto edit = Studio::domainAddition(model, a_build.m_name, writer.path())) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the domain '" + a_build.m_name +
+                "' is not written: the model has one of that name, or its file is "
+                "not read";
+
+      break;
+    }
     case Action::LabelShape: {
       // A label statement, `name.label("label")`, on the line after the value's definition.
       refusal = "'" + a_build.m_name +

@@ -24,7 +24,8 @@ The panes stand side by side around the frame:
     and *Back to its material's color* takes it out again) and its material, chosen in its row from the model's
     materials or made new; under them, each material with its name and properties, changed, taken out or added, and
     *+ New material*. An object with no regions offers *Make regions* first. The CSG tree is under it all.
-  * *Domain*: the active domain (named at the top while the model has none; chosen there when it has several), made
+  * *Domain*: the active domain (named at the top while the model has none; chosen there when it has several, and
+    *+* beside it makes another), made
     in four numbered steps, each with its state (done, to do, or waiting for an earlier one): (1) *Where it
     computes*, each region with its subdomain, or *+ Compute here* to make one; (2) *Its boundaries*, each pair of
     regions with surfaces between them that the domain touches, in words (*metal's outer surface*, *contact: metal
@@ -238,6 +239,11 @@ written in the setup file, or made in the Domain mode's four steps, in order:
    picked pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions.
 4. **Check.** Complete once every boundary has a condition; File > Save writes the model, and
    ``ebgstudio check --domain`` confirms it.
+
+A model can have several domains, one per computation on it (electrostatics and flow, say), each with its own
+subdomains, surface groups and values; the same region can be in several, under the same name or not. *+* beside the
+domain's name makes another (written empty at the end of the file opened), and the combo there
+switches between them: the four steps are always those of the domain shown.
 
 For two overlapping spheres of different materials in an overlay, regions ``metal`` and ``insulation``: *+ Compute
 here* beside each; *+ New condition* on each of the three boundaries (the metal's outer surface, the insulation's,
