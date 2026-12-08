@@ -516,10 +516,10 @@ public:
                                                        : Render::Button::Right;
           const ImVec2         at     = inFrame(float(event.button.x), float(event.button.y));
 
-          // In Create, a right click picks the body there and opens its menu; a right drag is still the viewer's
-          // zoom: the press waits until the pointer moves or is released.
-          if (which == 2 && event.type == SDL_MOUSEBUTTONDOWN && m_overFrame && m_mode == Mode::Create &&
-              !a_viewer.wantsText()) {
+          // A right click opens the frame's menu (what to pick there; in Create, first the body there is picked, and
+          // the menu is its); a right drag is still the viewer's zoom: the press waits until the pointer moves or is
+          // released.
+          if (which == 2 && event.type == SDL_MOUSEBUTTONDOWN && m_overFrame && !a_viewer.wantsText()) {
             m_rightHeld = true;
             m_rightAt   = at;
             m_rightFrom = ImVec2(float(event.button.x), float(event.button.y));
@@ -529,11 +529,13 @@ public:
           if (which == 2 && event.type == SDL_MOUSEBUTTONUP && m_rightHeld) {
             m_rightHeld = false;
 
-            a_viewer.pointerDown(at.x, at.y, Render::Button::Left, Render::Modifiers());
-            a_viewer.pointerUp(at.x, at.y, Render::Button::Left, Render::Modifiers(), 1);
+            if (m_mode == Mode::Create) {
+              this->pickAt(a_viewer, at, Render::Modifiers());
+            }
 
-            m_frameMenu   = true;
-            m_frameMenuAt = at;
+            m_frameMenu     = true;
+            m_frameMenuAt   = at;
+            m_frameMenuMods = mods;
 
             break;
           }
@@ -544,9 +546,15 @@ public:
             pressed[which] = true;
           }
           else if (event.type == SDL_MOUSEBUTTONUP && pressed[which]) {
+            const auto before = a_viewer.selection().m_pieces;
+
             a_viewer.pointerUp(at.x, at.y, button, mods, event.button.clicks);
 
             pressed[which] = false;
+
+            if (which == 0) {
+              this->wholeSurface(a_viewer, before);
+            }
           }
 
           break;
@@ -731,7 +739,7 @@ public:
 
         // In the creator a click picks a whole body (Ctrl + click marks several, to combine); in Pick, the shape
         // clicked.
-        if (picked < a_model.m_tree.size() && m_mode != Mode::Surfaces) {
+        if (picked < a_model.m_tree.size() && m_mode != Mode::Labels && m_mode != Mode::Domain) {
           const uint32_t body = this->bodyOf(a_model, picked);
 
           if (io.KeyCtrl) {
@@ -802,6 +810,18 @@ public:
 
         if (ImGui::Begin("Keys", &m_showKeys)) {
           keysPane(a_viewer);
+        }
+
+        ImGui::End();
+      }
+
+      if (m_showGlossary) {
+        ImGui::SetNextWindowSize(ImVec2(36.0F * ImGui::GetFontSize(), 32.0F * ImGui::GetFontSize()),
+                                 ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5F, 0.5F));
+
+        if (ImGui::Begin("Glossary", &m_showGlossary)) {
+          glossaryPane();
         }
 
         ImGui::End();
@@ -903,9 +923,6 @@ private:
       else if (key == "upper_height") {
         m_upper = value;
       }
-      else if (key == "mode") {
-        m_mode = Mode(std::clamp(int(value), 0, int(Mode::Count) - 1));
-      }
       else if (key == "outliner") {
         m_showOutliner = value != 0.0F;
       }
@@ -960,7 +977,6 @@ private:
         << "inspector_width = " << m_right / m_dpi << "\n"
         << "source_height = " << m_bottom / m_dpi << "\n"
         << "upper_height = " << m_upper / m_dpi << "\n"
-        << "mode = " << int(m_mode) << "\n"
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
         << "source = " << int(m_showSource) << "\n"
@@ -1577,7 +1593,72 @@ private:
     m_anchor = NoNode;
   }
 
-  // The Delete key: in Create, what the node menu's Delete takes out; in Surfaces, the surface group added to.
+  // What a click picks in a mode: a region in Regions, a whole surface in Labels, else the part of a surface clicked
+  // (in Create, the body it belongs to is selected from it).
+  static PickWhat
+  pickOf(const Mode a_mode)
+  {
+    return (a_mode == Mode::Regions) ? PickWhat::Region : (a_mode == Mode::Labels) ? PickWhat::Surface : PickWhat::Part;
+  }
+
+  // Set what a click picks: the viewer picks a part of a surface or a region; a whole surface is the part stepped out
+  // to its surface once picked (wholeSurface()).
+  template <class S>
+  void
+  setPick(EBGeometry::Render::Viewer<S>& a_viewer, const PickWhat a_what)
+  {
+    m_pickWhat = a_what;
+
+    if constexpr (EBGeometry::hasRegionVisibility<S>) {
+      a_viewer.act(EBGeometry::Render::PanelAction::PickMode, a_what == PickWhat::Region ? 1U : 0U);
+    }
+  }
+
+  // A click at a point of the frame, as the viewer takes one (Ctrl: added to what is picked), and stepped out to the
+  // whole surface when that is what is picked.
+  template <class S>
+  void
+  pickAt(EBGeometry::Render::Viewer<S>& a_viewer, const ImVec2 a_at, const EBGeometry::Render::Modifiers a_mods)
+  {
+    const auto before = a_viewer.selection().m_pieces;
+
+    a_viewer.pointerDown(a_at.x, a_at.y, EBGeometry::Render::Button::Left, a_mods);
+    a_viewer.pointerUp(a_at.x, a_at.y, EBGeometry::Render::Button::Left, a_mods, 1);
+
+    this->wholeSurface(a_viewer, before);
+  }
+
+  // After a click: when whole surfaces are picked and the click picked a new part, step it out to its surface (the
+  // viewer's ]). A click that picked nothing new (a drag of the camera) leaves the pick as it was.
+  template <class S>
+  void
+  wholeSurface(EBGeometry::Render::Viewer<S>&                                                     a_viewer,
+               const std::vector<EBGeometry::Render::PickedPiece<EBGeometry::ShapePrecision<S>>>& a_before)
+  {
+    using namespace EBGeometry;
+
+    if (m_pickWhat != PickWhat::Surface) {
+      return;
+    }
+
+    const auto after = a_viewer.selection().m_pieces;
+
+    if (after.empty() || after.back().m_level != 0U) {
+      return;
+    }
+
+    const auto& was  = a_before.empty() ? after.back().m_piece : a_before.back().m_piece;
+    const auto& now  = after.back().m_piece;
+    const bool  same = !a_before.empty() && a_before.size() == after.size() && a_before.back().m_level == 0U &&
+                      was.m_surface == now.m_surface && was.m_part == now.m_part &&
+                      was.m_ownerRegion == now.m_ownerRegion && was.m_neighborRegion == now.m_neighborRegion;
+
+    if (!same) {
+      a_viewer.key(Render::Key::BracketRight, Render::Modifiers());
+    }
+  }
+
+  // The Delete key: in Create, what the node menu's Delete takes out; in Domain, the surface group added to.
   template <class S>
   void
   deleteKey(EBGeometry::Render::Viewer<S>& a_viewer)
@@ -1585,7 +1666,7 @@ private:
     if (m_mode == Mode::Create) {
       this->deleteNodes();
     }
-    else if (m_mode == Mode::Surfaces) {
+    else if (m_mode == Mode::Domain) {
       const uint32_t group = a_viewer.selection().m_currentGroup;
 
       if (group < a_viewer.setup().getNumSurfaceGroups()) {
@@ -2202,7 +2283,7 @@ private:
       const bool        node  = m_panes != nullptr && m_form.m_into < m_panes->m_tree.size();
       const std::string label = node ? this->nodeLabel(m_form.m_into) : std::string();
 
-      if (m_form.m_wrap && m_mode == Mode::Surfaces && m_pickedNodes.size() > 1U) {
+      if (m_form.m_wrap && m_mode == Mode::Labels && m_pickedNodes.size() > 1U) {
         ImGui::TextDisabled("wraps each of the %zu shapes picked", m_pickedNodes.size());
       }
       else if (m_form.m_wrap) {
@@ -2321,7 +2402,7 @@ private:
 
           // In Surfaces, each shape picked when several are (as the form says); one, the node selected (the level
           // chosen of it).
-          if (m_form.m_inline && m_mode == Mode::Surfaces && m_pickedNodes.size() > 1U) {
+          if (m_form.m_inline && m_mode == Mode::Labels && m_pickedNodes.size() > 1U) {
             build.m_nodes = m_pickedNodes;
           }
         }
@@ -2499,8 +2580,11 @@ private:
       if constexpr (hasRegionVisibility<S>) {
         PanelsDetail::heading("Surface groups");
 
-        if (ImGui::MenuItem("Surface group...")) {
-          PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
+        if (ImGui::MenuItem("Surface group")) {
+          m_mode         = Mode::Domain;
+          m_showOutliner = true;
+
+          newGroupInPlace(a_viewer);
         }
 
         PanelsDetail::heading("Into the current surface group");
@@ -2556,12 +2640,13 @@ private:
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Pick surfaces")) {
-          a_viewer.act(Render::PanelAction::PickMode, 0U);
-        }
+        // What a click picks, until another mode is chosen (as the frame's right-click menu sets it).
+        const char* const picks[3] = {"Pick parts of surfaces", "Pick whole surfaces", "Pick regions"};
 
-        if (ImGui::MenuItem("Pick regions")) {
-          a_viewer.act(Render::PanelAction::PickMode, 1U);
+        for (int i = 0; i < 3; i++) {
+          if (ImGui::MenuItem(picks[i], nullptr, int(m_pickWhat) == i)) {
+            this->setPick(a_viewer, PickWhat(i));
+          }
         }
 
         if (ImGui::MenuItem("Pick the next piece in no group")) {
@@ -2587,6 +2672,7 @@ private:
     }
 
     if (ImGui::BeginMenu("Help")) {
+      ImGui::MenuItem("Glossary", nullptr, &m_showGlossary);
       ImGui::MenuItem("Keys", nullptr, &m_showKeys);
       ImGui::EndMenu();
     }
@@ -2675,18 +2761,19 @@ private:
     return 2.4F * ImGui::GetFontSize();
   }
 
-  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 5). Choosing the mode shown hides the panel;
+  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 6). Choosing the mode shown hides the panel;
   // choosing any mode shows it.
   void
   activityBar(const float a_height)
   {
-    static const char* const titles[] = {"Create (Ctrl+1): shapes, combinations and operations, over the CSG tree",
-                                         "Materials (Ctrl+2): the bulk, the regions and their materials, over the CSG "
-                                         "tree",
-                                         "Surfaces (Ctrl+3): a click picks a shape and its surface; every surface with "
-                                         "its label; the surface groups",
-                                         "Parameters (Ctrl+4)",
-                                         "View (Ctrl+5): render settings and the section plane"};
+    static const char* const titles[] = {
+      "Parameters (Ctrl+1): the model's parameters",
+      "Create (Ctrl+2): shapes, combinations and operations, over the CSG tree; a click picks a body",
+      "Regions (Ctrl+3): the regions and their materials, over the CSG tree; a click picks a region",
+      "Domain (Ctrl+4): the subdomains, the surface groups and the couplings, and what is not covered yet; a click picks "
+      "a part of a surface",
+      "Labels (Ctrl+5): every surface with its label; a click picks a surface",
+      "View (Ctrl+6): render settings and the section plane"};
 
     const float side = activityWidth();
 
@@ -2762,7 +2849,7 @@ private:
 
     switch (m_mode) {
     case Mode::Create:
-    case Mode::Materials: {
+    case Mode::Regions: {
       ImGui::BeginChild("upper", ImVec2(0.0F, m_upper));
 
       if (m_mode == Mode::Create) {
@@ -2791,15 +2878,22 @@ private:
 
       break;
     }
-    case Mode::Surfaces: {
-      if (ImGui::BeginTabBar("surfaces tabs")) {
-        if (ImGui::BeginTabItem("Picked")) {
-          ImGui::BeginChild("pick");
-          this->pickPane(a_viewer, a_model);
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
+    case Mode::Domain: {
+      ImGui::BeginChild("domain");
 
+      if constexpr (hasRegionVisibility<S>) {
+        domainPane(a_viewer, a_model);
+      }
+      else {
+        ImGui::TextDisabled("This model has no regions, so no domain");
+      }
+
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Labels: {
+      if (ImGui::BeginTabBar("labels tabs")) {
         if (ImGui::BeginTabItem("All surfaces")) {
           ImGui::BeginChild("surfaces");
           this->surfacesPane(a_model);
@@ -2807,13 +2901,11 @@ private:
           ImGui::EndTabItem();
         }
 
-        if constexpr (hasRegionVisibility<S>) {
-          if (ImGui::BeginTabItem("Surface groups")) {
-            ImGui::BeginChild("groups");
-            surfaceGroupsPane(a_viewer, a_model.m_numRegions);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-          }
+        if (ImGui::BeginTabItem("Picked")) {
+          ImGui::BeginChild("pick");
+          this->pickPane(a_viewer, a_model);
+          ImGui::EndChild();
+          ImGui::EndTabItem();
         }
 
         ImGui::EndTabBar();
@@ -3483,6 +3575,13 @@ private:
   {
     using namespace EBGeometry;
 
+    // A mode chosen sets what a click picks.
+    if (m_pickFor != m_mode) {
+      m_pickFor = m_mode;
+
+      this->setPick(a_viewer, pickOf(m_mode));
+    }
+
     const ImGuiWindowFlags flags =
       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground;
 
@@ -3860,23 +3959,6 @@ private:
           a_viewer.setSettings(settings);
         }
       }
-
-      // What a click picks, while surfaces are picked for surface groups.
-      if constexpr (hasRegionVisibility<S>) {
-        if (m_mode == Mode::Surfaces) {
-          int pick = a_viewer.selection().m_pickRegions ? 1 : 0;
-
-          place(ImGui::CalcTextSize("Pick: Surface part").x + pad);
-
-          if (PanelsDetail::combo("##pick", pick, {"Surface part", "Region"}, "Pick: ")) {
-            a_viewer.act(Render::PanelAction::PickMode, uint32_t(pick));
-          }
-
-          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-            ImGui::SetTooltip("What a click on the model picks: the part of a surface clicked, or the region there");
-          }
-        }
-      }
     }
 
     // The marked bodies, combined into one: in the creator, along the frame's foot.
@@ -3929,16 +4011,41 @@ private:
       }
     }
 
-    // A right click in Create: the menu of the body it picked, and the viewer's probe at that point.
+    // A right click: in Create, the menu of the body it picked; in every mode, what to pick at that point (and from
+    // then on, until the mode changes), and the viewer's probe there.
     if (m_frameMenu) {
       m_frameMenu = false;
 
-      ImGui::OpenPopup("frame node menu");
+      ImGui::OpenPopup("frame menu");
     }
 
-    if (ImGui::BeginPopup("frame node menu")) {
-      if (!a_viewer.selection().m_pieces.empty()) {
+    if (ImGui::BeginPopup("frame menu")) {
+      if (m_mode == Mode::Create && !a_viewer.selection().m_pieces.empty()) {
         this->operationMenus(m_node < a_model.m_tree.size());
+        ImGui::Separator();
+      }
+
+      if constexpr (hasRegionVisibility<S>) {
+        const char* const picks[3][2] = {{"Pick the part of the surface", "the part of a surface clicked"},
+                                         {"Pick the surface", "the whole surface clicked"},
+                                         {"Pick the region", "the region clicked"}};
+        const bool        adding      = m_frameMenuMods.m_ctrl;
+
+        for (int i = 0; i < 3; i++) {
+          const std::string label = std::string(picks[i][0]) + (adding ? ", adding it" : "");
+
+          if (ImGui::MenuItem(label.c_str(), nullptr, int(m_pickWhat) == i)) {
+            this->setPick(a_viewer, PickWhat(i));
+            this->pickAt(a_viewer, m_frameMenuAt, m_frameMenuMods);
+          }
+
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("Pick %s here, and with every click after, until another mode is chosen%s",
+                              picks[i][1],
+                              adding ? " (Ctrl held: added to what is picked)" : "");
+          }
+        }
+
         ImGui::Separator();
       }
 
@@ -4786,8 +4893,9 @@ private:
     }
   }
 
-  // The details panel: what is selected in the mode shown. Create, the tile's form and the selected node; Materials, the
-  // material or the region chosen; Surfaces, the selected node and what is picked; Parameters, the param's form.
+  // The details panel: what is selected in the mode shown. Create, the tile's form and the selected node; Regions, the
+  // material or the region chosen; Domain and Labels, the selected node and what is picked; Parameters, the param's
+  // form.
   template <class S>
   void
   detailsPanel(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
@@ -4800,12 +4908,13 @@ private:
 
       break;
     }
-    case Mode::Materials: {
+    case Mode::Regions: {
       this->materialDetails(a_viewer, a_model);
 
       break;
     }
-    case Mode::Surfaces: {
+    case Mode::Domain:
+    case Mode::Labels: {
       this->inspector(a_viewer, a_model);
 
       break;
@@ -6040,6 +6149,7 @@ private:
   bool  m_showInspector = true;
   bool  m_showSource    = true;
   bool  m_showKeys      = false;
+  bool  m_showGlossary  = false;
   float m_left          = 300.0F;
   float m_right         = 360.0F;
   float m_bottom        = 220.0F;
@@ -6140,15 +6250,22 @@ private:
   // The node a Shift + click in the tree marks the rows from: the last one clicked.
   uint32_t m_anchor = NoNode;
 
-  // A right press over the frame in Create, held back from the viewer until it moves (a drag, the viewer's zoom) or
-  // is released (a click, the node menu): where, in the frame's pixels and on the screen.
+  // A right press over the frame, held back from the viewer until it moves (a drag, the viewer's zoom) or is released
+  // (a click, the frame's menu): where, in the frame's pixels and on the screen.
   bool   m_rightHeld = false;
   ImVec2 m_rightAt   = ImVec2(0.0F, 0.0F);
   ImVec2 m_rightFrom = ImVec2(0.0F, 0.0F);
 
-  // The node menu to open over the frame next frame, and the point it was asked at (for Probe here).
-  bool   m_frameMenu   = false;
-  ImVec2 m_frameMenuAt = ImVec2(0.0F, 0.0F);
+  // The frame's menu to open next frame, the point it was asked at (to pick or probe there), and the modifiers held
+  // (Ctrl: a pick there adds to what is picked).
+  bool                          m_frameMenu   = false;
+  ImVec2                        m_frameMenuAt = ImVec2(0.0F, 0.0F);
+  EBGeometry::Render::Modifiers m_frameMenuMods;
+
+  // What a click in the frame picks, and the mode it was set for: a mode chosen sets its own (pickOf()), and the
+  // frame's menu another until the mode changes.
+  PickWhat m_pickWhat = PickWhat::Part;
+  Mode     m_pickFor  = Mode::Count;
 
   // A shape dropped from the palette: where new shapes go and how big (instead of the scene's middle and size) while
   // its call is made, and its name, to select once the model is read with it.
