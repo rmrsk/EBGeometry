@@ -2882,7 +2882,8 @@ private:
       ImGui::BeginChild("domain");
 
       if constexpr (hasRegionVisibility<S>) {
-        domainPane(a_viewer, a_model, *m_session);
+        domainPane(
+          a_viewer, a_model, *m_session, m_domainChoice, [this](const Build& a_build) { this->build(a_build); });
       }
       else {
         ImGui::TextDisabled("This model has no regions, so no domain");
@@ -4913,7 +4914,15 @@ private:
 
       break;
     }
-    case Mode::Domain:
+    case Mode::Domain: {
+      if constexpr (hasRegionVisibility<S>) {
+        this->domainDetails(a_viewer, a_model);
+      }
+
+      this->inspector(a_viewer, a_model);
+
+      break;
+    }
     case Mode::Labels: {
       this->inspector(a_viewer, a_model);
 
@@ -4938,6 +4947,64 @@ private:
       break;
     }
     }
+  }
+
+  // The Domain mode's details: the subdomain or surface group chosen in the tree, with its properties (the values a
+  // program reads, such as a boundary condition's), each changed, taken out or added here.
+  template <class S>
+  void
+  domainDetails(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    if (m_domainChoice.m_kind == DomainChoice::Kind::None) {
+      PanelsDetail::heading("Domain");
+      ImGui::TextDisabled("Click a subdomain or a surface group in the tree for its properties");
+
+      return;
+    }
+
+    const bool         group  = m_domainChoice.m_kind == DomainChoice::Kind::Group;
+    const RegionNames& names  = a_viewer.names();
+    const uint32_t     active = names.getActiveDomain();
+    const std::string  domain = active < names.getNumDomains() ? names.domainName(active) : std::string();
+
+    const PropertyOwner* owner = nullptr;
+
+    for (const DomainPanes& written : a_model.m_domains) {
+      if (written.m_name == domain) {
+        owner = DomainPanes::find(group ? written.m_groups : written.m_subdomains, m_domainChoice.m_name);
+      }
+    }
+
+    PanelsDetail::heading(((group ? "Surface group " : "Subdomain ") + m_domainChoice.m_name).c_str());
+
+    if (owner == nullptr) {
+      ImGui::TextWrapped(group ? "Not written yet: a surface group is written once it holds a surface, and its "
+                                 "properties can be given then."
+                               : "Not in the model's text.");
+
+      return;
+    }
+
+    ImGui::TextDisabled(group ? "The condition on its surfaces, for the program: a key and its value"
+                              : "Its own properties, over its regions' materials'");
+
+    const std::string id = domain + "/" + (group ? "group/" : "subdomain/") + m_domainChoice.m_name;
+
+    this->propertiesEditor(
+      id, &owner->m_own, owner->m_inherited, [&](const std::string& a_key, const std::string& a_value) {
+        Build build;
+
+        build.m_action = Build::Action::SetProperty;
+        build.m_of     = group ? Build::Of::SurfaceGroup : Build::Of::Subdomain;
+        build.m_group  = domain;
+        build.m_name   = owner->m_name;
+        build.m_param  = a_key;
+        build.m_value  = a_value;
+
+        this->build(build);
+      });
   }
 
   // The Materials mode's details: the material chosen in the list (its name and properties), else the region whose name
@@ -5302,14 +5369,26 @@ private:
       this->build(build);
     };
 
-    ImGui::PushID(a_material.c_str());
+    this->propertiesEditor(a_material, item != nullptr ? &item->m_properties : nullptr, {}, setProperty);
+  }
 
-    if (item != nullptr && ImGui::BeginTable("properties", 3, ImGuiTableFlags_SizingStretchProp)) {
+  // An owner's properties (a material's, a subdomain's, a surface group's), known by a_id: each of its own changed in
+  // place or taken out (x), those it takes from elsewhere shown, and one added by its name and value. a_set sets a key
+  // ("" takes it out).
+  void
+  propertiesEditor(const std::string&                                                 a_id,
+                   const std::vector<std::pair<std::string, std::string>>*            a_own,
+                   const std::vector<std::pair<std::string, std::string>>&            a_inherited,
+                   const std::function<void(const std::string&, const std::string&)>& a_set)
+  {
+    ImGui::PushID(a_id.c_str());
+
+    if (a_own != nullptr && ImGui::BeginTable("properties", 3, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthFixed);
       ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
       ImGui::TableSetupColumn("out", ImGuiTableColumnFlags_WidthFixed);
 
-      for (const auto& [key, value] : item->m_properties) {
+      for (const auto& [key, value] : *a_own) {
         ImGui::PushID(key.c_str());
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -5318,16 +5397,16 @@ private:
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1.0F);
 
-        if (const auto edited = this->editField("property/" + a_material + "/" + key, value)) {
+        if (const auto edited = this->editField("property/" + a_id + "/" + key, value)) {
           if (edited->find_first_not_of(" \t") != std::string::npos) {
-            setProperty(key, *edited);
+            a_set(key, *edited);
           }
         }
 
         ImGui::TableNextColumn();
 
         if (ImGui::SmallButton("x")) {
-          setProperty(key, "");
+          a_set(key, "");
         }
 
         if (ImGui::IsItemHovered()) {
@@ -5340,9 +5419,15 @@ private:
       ImGui::EndTable();
     }
 
-    // A property added: its name and value (the fields kept per material).
-    std::string& key   = m_newKeys[a_material];
-    std::string& value = m_newValues[a_material];
+    // What the owner takes from elsewhere (a subdomain's regions' materials): shown, and set as its own by typing
+    // it in below.
+    for (const auto& [key, value] : a_inherited) {
+      ImGui::TextDisabled("%s = %s (from its material)", key.c_str(), value.c_str());
+    }
+
+    // A property added: its name and value (the fields kept per owner).
+    std::string& key   = m_newKeys[a_id];
+    std::string& value = m_newValues[a_id];
 
     const float half = 0.5F * (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x);
 
@@ -5370,7 +5455,7 @@ private:
     }
 
     if ((ImGui::SmallButton("+ Add property") || entered) && !key.empty() && !value.empty()) {
-      setProperty(key, value);
+      a_set(key, value);
 
       key.clear();
       value.clear();
@@ -6157,9 +6242,12 @@ private:
 
   // A material being made (its name, the region given it, and whether its popup opens this frame), and the property
   // being added to each material (its name and value).
-  std::string                        m_newMaterial;
-  std::string                        m_newMaterialRegion;
-  bool                               m_newMaterialOpen = false;
+  std::string m_newMaterial;
+  std::string m_newMaterialRegion;
+  bool        m_newMaterialOpen = false;
+  // What the Domain mode's tree has chosen, whose properties the details show.
+  DomainChoice m_domainChoice;
+
   std::map<std::string, std::string> m_newKeys;
   std::map<std::string, std::string> m_newValues;
 

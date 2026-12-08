@@ -273,6 +273,45 @@ TEST_CASE("Writer: a new domain takes the name given beforehand, kept apart from
   CHECK(again.domain(1).name() == "air_2");
 }
 
+TEST_CASE("Writer: a subdomain is added after the domain's last, and a model without the domain gets it", "[Studio]")
+{
+  const std::string folder = copyOfWire("subdomain");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+
+  // Into the domain flow, after its subdomain fluid's line.
+  const auto into = Studio::subdomainEdit(model, "flow", "core", "core", setupFile);
+
+  REQUIRE(into.has_value());
+
+  std::string text = Studio::readFile(setupFile).value_or("");
+
+  text.replace(into->m_begin, into->m_end - into->m_begin, into->m_text);
+
+  CHECK(text.find("  subdomain fluid = gas\n  subdomain core = core\n") != std::string::npos);
+
+  // A domain the model does not have: added, holding the subdomain, at the end of the file named.
+  const auto added = Studio::subdomainEdit(model, "heat", "solid", "core", setupFile);
+
+  REQUIRE(added.has_value());
+  CHECK(added->m_text == "\ndomain heat {\n  subdomain solid = core\n}\n");
+  CHECK(added->m_begin == Studio::readFile(setupFile).value_or("").size());
+
+  // Nor a domain, nor a file the model reads: nothing.
+  CHECK_FALSE(Studio::subdomainEdit(model, "heat", "solid", "core", folder + "/other.ebg").has_value());
+
+  // The edited text reads, with the subdomain in the domain.
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, text}}, {{setupFile, Studio::readFile(setupFile)}}));
+
+  const auto again = Language::read<T>(setupFile, pool);
+
+  CHECK(again.domain("flow").getNumSubdomains() == 2U);
+  CHECK(again.domain("flow").subdomainName(1) == "core");
+}
+
 TEST_CASE("Writer: a group the language cannot write is left out, and the note says so", "[Studio]")
 {
   const std::string folder = copyOfWire("left-out");
