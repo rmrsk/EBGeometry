@@ -2064,7 +2064,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   Render::ViewerDetail::Hooks<T> hooks;
 
   hooks.m_note   = [&note, &writer]() { return note.empty() ? writer.note() : note; };
-  hooks.m_edited = [&writer](const RegionNames& a_names, const DomainSetup& a_setup) {
+  hooks.m_edited = [&writer, &session](const RegionNames& a_names, const DomainSetup& a_setup) {
+    writer.newDomainName(session.m_newDomain);
+
     return writer.edited(a_names, a_setup);
   };
   hooks.m_named = [&writer](const std::string& a_name) { return writer.named(a_name); };

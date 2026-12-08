@@ -2882,7 +2882,7 @@ private:
       ImGui::BeginChild("domain");
 
       if constexpr (hasRegionVisibility<S>) {
-        domainPane(a_viewer, a_model);
+        domainPane(a_viewer, a_model, *m_session);
       }
       else {
         ImGui::TextDisabled("This model has no regions, so no domain");
