@@ -957,20 +957,12 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   }
 }
 
-// The section plane: where, which side, the other side drawn, the lines of equal distance, the fills.
-template <class S>
-void
-sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
+// The grid lines and rulers over the frame: on or off, and their look.
+inline void
+gridPane(GridStyle& a_grid)
 {
-  using namespace EBGeometry;
-  using T       = ShapePrecision<S>;
-  using Section = Render::SectionState<T>;
-
-  Section section = a_viewer.section();
-
-  bool moved = false;
-
-  // The grid lines: their color (a wheel, RGB, HSV, hex or CMYK, and an opacity), width and spacing.
+  // The grid lines: on or off, and folded, their color (a wheel, RGB, HSV, hex or CMYK, and an opacity), width and
+  // spacing.
   ImGui::Checkbox("Grid lines and rulers", &a_grid.m_on);
 
   {
@@ -988,9 +980,7 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
     }
   }
 
-  if (a_grid.m_on) {
-    ImGui::SameLine();
-
+  if (a_grid.m_on && ImGui::TreeNodeEx("grid style", ImGuiTreeNodeFlags_SpanAvailWidth, "Their look")) {
     if (ImGui::ColorButton("##gridcolor",
                            ImVec4(a_grid.m_color[0], a_grid.m_color[1], a_grid.m_color[2], a_grid.m_color[3]),
                            ImGuiColorEditFlags_AlphaPreviewHalf)) {
@@ -1020,6 +1010,31 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
     if (ImGui::Checkbox("Auto", &a_grid.m_auto) && !a_grid.m_auto) {
       a_grid.m_spacing = a_grid.m_used;
     }
+
+    ImGui::TreePop();
+  }
+}
+
+// The section plane: the slice view, where the plane is, which side is removed and how, the field on the sheet (its
+// lines of equal distance, and which function it shows), and folded, its look (opacities, fills and colors).
+template <class S>
+void
+sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
+{
+  using namespace EBGeometry;
+  using T       = ShapePrecision<S>;
+  using Section = Render::SectionState<T>;
+
+  Section section = a_viewer.section();
+
+  bool moved = false;
+
+  if (ImGui::Button("Slice view (Z)")) {
+    a_viewer.key(Render::Key::Z, Render::Modifiers());
+  }
+
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    ImGui::SetTooltip("Look straight at the section plane, or back");
   }
 
   int plane = static_cast<int>(section.m_plane);
@@ -1137,61 +1152,6 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
 
     bool changed = false;
 
-    // The section's look, back to the renderer's at once.
-    const bool looks =
-      settings.m_sheetOpacity != defaults.m_sheetOpacity || settings.m_cutOpacity != defaults.m_cutOpacity ||
-      settings.m_sectionFill != defaults.m_sectionFill || settings.m_contourWidth != defaults.m_contourWidth ||
-      settings.m_sectionFillOutside != defaults.m_sectionFillOutside ||
-      !(settings.m_sheetColor == defaults.m_sheetColor) || !(settings.m_cutColor == defaults.m_cutColor) ||
-      !(settings.m_contourColor == defaults.m_contourColor) || !(settings.m_isoColor == defaults.m_isoColor);
-
-    if (PanelsDetail::resetGroup("Reset the section's colors and opacities", looks)) {
-      settings.m_sheetOpacity       = defaults.m_sheetOpacity;
-      settings.m_cutOpacity         = defaults.m_cutOpacity;
-      settings.m_sectionFill        = defaults.m_sectionFill;
-      settings.m_contourWidth       = defaults.m_contourWidth;
-      settings.m_sectionFillOutside = defaults.m_sectionFillOutside;
-      settings.m_sheetColor         = defaults.m_sheetColor;
-      settings.m_cutColor           = defaults.m_cutColor;
-      settings.m_contourColor       = defaults.m_contourColor;
-      settings.m_isoColor           = defaults.m_isoColor;
-      changed                       = true;
-    }
-
-    changed = PanelsDetail::slider("Sheet opacity", settings.m_sheetOpacity, 0.0F, 1.0F) || changed;
-    changed = PanelsDetail::resetTo("sheet opacity", settings.m_sheetOpacity, defaults.m_sheetOpacity) || changed;
-    changed = PanelsDetail::slider("Cut face opacity", settings.m_cutOpacity, 0.0F, 1.0F) || changed;
-    changed = PanelsDetail::resetTo("cut opacity", settings.m_cutOpacity, defaults.m_cutOpacity) || changed;
-    changed = PanelsDetail::slider("Fill", settings.m_sectionFill, 0.0F, 1.0F) || changed;
-    changed = PanelsDetail::resetTo("section fill", settings.m_sectionFill, defaults.m_sectionFill) || changed;
-    changed = PanelsDetail::slider("Contour width", settings.m_contourWidth, 0.0F, 10.0F, "%.1f px") || changed;
-    changed = PanelsDetail::resetTo("contour width", settings.m_contourWidth, defaults.m_contourWidth) || changed;
-    changed = ImGui::Checkbox("Fill outside the shape", &settings.m_sectionFillOutside) || changed;
-    changed =
-      PanelsDetail::resetTo("fill outside", settings.m_sectionFillOutside, defaults.m_sectionFillOutside) || changed;
-
-    // The section's colors: the sheet, the cut face, the contour and the lines of equal distance, each with its reset.
-    changed = PanelsDetail::colorSetting("Sheet", settings.m_sheetColor) || changed;
-    changed = PanelsDetail::resetTo("sheet", settings.m_sheetColor, defaults.m_sheetColor) || changed;
-    ImGui::SameLine();
-    changed = PanelsDetail::colorSetting("Cut face", settings.m_cutColor) || changed;
-    changed = PanelsDetail::resetTo("cut face", settings.m_cutColor, defaults.m_cutColor) || changed;
-    changed = PanelsDetail::colorSetting("Contour", settings.m_contourColor) || changed;
-    changed = PanelsDetail::resetTo("contour", settings.m_contourColor, defaults.m_contourColor) || changed;
-    ImGui::SameLine();
-    changed = PanelsDetail::colorSetting("Lines of equal distance", settings.m_isoColor) || changed;
-    changed = PanelsDetail::resetTo("lines", settings.m_isoColor, defaults.m_isoColor) || changed;
-
-    if (changed) {
-      a_viewer.setSettings(settings);
-    }
-
-    if (ImGui::Button("Slice view (Z)")) {
-      a_viewer.key(Render::Key::Z, Render::Modifiers());
-    }
-
-    ImGui::SameLine();
-
     Render::Modifiers shift;
 
     shift.m_shift = true;
@@ -1205,9 +1165,59 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
         a_viewer.key(Render::Key::E, Render::Modifiers());
       }
     }
-  }
-  else if (ImGui::Button("Slice view (Z)")) {
-    a_viewer.key(Render::Key::Z, Render::Modifiers());
+
+    if (ImGui::TreeNodeEx("section look", ImGuiTreeNodeFlags_SpanAvailWidth, "Look")) {
+      // The section's look, back to the renderer's at once.
+      const bool looks =
+        settings.m_sheetOpacity != defaults.m_sheetOpacity || settings.m_cutOpacity != defaults.m_cutOpacity ||
+        settings.m_sectionFill != defaults.m_sectionFill || settings.m_contourWidth != defaults.m_contourWidth ||
+        settings.m_sectionFillOutside != defaults.m_sectionFillOutside ||
+        !(settings.m_sheetColor == defaults.m_sheetColor) || !(settings.m_cutColor == defaults.m_cutColor) ||
+        !(settings.m_contourColor == defaults.m_contourColor) || !(settings.m_isoColor == defaults.m_isoColor);
+
+      if (PanelsDetail::resetGroup("Reset the section's colors and opacities", looks)) {
+        settings.m_sheetOpacity       = defaults.m_sheetOpacity;
+        settings.m_cutOpacity         = defaults.m_cutOpacity;
+        settings.m_sectionFill        = defaults.m_sectionFill;
+        settings.m_contourWidth       = defaults.m_contourWidth;
+        settings.m_sectionFillOutside = defaults.m_sectionFillOutside;
+        settings.m_sheetColor         = defaults.m_sheetColor;
+        settings.m_cutColor           = defaults.m_cutColor;
+        settings.m_contourColor       = defaults.m_contourColor;
+        settings.m_isoColor           = defaults.m_isoColor;
+        changed                       = true;
+      }
+
+      changed = PanelsDetail::slider("Sheet opacity", settings.m_sheetOpacity, 0.0F, 1.0F) || changed;
+      changed = PanelsDetail::resetTo("sheet opacity", settings.m_sheetOpacity, defaults.m_sheetOpacity) || changed;
+      changed = PanelsDetail::slider("Cut face opacity", settings.m_cutOpacity, 0.0F, 1.0F) || changed;
+      changed = PanelsDetail::resetTo("cut opacity", settings.m_cutOpacity, defaults.m_cutOpacity) || changed;
+      changed = PanelsDetail::slider("Fill", settings.m_sectionFill, 0.0F, 1.0F) || changed;
+      changed = PanelsDetail::resetTo("section fill", settings.m_sectionFill, defaults.m_sectionFill) || changed;
+      changed = PanelsDetail::slider("Contour width", settings.m_contourWidth, 0.0F, 10.0F, "%.1f px") || changed;
+      changed = PanelsDetail::resetTo("contour width", settings.m_contourWidth, defaults.m_contourWidth) || changed;
+      changed = ImGui::Checkbox("Fill outside the shape", &settings.m_sectionFillOutside) || changed;
+      changed =
+        PanelsDetail::resetTo("fill outside", settings.m_sectionFillOutside, defaults.m_sectionFillOutside) || changed;
+
+      // The section's colors: the sheet, the cut face, the contour and the lines of equal distance, each with its reset.
+      changed = PanelsDetail::colorSetting("Sheet", settings.m_sheetColor) || changed;
+      changed = PanelsDetail::resetTo("sheet", settings.m_sheetColor, defaults.m_sheetColor) || changed;
+      ImGui::SameLine();
+      changed = PanelsDetail::colorSetting("Cut face", settings.m_cutColor) || changed;
+      changed = PanelsDetail::resetTo("cut face", settings.m_cutColor, defaults.m_cutColor) || changed;
+      changed = PanelsDetail::colorSetting("Contour", settings.m_contourColor) || changed;
+      changed = PanelsDetail::resetTo("contour", settings.m_contourColor, defaults.m_contourColor) || changed;
+      ImGui::SameLine();
+      changed = PanelsDetail::colorSetting("Lines of equal distance", settings.m_isoColor) || changed;
+      changed = PanelsDetail::resetTo("lines", settings.m_isoColor, defaults.m_isoColor) || changed;
+
+      if (changed) {
+        a_viewer.setSettings(settings);
+      }
+
+      ImGui::TreePop();
+    }
   }
 }
 

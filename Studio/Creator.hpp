@@ -29,6 +29,7 @@ enum class Mode : int
   Domain,
   Labels,
   View,
+  Analyze,
   Count
 };
 
@@ -775,6 +776,17 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
     a_list->PathArcTo(P(0, -0.9F), 1.3F * a_r, 0.22F * Pi, 0.78F * Pi, 12);
     a_list->PathStroke(a_line, ImDrawFlags_Closed, w);
     a_list->AddCircleFilled(a_c, 0.3F * a_r, a_line);
+
+    break;
+  }
+  case Mode::Analyze: {
+    // A cube cut by a plane: the section through the model.
+    const ImVec4 line     = ImGui::ColorConvertU32ToFloat4(a_line);
+    const ImVec2 plane[4] = {P(-1.0F, 0.35F), P(0.25F, -0.95F), P(1.0F, -0.35F), P(-0.25F, 0.95F)};
+
+    a_list->AddRect(P(-0.7F, -0.7F), P(0.7F, 0.7F), a_line, 0.0F, 0, w);
+    a_list->AddConvexPolyFilled(plane, 4, ImGui::GetColorU32(ImVec4(line.x, line.y, line.z, 0.45F * line.w)));
+    a_list->AddPolyline(plane, 4, a_line, ImDrawFlags_Closed, w);
 
     break;
   }

@@ -2758,7 +2758,7 @@ private:
     return 2.4F * ImGui::GetFontSize();
   }
 
-  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 6). Choosing the mode shown hides the panel;
+  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 7). Choosing the mode shown hides the panel;
   // choosing any mode shows it.
   void
   activityBar(const float a_height)
@@ -2771,7 +2771,8 @@ private:
       "a part of a surface",
       "Labels (Ctrl+5): names for surfaces and their faces (an inlet), which conditions select; a click picks a "
       "surface to label",
-      "View (Ctrl+6): render settings and the section plane"};
+      "View (Ctrl+6): how the frame is rendered (the look, the light, the camera) and the exploded view",
+      "Analyze (Ctrl+7): the section plane and the field on it, the grid lines and rulers, and the probe"};
 
     const float side = activityWidth();
 
@@ -2934,17 +2935,50 @@ private:
     }
     case Mode::View:
     default: {
-      // The render settings, then the section plane and the exploded view under them.
+      // The render settings, and the exploded view under them.
       ImGui::BeginChild("view");
       ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
       PanelsDetail::heading("Render");
       renderPane(a_viewer);
-      PanelsDetail::heading("Section plane");
-      sectionPane(a_viewer, m_grid);
 
       if constexpr (hasRegionVisibility<S>) {
         PanelsDetail::heading("Exploded view");
         explodePane(a_viewer);
+      }
+
+      ImGui::PopItemWidth();
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Analyze: {
+      // The section plane and the field on it, the grid lines and rulers, and the probe's readout.
+      ImGui::BeginChild("analyze");
+      ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+      PanelsDetail::heading("Section plane");
+      sectionPane(a_viewer);
+      PanelsDetail::heading("Measure");
+      gridPane(m_grid);
+      ImGui::Spacing();
+
+      if constexpr (hasRegionVisibility<S>) {
+        bool probed = false;
+
+        for (const EBGeometry::Render::PanelRow& row : a_viewer.panel()) {
+          probed = probed || row.m_text.rfind("Probe", 0) == 0;
+        }
+
+        if (probed) {
+          pickingPane(a_viewer, {}, {"Probe"});
+        }
+        else {
+          PanelsDetail::hint("Probe: right click a point of the frame, then Probe here, for where it is, its region, "
+                             "and the domain's functions there. Shift + click measures between two points.");
+        }
+      }
+      else {
+        PanelsDetail::hint("Probe: right click a point of the frame, then Probe here. Shift + click measures between "
+                           "two points.");
       }
 
       ImGui::PopItemWidth();
@@ -3736,7 +3770,9 @@ private:
 
       if (ImGui::BeginPopup("section plane")) {
         ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-        sectionPane(a_viewer, m_grid);
+        sectionPane(a_viewer);
+        ImGui::Separator();
+        gridPane(m_grid);
         ImGui::PopItemWidth();
         ImGui::EndPopup();
       }
@@ -4792,7 +4828,7 @@ private:
   bool
   detailsShown() const
   {
-    return m_showInspector && m_mode != Mode::View;
+    return m_showInspector && m_mode != Mode::View && m_mode != Mode::Analyze;
   }
 
   // The selected node: what it does, its names, where it is written, and with a_edit (the Create mode, where shapes
