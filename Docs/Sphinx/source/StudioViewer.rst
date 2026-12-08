@@ -31,9 +31,11 @@ The panes stand side by side around the frame:
     and insulation*), with its condition, or *+ New condition* or *Add to ...* to give it one; (3) *Its conditions*,
     the surface groups, each with its values, and, folded under them, adding surfaces by picking them in the frame;
     *Reset...* takes out the domain's conditions, or everything in it, after a warning (Ctrl+Z brings them back);
-    (4) *Check*, what is left to do. A click on a row shows it in the details. Each row's swatch is the color the
-    frame draws it in when its step's *Show in frame* is on (the boundaries colored by interface, the conditions by
-    surface group); turned off, the frame goes back to its coloring.
+    (4) *Check*, what is left to do. A click on a row shows it in the details and in the frame: a subdomain's or a
+    condition's surfaces highlighted, every other surface faded, and a boundary shown alone; a second click lets go
+    of it. A step's *Show in frame* shows the whole step: the regions it computes in highlighted, or its boundaries or
+    conditions each in its row's swatch color, the surfaces of the other regions faded. Another mode gives the frame
+    back as it was.
   * *Labels*: the model's surface labels, each with its swatch, renamed in place, and the surfaces and faces it is on
     (each taken off with *x*, or selected with a click); *Show in frame* colors the frame by label. A surface is
     labeled from the details once clicked (see `Labeling surfaces`_).
@@ -223,16 +225,17 @@ written in the setup file, or made in the Domain mode's four steps, in order:
 1. **Where it computes.** A model with no domain shows a stub at the top, *domain1*, written with its first
    subdomain; *+* names a domain and writes it empty instead. Each region the computation runs in gets a subdomain:
    *+ Compute here* beside it writes one, named after it. A subdomain's values (its own, over its regions'
-   materials') are in the details when it is clicked.
+   materials') are in the details when it is clicked, and the frame highlights its regions.
 2. **Its boundaries.** The surfaces of the regions it computes in, each pair of regions listed once: a region's outer
    surface (between it and the outside) or the contact between two regions, even where it is hidden inside the
    object. *+ New condition* gives a boundary a condition of its own (a surface group of every surface between the
    two regions, ``interface(a, b)``, named after them); *Add to ...* gives it an existing one. *Show in frame*
-   colors the frame by boundary, each in its swatch's color.
+   colors the boundaries, each in its swatch's color; a click on one shows it alone, a contact inside the object
+   included.
 3. **Its conditions.** Click one: the details show its name (typed to rename it), the surfaces it holds, and its
    values, a key and a value each (``temperature`` and ``400``), written into its line:
-   ``group metal_outer = interface(metal, outside) { temperature = 400 }``. *Show in frame* colors the frame by
-   condition. For a condition that is not one boundary, *Add surfaces by picking them in the frame* picks surfaces
+   ``group metal_outer = interface(metal, outside) { temperature = 400 }``, and the frame highlights its
+   surfaces. *Show in frame* colors the frame by condition. For a condition that is not one boundary, *Add surfaces by picking them in the frame* picks surfaces
    by clicking them (Ctrl + click picks more; a right click picks the whole surface or the region there; ``]`` and
    ``[`` step the last pick out to the levels above it and back) and adds them with *Add*, whose choice also adds the
    picked pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions.
