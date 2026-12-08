@@ -701,6 +701,9 @@ viewOf(const Language::Model<T>& a_model,
   a_settings.m_floor = view.flag("floor", a_settings.m_floor);
 }
 
+#ifdef EBGEOMETRY_VIEWER_SDL2
+// What only the window uses: the backdrop copied, the look named, the view block written.
+
 // The backdrop and the floor of some settings (what a look and the view block's background set) copied into others.
 void
 copyBackdrop(const Render::Settings<T>& a_from, Render::Settings<T>& a_to)
@@ -807,6 +810,7 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
 
   return text + " }";
 }
+#endif
 
 int
 render(const Options& a_options, Pool& a_pool)
