@@ -2263,6 +2263,8 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
 
       holds = true;
 
+      // The entries and the picked pieces each have a button "x" in a numbered row: told apart by the list.
+      ImGui::PushID("entry");
       ImGui::PushID(int(i));
 
       if (ImGui::SmallButton("x")) {
@@ -2275,6 +2277,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
 
       ImGui::SameLine();
       ImGui::TextWrapped("%s", selectorText(setup.getSelector(i), names).c_str());
+      ImGui::PopID();
       ImGui::PopID();
     }
 
@@ -2294,6 +2297,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
       for (std::size_t i = 0; i < selection.m_pieces.size(); i++) {
         const SurfaceRef<ShapePrecision<S>>& piece = selection.m_pieces[i].m_piece;
 
+        ImGui::PushID("picked");
         ImGui::PushID(int(i));
 
         if (ImGui::SmallButton("x")) {
@@ -2314,6 +2318,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
                              names.region(piece.m_neighborRegion, false).c_str());
         }
 
+        ImGui::PopID();
         ImGui::PopID();
       }
 
