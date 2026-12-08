@@ -17,17 +17,27 @@
 
 namespace Studio {
 
-// What the left panel shows: the creator over the tree; the bulk (regions and their materials) over the tree; the
-// surfaces (what a click picks, every surface with its label, the surface groups); the params; the render settings and
-// the section plane.
+// What the left panel shows, in the order a model is made: the params; the creator over the tree; the regions and their
+// materials over the tree; the domain (its subdomains, surface groups and couplings, and what it does not cover yet);
+// every surface with its label; the render settings and the section plane. The mode also says what a click in the frame
+// picks (see Window::pickModeOf()).
 enum class Mode : int
 {
-  Create = 0,
-  Materials,
-  Surfaces,
-  Params,
+  Params = 0,
+  Create,
+  Regions,
+  Domain,
+  Labels,
   View,
   Count
+};
+
+// What a click in the frame picks: the part of a surface clicked, the whole surface, or the region there.
+enum class PickWhat : int
+{
+  Part = 0,
+  Surface,
+  Region
 };
 
 // A family of built-ins in the palette: its title, the built-ins by name, and whether a tile acts on the selection (an
@@ -715,20 +725,24 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
 
     break;
   }
-  case Mode::Surfaces: {
-    const ImVec2 cursor[7] = {P(-0.55F, -0.9F),
-                              P(0.55F, 0.15F),
-                              P(0.05F, 0.2F),
-                              P(0.35F, 0.85F),
-                              P(0.1F, 0.95F),
-                              P(-0.2F, 0.3F),
-                              P(-0.55F, 0.6F)};
+  case Mode::Labels: {
+    // A tag: a surface's label.
+    const ImVec2 tag[5] = {P(-0.9F, 0.0F), P(-0.35F, -0.6F), P(0.85F, -0.6F), P(0.85F, 0.6F), P(-0.35F, 0.6F)};
 
-    a_list->AddPolyline(cursor, 7, a_line, ImDrawFlags_Closed, w);
+    a_list->AddPolyline(tag, 5, a_line, ImDrawFlags_Closed, w);
+    a_list->AddCircle(P(-0.3F, 0.0F), 0.16F * a_r, a_line, 0, w);
 
     break;
   }
-  case Mode::Materials: {
+  case Mode::Domain: {
+    // A box (the domain) holding a body (a subdomain), one side drawn bold (a surface group).
+    a_list->AddRect(P(-0.85F, -0.85F), P(0.85F, 0.85F), a_line, 0.0F, 0, w);
+    a_list->AddLine(P(-0.85F, -0.85F), P(-0.85F, 0.85F), a_line, 2.6F * w);
+    a_list->AddCircleFilled(P(0.15F, 0.1F), 0.42F * a_r, a_line);
+
+    break;
+  }
+  case Mode::Regions: {
     // A block: the bulk a region fills.
     const ImVec2 top[4]   = {P(0, -0.9F), P(0.85F, -0.45F), P(0, 0.0F), P(-0.85F, -0.45F)};
     const ImVec2 left[4]  = {P(-0.85F, -0.45F), P(0, 0.0F), P(0, 0.95F), P(-0.85F, 0.5F)};

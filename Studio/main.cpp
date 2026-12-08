@@ -1071,6 +1071,58 @@ toScene(const Language::Model<T>& a_model, const std::string& a_name, std::strin
   }
 }
 
+// Properties in words, as written: key = value, separated by commas (numbers as %g, vectors in parentheses, strings
+// quoted).
+std::string
+propertiesText(const Language::Properties& a_properties)
+{
+  std::string text;
+
+  for (const std::string& key : a_properties.keys()) {
+    const Language::Properties::Value* value = a_properties.find(key);
+
+    if (value == nullptr) {
+      continue;
+    }
+
+    char number[64];
+
+    std::string shown;
+
+    switch (value->m_type) {
+    case Language::Properties::Type::Number: {
+      std::snprintf(number, sizeof(number), "%g", value->m_number);
+
+      shown = number;
+
+      break;
+    }
+    case Language::Properties::Type::Vector: {
+      std::snprintf(number, sizeof(number), "(%g, %g, %g)", value->m_vector[0], value->m_vector[1], value->m_vector[2]);
+
+      shown = number;
+
+      break;
+    }
+    case Language::Properties::Type::String: {
+      shown = "\"" + value->m_string + "\"";
+
+      break;
+    }
+    case Language::Properties::Type::Bool:
+    default: {
+      shown = value->m_number != 0.0 ? "true" : "false";
+
+      break;
+    }
+    }
+
+    text += (text.empty() ? "" : ", ") + key + " = " + shown;
+  }
+
+  return text;
+}
+
 // What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
 // where it is written), its files, its number of regions and its params.
 Studio::ModelPanes
@@ -1128,6 +1180,33 @@ panesOf(const Language::Model<T>& a_model,
 
       panes.m_materials.push_back(item);
     }
+  }
+
+  // The domains: their subdomains' and surface groups' properties in words; the couplings.
+  for (uint32_t d = 0; d < a_model.getNumDomains(); d++) {
+    const Language::ModelDomain& domain = a_model.domain(d);
+    Studio::DomainPanes          item;
+
+    item.m_name = domain.name();
+
+    for (uint32_t s = 0; s < domain.getNumSubdomains(); s++) {
+      item.m_subdomains.emplace_back(domain.subdomainName(s), propertiesText(domain.subdomainProperties(s)));
+    }
+
+    for (uint32_t g = 0; g < domain.getNumSurfaceGroups(); g++) {
+      item.m_groups.emplace_back(domain.surfaceGroupName(g), propertiesText(domain.surfaceGroupProperties(g)));
+    }
+
+    panes.m_domains.push_back(item);
+  }
+
+  for (const Language::Coupling& coupling : a_model.couplings()) {
+    const std::string kind  = coupling.m_kind == Language::Coupling::Kind::Volume ? "volume" : "surface";
+    const std::string props = propertiesText(coupling.m_properties);
+
+    panes.m_couplings.push_back(coupling.m_name + ": " + coupling.m_domainA + "." + coupling.m_partA + " and " +
+                                coupling.m_domainB + "." + coupling.m_partB + " (" + kind + ")" +
+                                (props.empty() ? "" : ", " + props));
   }
 
   // The document's own file first (the model reads it from memory, and lists only the files it reads from disk).
