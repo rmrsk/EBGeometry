@@ -70,6 +70,38 @@ struct SourceFile
 
 namespace PanelsDetail {
 
+// What the viewer is waiting to be typed, for the window's dialog: the viewer asks a question of its own only for the
+// program's questions, and starts a surface group's name or the exploded view's factor on an action.
+inline std::string&
+typingPrompt()
+{
+  static std::string prompt;
+
+  return prompt;
+}
+
+// Act on the viewer, keeping the prompt of the text an action starts to type.
+template <class S>
+void
+act(EBGeometry::Render::Viewer<S>&        a_viewer,
+    const EBGeometry::Render::PanelAction a_action,
+    const uint32_t                        a_value = 0U)
+{
+  using EBGeometry::Render::PanelAction;
+
+  if (a_action == PanelAction::NewGroup) {
+    typingPrompt() = "Name of the new surface group";
+  }
+  else if (a_action == PanelAction::RenameGroup) {
+    typingPrompt() = "New name of the surface group";
+  }
+  else if (a_action == PanelAction::ExplodeType) {
+    typingPrompt() = "The exploded view's factor";
+  }
+
+  a_viewer.act(a_action, a_value);
+}
+
 // A slider of a value of the build's precision.
 template <class T>
 bool
@@ -787,7 +819,7 @@ pickingPane(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<std::stri
     if (row.m_spans.size() == 1U && row.m_spans.front().m_begin == 0U &&
         row.m_spans.front().m_end >= row.m_text.size()) {
       if (ImGui::Selectable(row.m_text.c_str())) {
-        a_viewer.act(row.m_spans.front().m_action, row.m_spans.front().m_value);
+        PanelsDetail::act(a_viewer, row.m_spans.front().m_action, row.m_spans.front().m_value);
       }
 
       ImGui::PopID();
@@ -851,7 +883,7 @@ pickingPane(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<std::stri
       ImGui::PushID(static_cast<int>(i));
 
       if (ImGui::SmallButton(label.c_str())) {
-        a_viewer.act(span.m_action, span.m_value);
+        PanelsDetail::act(a_viewer, span.m_action, span.m_value);
       }
 
       ImGui::PopID();
@@ -1041,7 +1073,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
     ImGui::SameLine();
 
     if (ImGui::SmallButton("Rename")) {
-      a_viewer.act(Render::PanelAction::RenameGroup, g);
+      PanelsDetail::act(a_viewer, Render::PanelAction::RenameGroup, g);
     }
 
     ImGui::SameLine();
@@ -1078,7 +1110,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
   }
 
   if (ImGui::SmallButton("+ New surface group")) {
-    a_viewer.act(Render::PanelAction::NewGroup);
+    PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
   }
 
   ImGui::SameLine();

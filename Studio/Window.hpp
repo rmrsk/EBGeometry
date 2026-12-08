@@ -853,7 +853,7 @@ private:
     if constexpr (hasRegionVisibility<S>) {
       if (ImGui::BeginMenu("Create")) {
         if (ImGui::MenuItem("Surface group...")) {
-          a_viewer.act(Render::PanelAction::NewGroup);
+          PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
         }
 
         ImGui::SeparatorText("Into the current surface group");
@@ -1434,8 +1434,10 @@ private:
       return;
     }
 
-    // The program's question, else the viewer's prompt (its title while a name or a factor is typed).
-    ImGui::TextWrapped("%s", a_viewer.question().empty() ? a_viewer.title().c_str() : a_viewer.question().c_str());
+    // The program's question, else what the action that started the typing asks for (a name, a factor).
+    const std::string& prompt = a_viewer.question().empty() ? PanelsDetail::typingPrompt() : a_viewer.question();
+
+    ImGui::TextWrapped("%s", prompt.c_str());
 
     if (ImGui::IsWindowAppearing()) {
       ImGui::SetKeyboardFocusHere();
