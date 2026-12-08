@@ -1522,23 +1522,25 @@ private:
     }
   }
 
-  // What Delete takes out: the nodes marked when the selected node is one of them, else the selected node (never the
-  // object's top, node 0, which the scene's bodies make up).
+  // What Delete takes out: the nodes marked when the selected node is one of them, else the selected node. The object's
+  // top, node 0, only when it is a single body: the combination or overlay the scene's bodies make up is not taken out
+  // whole by one key; the model left without a body is empty, as a new one.
   std::vector<uint32_t>
   toDelete() const
   {
     const size_t count = m_panes != nullptr ? m_panes->m_tree.size() : 0U;
+    const bool   top   = count > 0U && !m_panes->m_tree[0].holdsShapes();
 
     std::vector<uint32_t> nodes;
 
     if (m_node < count && std::find(m_marked.begin(), m_marked.end(), m_node) != m_marked.end()) {
       for (const uint32_t node : m_marked) {
-        if (node < count && node != 0U) {
+        if (node < count && (node != 0U || top)) {
           nodes.push_back(node);
         }
       }
     }
-    else if (m_node < count && m_node != 0U) {
+    else if (m_node < count && (m_node != 0U || top)) {
       nodes.push_back(m_node);
     }
 
