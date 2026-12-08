@@ -41,7 +41,8 @@ namespace Studio {
 class Window
 {
 public:
-  // Open a window of a size, in screen units; ok() says whether it opened.
+  // Open a window over most of the screen, or of a size in screen units when the screen's is unknown; ok() says
+  // whether it opened.
   Window(const int a_width, const int a_height)
   {
     SDL_SetMainReady();
@@ -52,11 +53,22 @@ public:
       return;
     }
 
+    // The window opens over most of the screen it opens on (its usable part, without the desktop's bars), so that the
+    // view keeps a good share of it beside the panes; the size asked for is taken when the screen's is unknown.
+    int      width  = a_width;
+    int      height = a_height;
+    SDL_Rect usable{};
+
+    if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0) {
+      width  = int(0.85F * float(usable.w));
+      height = int(0.85F * float(usable.h));
+    }
+
     m_window = SDL_CreateWindow("ebgstudio",
                                 SDL_WINDOWPOS_CENTERED,
                                 SDL_WINDOWPOS_CENTERED,
-                                a_width,
-                                a_height,
+                                width,
+                                height,
                                 SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     m_screen = (m_window != nullptr) ? SDL_CreateRenderer(m_window, -1, SDL_RENDERER_ACCELERATED) : nullptr;
 
@@ -944,8 +956,20 @@ private:
     // Each pane keeps a sensible size whatever the window's.
     const float least = 120.0F * ImGui::GetStyle().FontScaleDpi;
 
-    m_left   = std::clamp(m_left, least, std::max(least, 0.4F * size.x));
-    m_right  = std::clamp(m_right, least, std::max(least, 0.4F * size.x));
+    m_left  = std::clamp(m_left, least, std::max(least, 0.4F * size.x));
+    m_right = std::clamp(m_right, least, std::max(least, 0.4F * size.x));
+
+    // The view keeps at least half the window's width: the panes shown share the other half, each in proportion to
+    // its width (a pane's width from the last run, on a larger screen, could otherwise leave the view a sliver).
+    const float panes = (m_showOutliner ? m_left : 0.0F) + (m_showInspector ? m_right : 0.0F);
+
+    if (panes > 0.5F * size.x) {
+      const float shrink = 0.5F * size.x / panes;
+
+      m_left  = std::max(least, shrink * m_left);
+      m_right = std::max(least, shrink * m_right);
+    }
+
     m_bottom = std::clamp(m_bottom, 0.5F * least, std::max(0.5F * least, 0.7F * size.y));
     m_upper  = std::clamp(m_upper, 0.5F * least, std::max(0.5F * least, size.y - 0.5F * least));
 
