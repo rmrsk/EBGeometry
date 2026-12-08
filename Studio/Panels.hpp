@@ -2095,7 +2095,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
 
   // The groups.
   if (ImGui::Button("+ New surface group")) {
-    a_viewer.act(Render::PanelAction::NewGroup);
+    PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
   }
 
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
@@ -2207,7 +2207,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
                             ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap |
                               ImGuiSelectableFlags_AllowDoubleClick)) {
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-          a_viewer.act(Render::PanelAction::RenameGroup, g);
+          PanelsDetail::act(a_viewer, Render::PanelAction::RenameGroup, g);
         }
         else if (!current) {
           a_viewer.act(Render::PanelAction::CurrentGroup, g);
@@ -2220,7 +2220,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
 
       if (ImGui::BeginPopupContextItem("group menu")) {
         if (ImGui::MenuItem("Rename")) {
-          a_viewer.act(Render::PanelAction::RenameGroup, g);
+          PanelsDetail::act(a_viewer, Render::PanelAction::RenameGroup, g);
         }
 
         if (ImGui::MenuItem("Copy")) {
