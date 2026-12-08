@@ -3619,9 +3619,29 @@ private:
                    {"Reset", Render::Key::R},
                    {"Slice", Render::Key::Z}};
 
-    ImGui::SetCursorPos(ImVec2(margin.x + ImGui::GetStyle().ItemSpacing.x, margin.y + ImGui::GetStyle().ItemSpacing.y));
+    const float rowStart = margin.x + ImGui::GetStyle().ItemSpacing.x;
+
+    ImGui::SetCursorPos(ImVec2(rowStart, margin.y + ImGui::GetStyle().ItemSpacing.y));
+
+    // A button that does not fit beside the last starts a row of its own; where the first row ends, and how many rows.
+    float firstEnd = 0.0F;
+    int   rows     = 1;
+
+    const auto wrap = [&](const char* a_label) {
+      const float wide = ImGui::CalcTextSize(a_label).x + 2.0F * ImGui::GetStyle().FramePadding.x;
+
+      if (ImGui::GetCursorPosX() > rowStart + 1.0F && ImGui::GetCursorPosX() + wide > a_size.x) {
+        firstEnd = (rows == 1) ? ImGui::GetCursorPosX() : firstEnd;
+        rows++;
+
+        ImGui::NewLine();
+        ImGui::SetCursorPosX(rowStart);
+      }
+    };
 
     for (const auto& button : buttons) {
+      wrap(button.m_label);
+
       if (ImGui::SmallButton(button.m_label)) {
         a_viewer.key(button.m_key, none);
       }
@@ -3639,6 +3659,8 @@ private:
       if (cuts) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
       }
+
+      wrap("Section    ");
 
       if (ImGui::SmallButton("Section    ")) {
         ImGui::OpenPopup("section plane");
@@ -3686,6 +3708,8 @@ private:
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
       }
 
+      wrap("Explode    ");
+
       if (ImGui::SmallButton("Explode    ")) {
         ImGui::OpenPopup("exploded view");
       }
@@ -3720,6 +3744,10 @@ private:
 
       ImGui::SameLine();
     }
+
+    // Where the first row of buttons ends: the menus in the upper right corner keep to the right of it, or go under the
+    // rows of buttons.
+    const float buttonsEnd = (rows == 1) ? ImGui::GetCursorPosX() : firstEnd;
 
     ImGui::NewLine();
 
@@ -3786,9 +3814,17 @@ private:
       const float top = margin.y + ImGui::GetStyle().ItemSpacing.y;
       const float pad = ImGui::GetFrameHeight() + 2.0F * ImGui::GetStyle().FramePadding.x;
 
+      // The first row is the buttons' too: a menu there keeps to the right of them, else it goes under their rows.
+      const float below = top + float(rows) * (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y);
+
+      float row  = top;
       float left = a_size.x - wide - spacing;
 
-      ImGui::SetCursorPos(ImVec2(left, top));
+      if (left < buttonsEnd) {
+        row = below;
+      }
+
+      ImGui::SetCursorPos(ImVec2(left, row));
       ImGui::SetNextItemWidth(wide);
 
       if (ImGui::BeginCombo("##view", views[current >= 0 && current < 5 ? current : 0])) {
@@ -3802,13 +3838,12 @@ private:
         ImGui::EndCombo();
       }
 
-      // The next menu to the left of the last, or, when the frame is too narrow for it, at the right end of a row below.
-      float row = top;
-
+      // The next menu to the left of the last, or, when the room there is too narrow for it, at the right end of a row
+      // below.
       const auto place = [&](const float a_wide) {
         left -= a_wide + spacing;
 
-        if (left < spacing) {
+        if (left < ((row == top) ? buttonsEnd : spacing)) {
           row += ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
           left = a_size.x - a_wide - spacing;
         }
