@@ -2340,6 +2340,10 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     ImGui::TreePop();
   }
 
+  // What changes the groups or their entries (taking one out, copying, deleting) is done once they are drawn: the
+  // loops below read the setup it changes.
+  std::vector<std::pair<Render::PanelAction, uint32_t>> later;
+
   // The surface groups: each a branch with its state (shown, faded, hidden), its name (renamed in place) and its
   // properties, and under it what it holds.
   const bool groupsOpen =
@@ -2416,11 +2420,11 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
         }
 
         if (ImGui::MenuItem("Copy")) {
-          a_viewer.act(Render::PanelAction::CopyGroup, g);
+          later.emplace_back(Render::PanelAction::CopyGroup, g);
         }
 
         if (ImGui::MenuItem("Delete")) {
-          a_viewer.act(Render::PanelAction::DeleteGroup, g);
+          later.emplace_back(Render::PanelAction::DeleteGroup, g);
         }
 
         ImGui::EndPopup();
@@ -2448,7 +2452,7 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
           ImGui::PushID(int(i));
 
           if (ImGui::SmallButton("x")) {
-            a_viewer.act(Render::PanelAction::RemoveSelector, i);
+            later.emplace_back(Render::PanelAction::RemoveSelector, i);
           }
 
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
@@ -2472,6 +2476,10 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     }
 
     ImGui::TreePop();
+  }
+
+  for (const auto& [action, index] : later) {
+    a_viewer.act(action, index);
   }
 
   // The couplings of the model's domains, as written.
