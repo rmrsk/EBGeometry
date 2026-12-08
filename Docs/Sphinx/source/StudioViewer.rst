@@ -34,10 +34,9 @@ The panes stand side by side around the frame:
     (4) *Check*, what is left to do. A click on a row shows it in the details. Each row's swatch is the color the
     frame draws it in when its step's *Show in frame* is on (the boundaries colored by interface, the conditions by
     surface group); turned off, the frame goes back to its coloring.
-  * *Labels*: *All surfaces* (every label with the shapes carrying it, each label renamed in place, and the shapes with
-    no label, each labeled with *Label...* when a value names it), and *Picked* (each level of what a click picked,
-    from the body down to the shape clicked, the tiles moving or changing it, and the viewer's picking: the pieces of
-    surface, the probe).
+  * *Labels*: the model's surface labels, each with its swatch, renamed in place, and the surfaces and faces it is on
+    (each taken off with *x*, or selected with a click); *Show in frame* colors the frame by label. A surface is
+    labeled from the details once clicked (see `Labeling surfaces`_).
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
     and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU), and
     under them the section plane and, for a model with regions, the exploded view (on or off, and how far the
@@ -64,8 +63,9 @@ The panes stand side by side around the frame:
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):
 
-  * *Create*: the form of the tile clicked (*Make*), and the selected node (what it does, its names, where it is
-    written, the arguments of its call).
+  * *Create*: the form of the tile clicked (*Make*), the selected node (what it does, its names, where it is
+    written, the arguments of its call), and, when the shape clicked is inside its body, its levels from the body down
+    to it (a click on one selects it).
   * *Regions*: the material clicked in the list (its name and properties), else the region whose name was clicked
     (its material, chosen or made, and the material's properties).
   * *Domain*: what is clicked in the steps. A subdomain: its regions, its values (its own, over those its regions'
@@ -74,8 +74,8 @@ The panes stand side by side around the frame:
     *+ Add property*), *Copy* and *Delete*. A boundary: its two regions. Under it, what is picked, shown but not
     edited: the selected node (what it is and where it is written, not its arguments), its surface's label, and its
     region with its material, with *Edit in Regions*.
-  * *Labels*: the selected node and what is picked: its surface's label, renamed here, and its region with its
-    material, shown (see `Picking a shape`_).
+  * *Labels*: the surface clicked: its shape, its label and the label of the face clicked, each typed to set or
+    change it (see `Labeling surfaces`_).
   * *Parameters*: the parameter double-clicked, or the new one, in a form: its name, value, group and description,
     and where it is read. (Elsewhere, *Create > Parameter* and *Make a parameter* open the same form as a dialog.)
   * *View*: none; the frame takes the room.
@@ -194,22 +194,20 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   material's statement and regions), not in a file that includes the model. A name is one word of letters, digits and
   underscores: spaces typed in it become underscores (``outer nozzle`` is written ``outer_nozzle``).
 
-Picking a shape
----------------
+Labeling surfaces
+-----------------
 
-In the Labels and Domain modes, a click in the model picks the shape clicked, not its whole body: the Labels mode's
-*Picked* tab lists its levels, from its body down to it (a click on one selects it), and the details show what it is.
+A label names a surface, or one face of it, so that a condition can select it by name: the inlet and the outlet of a
+duct whose walls are one surface in the Domain mode's step 2. A click in the frame, in the Labels mode, picks the
+surface there, and the details show its shape and two fields: *Whole surface*, its label, and *Its xmax face* (the face
+clicked, by the name the shape gives it: a box's ``xmin`` to ``zmax``, a cylinder's ``side``, ``cap1`` and ``cap2``).
+Type a label and press Enter: it is written on the shape's call, ``box(...).label(xmax = "outlet")``, so that it
+labels the shape wherever it is used, and a face's label is over the whole surface's there. A label typed over another
+changes it in place, and *x* takes it off. A mesh's faces are labeled by its face parts instead (Ctrl + F, see
+below). Renaming a label in the list renames it everywhere the model's files use it.
 
-* **What it is**: its operation, names and where it is written. Its arguments are edited in the Create mode, where
-  shapes are made and changed.
-* **Moved or changed**: the *Picked* tab's move and modifier tiles wrap the shape picked (``translate(ball, shift)``,
-  ``scale(ball, factor)``), or each shape picked when Ctrl + click picked several, with a form for the operation's
-  arguments.
-* **Its surface's label**, renamed in place: everywhere the model's files use it (the label statements, the
-  ``label()`` selectors). A surface with no label gets one with *Label...* in the *All surfaces* tab (a shape a value
-  names), or when it is added to a surface group.
-* **Its region**, with its material, shown: regions and materials are edited in one place, the Regions mode, and
-  *Edit in Regions* opens it on the region picked.
+In the Domain mode, a condition's details add the surfaces of a label with *Add the surfaces labeled ...*:
+``group inflow = label("inlet")``.
 
 A change that makes the model wrong (a value that is not a number, a param that is not defined) is taken back, with the
 reason in the messages. While the text typed in the source pane does not read, the model shown is the one it last read,
@@ -238,6 +236,7 @@ written in the setup file, or made in the Domain mode's four steps, in order:
    by clicking them (Ctrl + click picks more; a right click picks the whole surface or the region there; ``]`` and
    ``[`` step the last pick out to the levels above it and back) and adds them with *Add*, whose choice also adds the
    picked pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions.
+   *Add the surfaces labeled ...* in its details adds every surface of a label (see `Labeling surfaces`_).
 4. **Check.** Complete once every boundary has a condition; File > Save writes the model, and
    ``ebgstudio check --domain`` confirms it.
 
@@ -272,7 +271,8 @@ file, and the faces are picked again.
 
 Model > Pick the next piece in no group turns the camera to the next piece of surface
 that is in no surface group, and *Add every surface in no group* puts every such piece into the current group: a domain is complete when there are none
-(``ebgstudio check --domain``).
+(``ebgstudio check --domain``). Model > Picking shows the viewer's picking: the pieces picked, the probe, and how a
+click picks.
 
 What it writes
 --------------

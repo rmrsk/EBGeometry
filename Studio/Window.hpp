@@ -712,21 +712,6 @@ public:
       const auto selection = a_viewer.selection();
       uint32_t   picked    = selection.m_pieces.empty() ? NoNode : selection.m_pieces.back().m_node;
 
-      // The shapes picked (each piece's level node, else its shape's, from its leaf): what Pick's tiles change.
-      m_pickedNodes.clear();
-
-      for (const auto& piece : selection.m_pieces) {
-        uint32_t node = piece.m_node;
-
-        if (node >= a_model.m_tree.size()) {
-          node = piece.m_piece.m_leaf < a_model.m_leafNodes.size() ? a_model.m_leafNodes[piece.m_piece.m_leaf] : NoNode;
-        }
-        if (node < a_model.m_tree.size() &&
-            std::find(m_pickedNodes.begin(), m_pickedNodes.end(), node) == m_pickedNodes.end()) {
-          m_pickedNodes.push_back(node);
-        }
-      }
-
       // The part clicked has no level node: its shape's node, from its leaf.
       if (!selection.m_pieces.empty() && picked >= a_model.m_tree.size()) {
         const uint32_t leaf = selection.m_pieces.back().m_piece.m_leaf;
@@ -822,6 +807,18 @@ public:
 
         if (ImGui::Begin("Glossary", &m_showGlossary)) {
           glossaryPane();
+        }
+
+        ImGui::End();
+      }
+
+      // The viewer's picking, from Model > Picking: the pieces picked, the probe, how a click picks.
+      if (m_showPicking) {
+        ImGui::SetNextWindowSize(ImVec2(30.0F * ImGui::GetFontSize(), 24.0F * ImGui::GetFontSize()),
+                                 ImGuiCond_FirstUseEver);
+
+        if (ImGui::Begin("Picking", &m_showPicking)) {
+          pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
         }
 
         ImGui::End();
@@ -2283,10 +2280,7 @@ private:
       const bool        node  = m_panes != nullptr && m_form.m_into < m_panes->m_tree.size();
       const std::string label = node ? this->nodeLabel(m_form.m_into) : std::string();
 
-      if (m_form.m_wrap && m_mode == Mode::Labels && m_pickedNodes.size() > 1U) {
-        ImGui::TextDisabled("wraps each of the %zu shapes picked", m_pickedNodes.size());
-      }
-      else if (m_form.m_wrap) {
+      if (m_form.m_wrap) {
         ImGui::TextDisabled("%s", node ? ("wraps: " + label).c_str() : "select a node to wrap");
       }
       else if (m_panes != nullptr && m_panes->m_empty) {
@@ -2399,12 +2393,6 @@ private:
           build.m_action    = Build::Action::Wrap;
           build.m_name      = spec.m_name;
           build.m_arguments = *arguments;
-
-          // In Surfaces, each shape picked when several are (as the form says); one, the node selected (the level
-          // chosen of it).
-          if (m_form.m_inline && m_mode == Mode::Labels && m_pickedNodes.size() > 1U) {
-            build.m_nodes = m_pickedNodes;
-          }
         }
         else {
           build.m_action = Build::Action::AddBody;
@@ -2652,6 +2640,12 @@ private:
           }
         }
 
+        ImGui::MenuItem("Picking...", nullptr, &m_showPicking);
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("The viewer's picking: the pieces picked, the probe, and how a click picks");
+        }
+
         if (ImGui::MenuItem("Pick the next piece in no group")) {
           a_viewer.act(Render::PanelAction::NextUnassigned);
         }
@@ -2775,7 +2769,8 @@ private:
       "Regions (Ctrl+3): the regions and their materials, over the CSG tree; a click picks a region",
       "Domain (Ctrl+4): the subdomains, the surface groups and the couplings, and what is not covered yet; a click picks "
       "a part of a surface",
-      "Labels (Ctrl+5): every surface with its label; a click picks a surface",
+      "Labels (Ctrl+5): names for surfaces and their faces (an inlet), which conditions select; a click picks a "
+      "surface to label",
       "View (Ctrl+6): render settings and the section plane"};
 
     const float side = activityWidth();
@@ -2896,23 +2891,13 @@ private:
       break;
     }
     case Mode::Labels: {
-      if (ImGui::BeginTabBar("labels tabs")) {
-        if (ImGui::BeginTabItem("All surfaces")) {
-          ImGui::BeginChild("surfaces");
-          this->surfacesPane(a_model);
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
+      ImGui::BeginChild("labels");
 
-        if (ImGui::BeginTabItem("Picked")) {
-          ImGui::BeginChild("pick");
-          this->pickPane(a_viewer, a_model);
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        ImGui::EndTabBar();
+      if constexpr (hasRegionVisibility<S>) {
+        this->labelsPane(a_viewer, a_model);
       }
+
+      ImGui::EndChild();
 
       break;
     }
@@ -3172,95 +3157,46 @@ private:
     return k < a_model.m_regions.size() ? a_model.m_regions[k].first : "";
   }
 
-  // The Pick panel: what a click in the model picks (the levels of the shape picked, from the body down to the part
-  // clicked, each selecting its node), and the viewer's picking: how a click picks, the pieces, the probe.
-  template <class S>
+  // The levels of the shape clicked last, from its body down to it: a click on one selects it, so that the details edit
+  // the level wanted (the union holding a sphere, not the sphere). Shown when the shape clicked is inside its body.
   void
-  pickPane(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  levels(const ModelPanes& a_model)
   {
-    ImGui::TextWrapped("Click the model to pick a shape: the inspector shows it, its surface and its region.");
-
-    PanelsDetail::heading("Levels");
-
-    if (m_node >= a_model.m_tree.size()) {
-      ImGui::TextDisabled("Nothing picked");
+    if (m_picked >= a_model.m_tree.size() || m_picked == this->bodyOf(a_model, m_picked)) {
+      return;
     }
-    else {
-      std::vector<uint32_t> path;
 
-      for (uint32_t n = m_node; n < a_model.m_tree.size(); n = a_model.m_tree[n].m_parent) {
-        path.insert(path.begin(), n);
+    PanelsDetail::heading("Levels of the shape clicked");
 
-        if (n == 0U) {
-          break;
-        }
-      }
+    std::vector<uint32_t> path;
 
-      for (size_t i = 0; i < path.size(); i++) {
-        const uint32_t n = path[i];
+    for (uint32_t n = m_picked; n < a_model.m_tree.size(); n = a_model.m_tree[n].m_parent) {
+      path.insert(path.begin(), n);
 
-        if (a_model.m_scene && n == 0U) {
-          continue;
-        }
-
-        ImGui::PushID(static_cast<int>(n));
-        ImGui::Indent(0.8F * ImGui::GetFontSize() * float(i));
-
-        if (ImGui::Selectable(this->nodeLabel(n).c_str(), n == m_node)) {
-          select(a_model.m_tree, n);
-        }
-
-        ImGui::Unindent(0.8F * ImGui::GetFontSize() * float(i));
-        ImGui::PopID();
+      if (n == 0U) {
+        break;
       }
     }
 
-    // The shapes picked moved or changed: each wrapped in the operation (a named one where it is defined).
-    PanelsDetail::heading(m_pickedNodes.size() > 1U ? "Move or change the shapes picked" : "Move or change it");
+    float depth = 0.0F;
 
-    const float side  = 3.6F * ImGui::GetFontSize();
-    const float space = ImGui::GetStyle().ItemSpacing.x;
-    const int   row   = std::max(1, int((ImGui::GetContentRegionAvail().x + space) / (side + space)));
-    int         drawn = 0;
-
-    for (const Family& family : families()) {
-      for (const char* name : family.m_names) {
-        const EBGeometry::Language::BuiltinSpec* spec = EBGeometry::Language::builtin(name);
-        const bool wraps = spec != nullptr && (spec->m_kind == EBGeometry::Language::BuiltinKind::Transform ||
-                                               spec->m_kind == EBGeometry::Language::BuiltinKind::Modifier);
-
-        if (!wraps) {
-          continue;
-        }
-        if (drawn++ % row != 0) {
-          ImGui::SameLine(0.0F, space);
-        }
-        if (tile(name, m_node < a_model.m_tree.size(), side)) {
-          this->startForm(*spec, true);
-
-          m_form.m_inline = true;
-          m_combine       = CombineForm();
-        }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
-          ImGui::SetTooltip("%s\n%s",
-                            signature(*spec).c_str(),
-                            m_node < a_model.m_tree.size() ? "Wraps the shape picked (Ctrl + click picks several)"
-                                                           : "Click a shape in the model first");
-        }
+    for (const uint32_t n : path) {
+      if (a_model.m_scene && n == 0U) {
+        continue;
       }
-    }
 
-    if (m_form.m_open && m_form.m_inline && m_form.m_wrap) {
-      ImGui::Separator();
+      ImGui::PushID(static_cast<int>(n));
+      ImGui::Indent(0.8F * ImGui::GetFontSize() * depth + 1.0F);
 
-      if (this->createBody()) {
-        m_form = Form();
+      if (ImGui::Selectable(this->nodeLabel(n).c_str(), n == m_node)) {
+        select(a_model.m_tree, n);
       }
-    }
 
-    PanelsDetail::heading("Picking");
-    pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
+      ImGui::Unindent(0.8F * ImGui::GetFontSize() * depth + 1.0F);
+      ImGui::PopID();
+
+      depth += 1.0F;
+    }
   }
 
   // A built-in's call as a tooltip shows it: its name and its arguments, the optional ones in brackets.
@@ -4913,6 +4849,7 @@ private:
       PanelsDetail::heading("Make");
       this->creatorForm();
       this->selectedNode(a_model);
+      this->levels(a_model);
 
       break;
     }
@@ -4931,7 +4868,9 @@ private:
       break;
     }
     case Mode::Labels: {
-      this->inspector(a_viewer, a_model);
+      if constexpr (hasRegionVisibility<S>) {
+        this->labelDetails(a_viewer, a_model);
+      }
 
       break;
     }
@@ -5153,11 +5092,37 @@ private:
     }
 
     if (!holds) {
-      ImGui::TextDisabled("Nothing yet: give a boundary this condition in step 2");
+      ImGui::TextDisabled("Nothing yet: give a boundary this condition in step 2, or add labeled surfaces");
     }
 
     if (remove != SurfaceSelector::Any) {
       a_viewer.act(Render::PanelAction::RemoveSelector, remove);
+    }
+
+    // The surfaces of a label (an inlet named in the Labels mode), added: label("inlet") written into it.
+    if (!a_model.m_labelNames.empty() && !domain.empty()) {
+      ImGui::SetNextItemWidth(-1.0F);
+
+      if (ImGui::BeginCombo("##add label", "Add the surfaces labeled ...")) {
+        for (const std::string& label : a_model.m_labelNames) {
+          if (ImGui::Selectable(label.c_str())) {
+            Build build;
+
+            build.m_action = Build::Action::AddLabelSelector;
+            build.m_group  = domain;
+            build.m_name   = validName(view.m_name);
+            build.m_value  = label;
+
+            this->build(build);
+          }
+        }
+
+        ImGui::EndCombo();
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Every surface with this label, wherever it is: label(\"inlet\") in the condition's line");
+      }
     }
 
     // Its values.
@@ -5669,55 +5634,94 @@ private:
     ImGui::PopID();
   }
 
-  // Every surface of the object, by label: each label renamed in place, with the shapes that carry it (a click selects
-  // one); then the shapes with no label, each labeled here when it is a named value (Label...).
-  void
-  surfacesPane(const ModelPanes& a_model)
+  // A shape of the text in words: the value naming it, if any, and its call, with where it is written ("duct: box,
+  // model.ebg:2").
+  std::string
+  shapeWords(const ModelPanes& a_model, const ModelPanes::ShapeItem& a_shape) const
   {
-    if (a_model.m_leafNodes.empty()) {
-      ImGui::TextDisabled("No surfaces: the model is empty");
+    const std::string names = a_shape.m_node < a_model.m_tree.size() ? a_model.m_tree[a_shape.m_node].m_names : "";
+    const std::string value = names.substr(0, names.find(','));
+
+    return (value.empty() ? std::string() : value + ": ") + a_shape.m_shape + ", " + a_shape.m_file + ":" +
+           std::to_string(a_shape.m_line);
+  }
+
+  // A label written on a shape, or on one of its parts ("" for the whole surface), and a change of it: made a_label,
+  // "" taking it out.
+  void
+  labelShape(const uint32_t a_shape, const std::string& a_part, const std::string& a_label)
+  {
+    Build build;
+
+    build.m_action = Build::Action::LabelSurface;
+    build.m_index  = a_shape;
+    build.m_param  = a_part;
+    build.m_value  = a_label;
+
+    this->build(build);
+  }
+
+  // The Labels mode: what a label is for; the frame colored by label, or not; each label with its swatch (the color
+  // the frame draws it in), renamed in place, and the surfaces and parts it is on, each taken off with x or selected
+  // with a click; and how many shapes have no label. A surface is labeled from the details, once clicked.
+  template <class S>
+  void
+  labelsPane(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    PanelsDetail::hint("A label names a surface, or one face of it (an inlet, an outlet), so that a condition can "
+                       "select it in the Domain mode. Click a surface in the frame to label it, or the face "
+                       "clicked.");
+
+    if (a_model.m_shapes.empty()) {
+      ImGui::TextDisabled("No shapes to label: the model is empty");
 
       return;
     }
 
-    // The labels, in the order first met, and the leaves of each ("" for none).
-    std::vector<std::string>                     labels;
-    std::map<std::string, std::vector<uint32_t>> leaves;
+    // The frame colored by label, or back to its coloring.
+    if (ImGui::Checkbox("Show in frame", &m_labelsShown)) {
+      Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
 
-    for (uint32_t leaf = 0; leaf < a_model.m_leafNodes.size(); leaf++) {
-      const std::string label = leaf < a_model.m_leafLabels.size() ? a_model.m_leafLabels[leaf] : std::string();
-
-      if (leaves.count(label) == 0U) {
-        labels.push_back(label);
+      if (m_labelsShown) {
+        m_labelsBefore = settings.m_regions.m_coloring;
       }
 
-      leaves[label].push_back(leaf);
+      settings.m_regions.m_coloring = m_labelsShown ? RegionColoring::SurfaceLabel : m_labelsBefore;
+
+      a_viewer.setSettings(settings);
     }
 
-    const auto shapeRow = [&](const uint32_t a_leaf) {
-      const uint32_t node = a_model.m_leafNodes[a_leaf];
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("Color the frame by label, each in its swatch's color");
+    }
 
-      ImGui::PushID(static_cast<int>(a_leaf));
+    PanelsDetail::heading("Labels");
 
-      if (ImGui::Selectable(this->nodeLabel(node).c_str(), node == m_node)) {
-        select(a_model.m_tree, node);
+    uint32_t unlabeled = 0;
+
+    for (const ModelPanes::ShapeItem& shape : a_model.m_shapes) {
+      bool any = !shape.m_label.empty();
+
+      for (const std::string& label : shape.m_partLabels) {
+        any = any || !label.empty();
       }
 
-      ImGui::PopID();
-    };
+      unlabeled += any ? 0U : 1U;
+    }
 
-    PanelsDetail::heading("Labeled");
+    if (a_model.m_labelNames.empty()) {
+      ImGui::TextDisabled("None yet");
+    }
 
-    bool any = false;
+    for (uint32_t l = 0; l < a_model.m_labelNames.size(); l++) {
+      const std::string& label = a_model.m_labelNames[l];
 
-    for (const std::string& label : labels) {
-      if (label.empty()) {
-        continue;
-      }
+      ImGui::PushID(static_cast<int>(l));
 
-      any = true;
-
-      ImGui::PushID(label.c_str());
+      swatch("##swatch", keyColor(a_viewer, RegionColoring::SurfaceLabel, l));
+      ImGui::SameLine();
       ImGui::SetNextItemWidth(-1.0F);
 
       if (const auto renamed = this->editField("surface label/" + label, label)) {
@@ -5735,82 +5739,138 @@ private:
         ImGui::SetTooltip("The label: type a new one to rename it wherever the model's files use it");
       }
 
+      // Where it is: each shape whose surface it labels, and each part it labels.
       ImGui::Indent();
 
-      for (const uint32_t leaf : leaves[label]) {
-        shapeRow(leaf);
+      for (uint32_t s = 0; s < a_model.m_shapes.size(); s++) {
+        const ModelPanes::ShapeItem& shape = a_model.m_shapes[s];
+
+        const auto row = [&](const std::string& a_part) {
+          ImGui::PushID(static_cast<int>(s));
+          ImGui::PushID(a_part.c_str());
+
+          if (ImGui::SmallButton("x")) {
+            this->labelShape(s, a_part, "");
+          }
+
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("Take the label off");
+          }
+
+          ImGui::SameLine();
+
+          const std::string words = (a_part.empty() ? "" : a_part + " of ") + this->shapeWords(a_model, shape);
+
+          if (ImGui::Selectable(words.c_str(), shape.m_node == m_node) && shape.m_node < a_model.m_tree.size()) {
+            select(a_model.m_tree, shape.m_node);
+          }
+
+          ImGui::PopID();
+          ImGui::PopID();
+        };
+
+        if (shape.m_label == label) {
+          row("");
+        }
+
+        for (size_t p = 0; p < shape.m_parts.size() && p < shape.m_partLabels.size(); p++) {
+          if (shape.m_partLabels[p] == label) {
+            row(shape.m_parts[p]);
+          }
+        }
       }
 
       ImGui::Unindent();
       ImGui::PopID();
     }
 
-    if (!any) {
-      ImGui::TextDisabled("None yet");
+    if (unlabeled > 0U) {
+      ImGui::Spacing();
+      ImGui::TextDisabled("%u shape%s without a label", unlabeled, unlabeled == 1U ? "" : "s");
     }
+  }
 
-    if (leaves.count("") == 0U) {
+  // The Labels mode's details: the surface picked, its shape, and its labels, typed to set or change: the whole
+  // surface's, and the face's clicked, each taken off with x. A mesh's faces are labeled by
+  // its face parts instead.
+  template <class S>
+  void
+  labelDetails(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    PanelsDetail::heading("Label");
+
+    const auto selection = a_viewer.selection();
+
+    if (selection.m_pieces.empty()) {
+      ImGui::TextDisabled("Click a surface in the frame to label it, or the face clicked");
+
       return;
     }
 
-    PanelsDetail::heading("Without a label");
+    const auto&    piece = selection.m_pieces.back().m_piece;
+    const uint32_t leaf  = piece.m_leaf;
+    const uint32_t index = leaf < a_model.m_leafShapes.size() ? a_model.m_leafShapes[leaf] : NoNode;
 
-    for (const uint32_t leaf : leaves[""]) {
-      const uint32_t    node  = a_model.m_leafNodes[leaf];
-      const std::string value = a_model.m_tree[node].m_names.substr(0, a_model.m_tree[node].m_names.find(','));
+    if (index >= a_model.m_shapes.size()) {
+      ImGui::TextWrapped("This surface is not built by a call the text writes, so it cannot be labeled here.");
 
-      ImGui::PushID(static_cast<int>(leaf));
-      ImGui::BeginDisabled(value.empty());
+      return;
+    }
 
-      if (ImGui::SmallButton("Label...")) {
-        m_labelValue = value;
-        m_labelText  = value;
-        ImGui::OpenPopup("label shape");
-      }
+    const ModelPanes::ShapeItem& shape = a_model.m_shapes[index];
 
-      ImGui::EndDisabled();
+    ImGui::TextWrapped("%s", this->shapeWords(a_model, shape).c_str());
 
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip("%s",
-                          value.empty() ? "A shape no value names: adding it to a surface group (Surface groups) "
-                                          "names and labels it"
-                                        : "Give its surfaces a label, written as a label statement");
-      }
-
+    // A label field: the label given, typed to change it (or set it), with x taking it off.
+    const auto field = [&](const char* a_title, const std::string& a_part, const std::string& a_label) {
+      ImGui::PushID(a_part.c_str());
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(a_title);
       ImGui::SameLine();
-      shapeRow(leaf);
+      ImGui::SetNextItemWidth(a_label.empty() ? -1.0F : -(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x));
 
-      if (ImGui::BeginPopup("label shape")) {
-        ImGui::Text("A label for %s", m_labelValue.c_str());
-        ImGui::SetNextItemWidth(14.0F * ImGui::GetFontSize());
+      if (const auto typed = this->editField("label/" + std::to_string(index) + "/" + a_part, a_label)) {
+        this->labelShape(index, a_part, *typed);
+      }
 
-        if (ImGui::IsWindowAppearing()) {
-          ImGui::SetKeyboardFocusHere();
-        }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Type a label and press Enter: it is written on the shape, wherever the shape is used");
+      }
 
-        const bool entered = PanelsDetail::inputString("##label", m_labelText, ImGuiInputTextFlags_EnterReturnsTrue);
-
-        if ((ImGui::Button("Label") || entered) && !m_labelText.empty()) {
-          Build build;
-
-          build.m_action = Build::Action::LabelShape;
-          build.m_name   = m_labelValue;
-          build.m_value  = m_labelText;
-
-          this->build(build);
-          ImGui::CloseCurrentPopup();
-        }
-
+      if (!a_label.empty()) {
         ImGui::SameLine();
 
-        if (ImGui::Button("Cancel")) {
-          ImGui::CloseCurrentPopup();
+        if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0.0F))) {
+          this->labelShape(index, a_part, "");
         }
-
-        ImGui::EndPopup();
       }
 
       ImGui::PopID();
+    };
+
+    field("Whole surface", "", shape.m_label);
+
+    if (shape.m_mesh) {
+      PanelsDetail::hint("A mesh's faces are labeled by its face parts: Ctrl+F in the frame fills a part.");
+    }
+    else if (piece.m_part < shape.m_parts.size()) {
+      const std::string& part  = shape.m_parts[piece.m_part];
+      const std::string  title = "Its " + part + " face";
+      const std::string  label = piece.m_part < shape.m_partLabels.size() ? shape.m_partLabels[piece.m_part] : "";
+
+      field(title.c_str(), part, label);
+    }
+
+    if (!shape.m_parts.empty() && !shape.m_mesh) {
+      PanelsDetail::hint("A face's label is over the whole surface's there.");
+    }
+
+    ImGui::Spacing();
+
+    if (ImGui::SmallButton("Pick nothing")) {
+      a_viewer.act(Render::PanelAction::UnpickAll);
     }
   }
 
@@ -6440,6 +6500,7 @@ private:
   bool  m_showSource    = true;
   bool  m_showKeys      = false;
   bool  m_showGlossary  = false;
+  bool  m_showPicking   = false;
   float m_left          = 300.0F;
   float m_right         = 360.0F;
   float m_bottom        = 220.0F;
@@ -6457,11 +6518,9 @@ private:
   std::map<std::string, std::string> m_newValues;
 
   // A shape being labeled from All surfaces: its value, and the label typed.
-  std::string m_labelValue;
-  std::string m_labelText;
-
-  // The nodes of the shapes picked in the model, in the order picked.
-  std::vector<uint32_t> m_pickedNodes;
+  // The frame colored by label from the Labels mode, and the coloring to go back to.
+  bool                       m_labelsShown  = false;
+  EBGeometry::RegionColoring m_labelsBefore = EBGeometry::RegionColoring::Material;
 
   // The left panel's mode, and the creator's search.
   Mode        m_mode = Mode::Create;

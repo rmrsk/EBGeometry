@@ -401,11 +401,12 @@ struct Build
     AddMaterial,  // A material m_name with the properties m_arguments.
     SetMaterial,  // The region m_name given the material m_value ("" for none).
     SetProperty,  // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
-    LabelShape,   // The shape value m_name's surfaces labeled m_value: a label statement after its definition.
     AddSubdomain, // A subdomain m_name of the region m_value in the domain m_group (made, when the model has none).
     RemoveSubdomain, // The subdomain m_name of the domain m_group taken out.
     AddDomain,       // An empty domain m_name, at the end of the main file.
-    ResetDomain      // The domain m_group's surface groups taken out, and its subdomains too when m_value is "all".
+    ResetDomain,     // The domain m_group's surface groups taken out, and its subdomains too when m_value is "all".
+    LabelSurface,    // The shape site m_index's surface (or its part m_param) labeled m_value ("" takes the label out).
+    AddLabelSelector // The surface group m_name of the domain m_group given the surfaces labeled m_value.
   };
 
   enum class Renamed

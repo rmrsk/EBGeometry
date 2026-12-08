@@ -195,6 +195,27 @@ struct ModelPanes
   // The label of each leaf's surfaces ("" for none).
   std::vector<std::string> m_leafLabels;
 
+  // Each shape the text builds (Language::Model::shapes()): its name in the language, where its call is written, the
+  // node it is (NoNode if none), its parts with their labels ("" for none), and its own label; a mesh's parts are its
+  // face groups, labeled by face parts rather than here. And each leaf's shape (an index of them), or NoNode.
+  struct ShapeItem
+  {
+    std::string              m_shape;
+    std::string              m_file;
+    uint32_t                 m_line = 0;
+    uint32_t                 m_node = 0xFFFFFFFFU;
+    std::vector<std::string> m_parts;
+    std::vector<std::string> m_partLabels;
+    std::string              m_label;
+    bool                     m_mesh = false;
+  };
+
+  std::vector<ShapeItem> m_shapes;
+  std::vector<uint32_t>  m_leafShapes;
+
+  // The surface labels, by number (the key the frame colors them by).
+  std::vector<std::string> m_labelNames;
+
   // The domains, and the couplings between them, each in words.
   std::vector<DomainPanes> m_domains;
   std::vector<std::string> m_couplings;
@@ -281,6 +302,15 @@ heading(const char* a_title)
   }
 
   ImGui::SeparatorText(a_title);
+}
+
+// A hint: grayed, wrapped at the pane's edge.
+inline void
+hint(const char* a_text)
+{
+  ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  ImGui::TextWrapped("%s", a_text);
+  ImGui::PopStyleColor();
 }
 
 // A text field over a string, which grows as it is typed in.
@@ -3091,8 +3121,8 @@ glossaryPane()
      {{"Surface", "A shape's surface: a sphere's, a cylinder's, a mesh's."},
       {"Part", "A piece of one shape's surface that the shape tells apart: a box's faces, a cylinder's side and caps."},
       {"Label",
-       "A name given to a surface or to some of its parts (inlet), so that conditions can be given by name. The Labels "
-       "mode lists them."},
+       "A name given to a surface or to one of its parts (inlet), so that a condition can select it by name, "
+       "label(\"inlet\"). The Labels mode makes them: click a surface, then name it or the face clicked."},
       {"Piece",
        "A surface between two given regions: the part of the nozzle's wall between the steel and the water. It is what "
        "a click picks, and what a surface group holds."}}},
@@ -3122,8 +3152,8 @@ glossaryPane()
        "The keys and values a material, subdomain, surface group or coupling carries; their meaning is the solver's."}}},
     {"Picking",
      {{"Pick",
-       "Choose what the model shows under the pointer. What a click picks follows the mode (a region in Regions, a "
-       "surface in Labels, a piece elsewhere); a right click in the frame picks something else there. Ctrl + click "
+       "Choose what the model shows under the pointer. What a click picks follows the mode (a body in Create, a region in "
+       "Regions, a surface in Labels, a piece in Domain); a right click in the frame picks something else there. Ctrl + click "
        "picks several."}}}};
 
   const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit;
