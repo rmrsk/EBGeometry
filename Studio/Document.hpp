@@ -404,7 +404,8 @@ struct Build
     LabelShape,   // The shape value m_name's surfaces labeled m_value: a label statement after its definition.
     AddSubdomain, // A subdomain m_name of the region m_value in the domain m_group (made, when the model has none).
     RemoveSubdomain, // The subdomain m_name of the domain m_group taken out.
-    AddDomain        // An empty domain m_name, at the end of the main file.
+    AddDomain,       // An empty domain m_name, at the end of the main file.
+    ResetDomain      // The domain m_group's surface groups taken out, and its subdomains too when m_value is "all".
   };
 
   enum class Renamed

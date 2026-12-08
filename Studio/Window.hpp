@@ -4818,7 +4818,7 @@ private:
   {
     using namespace EBGeometry;
 
-    this->selectedNode(a_model);
+    this->selectedNode(a_model, false);
 
     PanelsDetail::heading("Picked");
 
@@ -4852,9 +4852,10 @@ private:
     return m_showInspector && m_mode != Mode::View;
   }
 
-  // The selected node: what it does, its names, where it is written, its call's arguments, and its operations.
+  // The selected node: what it does, its names, where it is written, and with a_edit (the Create mode, where shapes
+  // are edited), its call's arguments and its operations.
   void
-  selectedNode(const ModelPanes& a_model)
+  selectedNode(const ModelPanes& a_model, const bool a_edit = true)
   {
     PanelsDetail::heading("Selected node");
 
@@ -4876,6 +4877,10 @@ private:
         if (ImGui::SmallButton("Show")) {
           select(a_model.m_tree, m_node);
         }
+      }
+
+      if (!a_edit) {
+        return;
       }
 
       this->arguments(node);
@@ -5164,7 +5169,7 @@ private:
       ImGui::TextWrapped("Not written yet: a condition is written once it holds a surface, and given values then.");
     }
     else {
-      ImGui::TextDisabled("What a solver reads on its surfaces: a key and its value (temperature, 400)");
+      ImGui::TextDisabled("What a solver reads on its surfaces, a key and a value each");
 
       this->propertiesEditor(domain + "/group/" + owner->m_name,
                              &owner->m_own,
@@ -5325,7 +5330,10 @@ private:
                              : a_piece.m_surfaceLabel.isNone()          ? SurfaceSelector::Any
                                                                         : a_piece.m_surfaceLabel.value();
 
-    if (labelId != SurfaceSelector::Any) {
+    if (labelId != SurfaceSelector::Any && m_mode != Mode::Labels) {
+      ImGui::Text("Label: %s", a_viewer.names().surfaceLabel(labelId, false).c_str());
+    }
+    else if (labelId != SurfaceSelector::Any) {
       const std::string label = a_viewer.names().surfaceLabel(labelId, false);
 
       ImGui::AlignTextToFramePadding();
@@ -5348,22 +5356,11 @@ private:
       ImGui::TextDisabled("No label");
     }
 
-    ImGui::TextDisabled("Surfaces > Surface groups adds it to a group, labeling it first if needed");
-
     // The region and its material.
     PanelsDetail::heading("Region");
 
     if (!a_model.m_overlay) {
-      ImGui::TextWrapped("The object has no regions, so no materials: make the scene's bodies regions to give them "
-                         "materials.");
-
-      if (ImGui::Button("Make regions")) {
-        Build build;
-
-        build.m_action = Build::Action::MakeRegions;
-
-        this->build(build);
-      }
+      ImGui::TextDisabled("The object has no regions: the Regions mode makes them");
 
       return;
     }
@@ -5381,10 +5378,28 @@ private:
       return;
     }
 
-    ImGui::Text("Region: %s", region.c_str());
+    // Shown, not edited: a region and its material are edited in the Regions mode only.
+    const std::string material = this->materialOfRegion(a_model, region);
 
-    this->materialChoice(a_model, region);
-    this->materialEditor(a_model, this->materialOfRegion(a_model, region));
+    ImGui::Text("Region: %s", region.c_str());
+    ImGui::Text("Material: %s", material.empty() ? "none" : material.c_str());
+
+    if (ImGui::SmallButton("Edit in Regions")) {
+      m_mode         = Mode::Regions;
+      m_showOutliner = true;
+
+      // The region shown in the Regions mode's details, as a click on its name there shows it.
+      for (uint32_t k = 1; k <= a_model.m_regions.size() && k < 64U; k++) {
+        if (a_model.m_regions[k - 1U].first == region &&
+            a_viewer.settings().m_regions.m_highlightRegions != (uint64_t(1) << k)) {
+          a_viewer.act(EBGeometry::Render::PanelAction::HighlightRegion, k);
+        }
+      }
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("The Regions mode is where a region's name, material and values are edited");
+    }
   }
 
   // A region's material ("" for none), as the object's overlay gives it.

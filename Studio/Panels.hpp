@@ -2511,12 +2511,13 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
   ImGui::TextUnformatted("Domain");
   ImGui::SameLine();
 
-  // Room for the button making another domain, once there is one.
+  // The domains in a combo, and a button making another beside it, always: a model with none shows a stub, the name
+  // its first subdomain writes it under.
   const float plus = ImGui::GetFrameHeight();
 
-  ImGui::SetNextItemWidth(numDomains > 0U ? -(plus + ImGui::GetStyle().ItemSpacing.x) : -1.0F);
+  ImGui::SetNextItemWidth(-(plus + ImGui::GetStyle().ItemSpacing.x));
 
-  if (numDomains > 1U) {
+  if (numDomains > 0U) {
     std::vector<std::string> domains;
 
     for (uint32_t d = 0; d < numDomains; d++) {
@@ -2531,25 +2532,27 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
       a_view.choose(DomainView::Kind::None, "");
     }
   }
-  else if (numDomains == 1U) {
-    ImGui::TextUnformatted(domainName.c_str());
-  }
   else {
-    PanelsDetail::inputString("##new domain", a_session.m_newDomain);
+    const std::string stub = validName(a_session.m_newDomain) + " (not written yet)";
+
+    if (ImGui::BeginCombo("##domain", stub.c_str())) {
+      ImGui::Selectable(stub.c_str(), true);
+      ImGui::EndCombo();
+    }
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-      ImGui::SetTooltip("The model has no domain yet: what one computation runs on. It is written under this name "
-                        "with its first subdomain");
+      ImGui::SetTooltip("The model has no domain yet: it is written under this name with its first subdomain (step "
+                        "1), or named and made empty with +");
     }
   }
 
   // Another domain: another computation on the same model (electrostatics beside flow), with its own subdomains,
   // boundaries and conditions.
-  if (numDomains > 0U) {
+  {
     ImGui::SameLine();
 
     if (ImGui::Button("+##new domain", ImVec2(plus, 0.0F))) {
-      a_view.m_newDomain = "domain" + std::to_string(numDomains + 1U);
+      a_view.m_newDomain = numDomains > 0U ? "domain" + std::to_string(numDomains + 1U) : a_session.m_newDomain;
 
       ImGui::OpenPopup("new domain");
     }
@@ -2963,6 +2966,64 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     }
 
     ImGui::TreePop();
+  }
+
+  // Starting over, after a warning: the conditions taken out, or the subdomains too.
+  if (numDomains > 0U && (numGroups > 0U || computed > 0U)) {
+    ImGui::Spacing();
+
+    if (ImGui::SmallButton("Reset...")) {
+      ImGui::OpenPopup("Reset the domain");
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("Take out this domain's conditions, or everything in it, to start over");
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(26.0F * ImGui::GetFontSize(), 0.0F));
+
+    if (ImGui::BeginPopupModal("Reset the domain", nullptr, ImGuiWindowFlags_NoResize)) {
+      ImGui::TextWrapped("Reset the domain '%s'?", domainName.c_str());
+      ImGui::Spacing();
+      ImGui::TextColored(ImVec4(0.95F, 0.65F, 0.20F, 1.0F),
+                         "Its conditions are taken out of the model's text, with "
+                         "their values.");
+      ImGui::TextWrapped("With everything, its subdomains go too (and their values), leaving the domain empty. Edit > "
+                         "Undo (Ctrl+Z) brings them back.");
+      ImGui::Spacing();
+
+      const auto reset = [&](const bool a_all) {
+        Build build;
+
+        build.m_action = Build::Action::ResetDomain;
+        build.m_group  = domainName;
+        build.m_value  = a_all ? "all" : "";
+
+        a_build(build);
+
+        a_view.choose(DomainView::Kind::None, "");
+
+        ImGui::CloseCurrentPopup();
+      };
+
+      if (ImGui::Button("Reset the conditions")) {
+        reset(false);
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Reset everything")) {
+        reset(true);
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::EndPopup();
+    }
   }
 
   // (4) What is left to do.

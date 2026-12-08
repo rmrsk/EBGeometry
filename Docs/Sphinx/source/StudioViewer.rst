@@ -24,13 +24,13 @@ The panes stand side by side around the frame:
     and *Back to its material's color* takes it out again) and its material, chosen in its row from the model's
     materials or made new; under them, each material with its name and properties, changed, taken out or added, and
     *+ New material*. An object with no regions offers *Make regions* first. The CSG tree is under it all.
-  * *Domain*: the active domain (named at the top while the model has none; chosen there when it has several, and
-    *+* beside it makes another), made
-    in four numbered steps, each with its state (done, to do, or waiting for an earlier one): (1) *Where it
+  * *Domain*: the active domain, chosen in the combo at the top (a stub, *domain1 (not written yet)*, while the model
+    has none), with *+* beside it to make another, made in four numbered steps, each with its state (done, to do, or waiting for an earlier one): (1) *Where it
     computes*, each region with its subdomain, or *+ Compute here* to make one; (2) *Its boundaries*, each pair of
     regions with surfaces between them that the domain touches, in words (*metal's outer surface*, *contact: metal
     and insulation*), with its condition, or *+ New condition* or *Add to ...* to give it one; (3) *Its conditions*,
     the surface groups, each with its values, and, folded under them, adding surfaces by picking them in the frame;
+    *Reset...* takes out the domain's conditions, or everything in it, after a warning (Ctrl+Z brings them back);
     (4) *Check*, what is left to do. A click on a row shows it in the details. Each row's swatch is the color the
     frame draws it in when its step's *Show in frame* is on (the boundaries colored by interface, the conditions by
     surface group); turned off, the frame goes back to its coloring.
@@ -71,9 +71,11 @@ The panes stand side by side around the frame:
   * *Domain*: what is clicked in the steps. A subdomain: its regions, its values (its own, over those its regions'
     materials give it), and *Stop computing here*. A condition: its name (typed to rename it), shown, faded or hidden
     in the frame, the surfaces it holds (each taken out with *x*), its values (each changed, taken out, or added with
-    *+ Add property*), *Copy* and *Delete*. A boundary: its two regions. Under it, as in *Labels*, what is picked.
-  * *Labels*: the selected node and what is picked: its surface's label and its region, with the region's material
-    and the material's properties (see `Picking a shape`_).
+    *+ Add property*), *Copy* and *Delete*. A boundary: its two regions. Under it, what is picked, shown but not
+    edited: the selected node (what it is and where it is written, not its arguments), its surface's label, and its
+    region with its material, with *Edit in Regions*.
+  * *Labels*: the selected node and what is picked: its surface's label, renamed here, and its region with its
+    material, shown (see `Picking a shape`_).
   * *Parameters*: the parameter double-clicked, or the new one, in a form: its name, value, group and description,
     and where it is read. (Elsewhere, *Create > Parameter* and *Make a parameter* open the same form as a dialog.)
   * *View*: none; the frame takes the room.
@@ -176,7 +178,7 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   and a combination's shapes take its place (a union of bodies comes apart into the bodies again).
 * **Model > Make regions** makes the scene's bodies regions, an overlay with a region for each, named after it, for a
   model of several materials or a domain's subdomains.
-* **The details** show the arguments of the call making the selected node, each in a field: type a new value and
+* **The details** show the arguments of the call making the selected node (in the Create mode), each in a field: type a new value and
   leave the field, and it is written into the text. Right-click a field to *Make a parameter* of its value: a param
   holding it, which the argument then reads.
 * **Params**: *Create > Parameter* (or *+ New parameter* in the Parameters mode) adds one, in a group. The Parameters
@@ -198,17 +200,16 @@ Picking a shape
 In the Labels and Domain modes, a click in the model picks the shape clicked, not its whole body: the Labels mode's
 *Picked* tab lists its levels, from its body down to it (a click on one selects it), and the details show what it is.
 
-* **Its arguments**, as for any selected node: typed, and written into the text.
+* **What it is**: its operation, names and where it is written. Its arguments are edited in the Create mode, where
+  shapes are made and changed.
 * **Moved or changed**: the *Picked* tab's move and modifier tiles wrap the shape picked (``translate(ball, shift)``,
   ``scale(ball, factor)``), or each shape picked when Ctrl + click picked several, with a form for the operation's
   arguments.
 * **Its surface's label**, renamed in place: everywhere the model's files use it (the label statements, the
   ``label()`` selectors). A surface with no label gets one with *Label...* in the *All surfaces* tab (a shape a value
   names), or when it is added to a surface group.
-* **Its region**: the region's material, chosen from the materials the model declares or names, or a new one made
-  for it (*New material...*), or none. The material's properties are listed below it: type a value to change it, *x*
-  takes it out, and a property is added by its name and value. An object with no regions offers *Make regions*
-  first. The Regions mode does the same for every region and material at once.
+* **Its region**, with its material, shown: regions and materials are edited in one place, the Regions mode, and
+  *Edit in Regions* opens it on the region picked.
 
 A change that makes the model wrong (a value that is not a number, a param that is not defined) is taken back, with the
 reason in the messages. While the text typed in the source pane does not read, the model shown is the one it last read,
@@ -221,8 +222,8 @@ A domain is what one computation runs on: its subdomains, the regions it compute
 surfaces it gives conditions (an inlet, a wall, a held potential), each with the values of its condition. They can be
 written in the setup file, or made in the Domain mode's four steps, in order:
 
-1. **Where it computes.** A model with no domain gets one: its name is typed at the top (*domain1* to begin with),
-   and it is written under it with its first subdomain. Each region the computation runs in gets a subdomain:
+1. **Where it computes.** A model with no domain shows a stub at the top, *domain1*, written with its first
+   subdomain; *+* names a domain and writes it empty instead. Each region the computation runs in gets a subdomain:
    *+ Compute here* beside it writes one, named after it. A subdomain's values (its own, over its regions'
    materials') are in the details when it is clicked.
 2. **Its boundaries.** The surfaces of the regions it computes in, each pair of regions listed once: a region's outer
@@ -242,8 +243,8 @@ written in the setup file, or made in the Domain mode's four steps, in order:
 
 A model can have several domains, one per computation on it (electrostatics and flow, say), each with its own
 subdomains, surface groups and values; the same region can be in several, under the same name or not. *+* beside the
-domain's name makes another (written empty at the end of the file opened), and the combo there
-switches between them: the four steps are always those of the domain shown.
+domain's name makes another (written empty at the end of the file opened), and the combo there switches between
+them: the four steps are always those of the domain shown.
 
 For two overlapping spheres of different materials in an overlay, regions ``metal`` and ``insulation``: *+ Compute
 here* beside each; *+ New condition* on each of the three boundaries (the metal's outer surface, the insulation's,
