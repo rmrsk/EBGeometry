@@ -21,6 +21,7 @@
 
 #include "EBGeometry.hpp"
 #include "Source/EBGeometry_Language.hpp"
+#include "Source/EBGeometry_LanguageEdit.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -96,6 +97,56 @@ validName(const std::string& a_name)
   }
 
   return Language::Syntax::isReserved(name) ? name + "_" : name;
+}
+
+// A subdomain a_name of the regions a_regions added to the domain a_domain: a line after the domain's last subdomain
+// (or first in its block, after the line of its opening brace). A model with no such domain gets the domain, holding
+// the subdomain, at the end of a_file (the file it was read from). Nothing when the line has no place (a block written
+// on one line) or a_file is not one the model read.
+template <class T>
+std::optional<Language::TextEdit>
+subdomainEdit(const Language::Model<T>& a_model,
+              const std::string&        a_domain,
+              const std::string&        a_name,
+              const std::string&        a_regions,
+              const std::string&        a_file)
+{
+  const std::string line = "subdomain " + a_name + " = " + a_regions;
+
+  for (const Language::Syntax::File& f : a_model.sources()) {
+    for (const Language::Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_kind != Language::Syntax::StatementKind::Domain || statement.m_name != a_domain) {
+        continue;
+      }
+
+      const Language::Syntax::DomainItem* last = nullptr;
+
+      for (const Language::Syntax::DomainItem& item : statement.m_items) {
+        last = item.m_subdomain ? &item : last;
+      }
+
+      const std::string& text  = f.m_text;
+      const size_t       brace = text.find('{', statement.m_nameSpan.m_end);
+      const size_t       after = (last != nullptr) ? size_t(last->m_span.m_end) : brace;
+      const size_t       end   = (after == std::string::npos) ? after : text.find('\n', after);
+
+      if (end == std::string::npos || end >= statement.m_span.m_end) {
+        return std::nullopt;
+      }
+
+      return Language::TextEdit{f.m_name, uint32_t(end), uint32_t(end), "\n  " + line};
+    }
+  }
+
+  for (const Language::Syntax::File& f : a_model.sources()) {
+    if (f.m_name == a_file) {
+      const uint32_t end = uint32_t(f.m_text.size());
+
+      return Language::TextEdit{f.m_name, end, end, "\ndomain " + a_domain + " {\n  " + line + "\n}\n"};
+    }
+  }
+
+  return std::nullopt;
 }
 
 template <class T>

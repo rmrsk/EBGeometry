@@ -1071,12 +1071,17 @@ toScene(const Language::Model<T>& a_model, const std::string& a_name, std::strin
   }
 }
 
-// Properties in words, as written: key = value, separated by commas (numbers as %g, vectors in parentheses, strings
-// quoted).
-std::string
-propertiesText(const Language::Properties& a_properties)
+// A subdomain's or a surface group's properties, each value as its text writes it: those written in a span (the owner's
+// line) are its own, the others (a subdomain's regions' materials') inherited.
+Studio::PropertyOwner
+ownerOf(const Language::Model<T>&   a_model,
+        const std::string&          a_name,
+        const Language::Properties& a_properties,
+        const Language::Span&       a_line)
 {
-  std::string text;
+  Studio::PropertyOwner owner;
+
+  owner.m_name = a_name;
 
   for (const std::string& key : a_properties.keys()) {
     const Language::Properties::Value* value = a_properties.find(key);
@@ -1085,42 +1090,22 @@ propertiesText(const Language::Properties& a_properties)
       continue;
     }
 
-    char number[64];
+    const Language::Span& at = value->m_span;
 
-    std::string shown;
+    std::string written;
 
-    switch (value->m_type) {
-    case Language::Properties::Type::Number: {
-      std::snprintf(number, sizeof(number), "%g", value->m_number);
-
-      shown = number;
-
-      break;
-    }
-    case Language::Properties::Type::Vector: {
-      std::snprintf(number, sizeof(number), "(%g, %g, %g)", value->m_vector[0], value->m_vector[1], value->m_vector[2]);
-
-      shown = number;
-
-      break;
-    }
-    case Language::Properties::Type::String: {
-      shown = "\"" + value->m_string + "\"";
-
-      break;
-    }
-    case Language::Properties::Type::Bool:
-    default: {
-      shown = value->m_number != 0.0 ? "true" : "false";
-
-      break;
-    }
+    for (const Language::Syntax::File& f : a_model.sources()) {
+      if (f.m_name == at.m_file && at.m_end <= f.m_text.size() && at.m_begin <= at.m_end) {
+        written = f.m_text.substr(at.m_begin, at.m_end - at.m_begin);
+      }
     }
 
-    text += (text.empty() ? "" : ", ") + key + " = " + shown;
+    const bool own = at.m_file == a_line.m_file && at.m_begin >= a_line.m_begin && at.m_end <= a_line.m_end;
+
+    (own ? owner.m_own : owner.m_inherited).emplace_back(key, written);
   }
 
-  return text;
+  return owner;
 }
 
 // What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
@@ -1190,11 +1175,13 @@ panesOf(const Language::Model<T>& a_model,
     item.m_name = domain.name();
 
     for (uint32_t s = 0; s < domain.getNumSubdomains(); s++) {
-      item.m_subdomains.emplace_back(domain.subdomainName(s), propertiesText(domain.subdomainProperties(s)));
+      item.m_subdomains.push_back(
+        ownerOf(a_model, domain.subdomainName(s), domain.subdomainProperties(s), domain.subdomainSpan(s)));
     }
 
     for (uint32_t g = 0; g < domain.getNumSurfaceGroups(); g++) {
-      item.m_groups.emplace_back(domain.surfaceGroupName(g), propertiesText(domain.surfaceGroupProperties(g)));
+      item.m_groups.push_back(
+        ownerOf(a_model, domain.surfaceGroupName(g), domain.surfaceGroupProperties(g), domain.surfaceGroupSpan(g)));
     }
 
     panes.m_domains.push_back(item);
@@ -1202,7 +1189,7 @@ panesOf(const Language::Model<T>& a_model,
 
   for (const Language::Coupling& coupling : a_model.couplings()) {
     const std::string kind  = coupling.m_kind == Language::Coupling::Kind::Volume ? "volume" : "surface";
-    const std::string props = propertiesText(coupling.m_properties);
+    const std::string props = ownerOf(a_model, coupling.m_name, coupling.m_properties, coupling.m_span).text();
 
     panes.m_couplings.push_back(coupling.m_name + ": " + coupling.m_domainA + "." + coupling.m_partA + " and " +
                                 coupling.m_domainB + "." + coupling.m_partB + " (" + kind + ")" +
@@ -1958,6 +1945,17 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       refusal = "the region '" + a_build.m_name + "' is not given the material '" + a_build.m_value +
                 "': no overlay has the region, or it has that material already";
+
+      break;
+    }
+    case Action::AddSubdomain: {
+      if (const auto edit =
+            Studio::subdomainEdit(model, a_build.m_group, a_build.m_name, a_build.m_value, writer.path())) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the subdomain '" + a_build.m_name + "' is not written: the domain '" + a_build.m_group +
+                "' has no line to put it after, or the file it would be added to is not read";
 
       break;
     }

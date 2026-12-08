@@ -30,8 +30,9 @@ The panes stand side by side around the frame:
     properties and its entries, each with a button taking it out (a click on the name makes the group current, the
     one picked surfaces are added to, and highlights its surfaces; a double-click renames it; its menu renames, copies
     or deletes it; *+ New* starts a group, named in place); *Couplings*, as the model writes them; and *Not covered*:
-    the regions in no subdomain, and how many pieces of surface are in no group (see below). Under the tree, what is
-    picked, and *Add* with a choice of what to add of it to the current group.
+    the regions in no subdomain, each with *Make a subdomain*, and the surfaces in no group, by the two regions they
+    lie between, each with *+ New group* and *Add to* the current group (see below). Under the tree, what is picked,
+    and *Add* with a choice of what to add of it to the current group.
   * *Labels*: *All surfaces* (every label with the shapes carrying it, each label renamed in place, and the shapes with
     no label, each labeled with *Label...* when a value names it), and *Picked* (each level of what a click picked,
     from the body down to the shape clicked, the tiles moving or changing it, and the viewer's picking: the pieces of
@@ -66,7 +67,10 @@ The panes stand side by side around the frame:
     written, the arguments of its call).
   * *Regions*: the material clicked in the list (its name and properties), else the region whose name was clicked
     (its material, chosen or made, and the material's properties).
-  * *Domain* and *Labels*: the selected node and what is picked: its surface's label and its region, with the region's material
+  * *Domain*: the subdomain or surface group clicked in the tree, with its properties (the values a program reads,
+    such as a boundary condition's), each changed in place, taken out or added; a subdomain's own, over those its
+    regions' materials give it. Under it, as in *Labels*, what is picked.
+  * *Labels*: the selected node and what is picked: its surface's label and its region, with the region's material
     and the material's properties (see `Picking a shape`_).
   * *Parameters*: the parameter double-clicked, or the new one, in a form: its name, value, group and description,
     and where it is read. (Elsewhere, *Create > Parameter* and *Make a parameter* open the same form as a dialog.)
@@ -211,23 +215,35 @@ and the builder changes nothing until the error in the text is fixed.
 Making surface groups
 ---------------------
 
-A domain's surface groups say what a program computes on each piece of surface (an inlet, a wall, a held potential).
-They can be written in the setup file, or made in the window by pointing at surfaces:
+A domain is what one computation runs on: its subdomains, the regions it computes in, and its surface groups, the
+surfaces it gives conditions (an inlet, a wall, a held potential), each with the values of its condition. They can be
+written in the setup file, or made in the Domain mode, in this order:
 
-1. Open the Domain mode: the active domain's tree (chosen at its top, or in the Regions mode) lists its subdomains and
-   surface groups, and its surfaces are tinted. A model with no domain shows a name for one instead (*domain1*, typed
-   over to change it): the domain is written under it with the first surface group.
-2. Click a surface group in the tree to make it current, or *+ New* to start one (named in place in the tree; Create >
-   Surface group does the same from any mode).
-3. Click a surface: the part clicked is picked (a cylinder's cap, a box's face; on a mesh, the face group clicked, or
-   the whole mesh when it has none); Ctrl + click picks more. A right click in the frame picks the whole surface or the
-   region there instead.
-   ``]`` steps the last pick out to the levels above it (the whole surface, the shape, each composition holding it up
-   to the whole object), ``[`` back in; the status line names the level by the value that makes it.
-4. Add what is picked to the current surface group: Enter, or *Add* under the tree, whose choice also adds all the
-   picked pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions
-   (and Create > Into the current surface group does the same). Backspace removes them; each group's entries are
-   listed under it in the tree, each with a button to take it out.
+1. **The domain.** The Domain mode shows the active domain's tree (chosen at its top, or in the Regions mode), and its
+   surfaces are tinted. A model with no domain shows a name for one instead (*domain1*, typed over to change it): the
+   domain is written under it with its first subdomain or surface group.
+2. **Its subdomains.** *Not covered* lists the regions in no subdomain; *Make a subdomain* on one writes a subdomain of
+   it, named after it. A domain gives conditions on the surfaces of the regions it computes in, so the surfaces to
+   group appear once it has a subdomain.
+3. **Its surface groups.** *Not covered* lists the surfaces in no group by the two regions they lie between (a region
+   and the outside, or two regions). *+ New group* on one makes a group of every surface between the two, named after
+   them and renamed in place; *Add to* adds them to the current group. This needs no click in the frame, even for a
+   surface hidden inside the object (two regions' interface). To group surfaces by pointing at them instead: click a
+   surface group in the tree to make it current (or *+ New*; Create > Surface group does the same from any mode),
+   click a surface in the frame (the part clicked is picked: a cylinder's cap, a box's face; on a mesh, the face group
+   clicked, or the whole mesh when it has none; Ctrl + click picks more; a right click picks the whole surface or the
+   region there instead; ``]`` steps the last pick out to the levels above it, ``[`` back in, and the status line
+   names the level), and add it: Enter, or *Add* under the tree, whose choice also adds the picked pieces' parts, their
+   whole surfaces, their regions' surfaces, or every surface between their two regions (Create > Into the current
+   surface group does the same). Backspace removes them; each group's entries are listed under it, each with a button
+   to take it out.
+4. **The values.** Click a surface group (or a subdomain) in the tree: the details show its properties, each changed in
+   place or taken out, and *+ Add property* adds one by its key and value (``potential`` and ``1``), written into the
+   group's line: ``group metal_background = interface(metal, outside) { potential = 1 }``.
+
+For two overlapping spheres of different materials in an overlay, regions ``metal`` and ``insulation``: *Make a
+subdomain* on each; *+ New group* on the three surfaces *Not covered* lists (the metal and the outside, the insulation
+and the outside, and the two spheres' interface inside them); then a value on each group in the details.
 
 Splitting a mesh into parts
 ---------------------------
