@@ -2391,7 +2391,13 @@ stepHeading(const int a_number, const char* a_title, const StepState a_state, co
   if (a_show != nullptr) {
     ImGui::Indent(1.4F * font + ImGui::GetStyle().ItemSpacing.x);
     ImGui::BeginDisabled(a_state == StepState::Waiting);
+
+    // Each step's toggle has an ID of its own: they share their label.
+    ImGui::PushID(a_number);
+
     changed = ImGui::Checkbox("Show in frame", a_show);
+
+    ImGui::PopID();
     ImGui::EndDisabled();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
