@@ -44,14 +44,14 @@ The panes stand side by side around the frame:
     under them, for a model with regions, the exploded view (on or off, and how far the regions move apart; *Put
     together* turns it off).
   * *Analyze*: looking into the model and measuring it. The section plane: the slice view, where the plane cuts, the
-    side it removes and how, the lines of equal distance, the field the sheet shows, and folded under *Look* its
-    opacities, fills and colors (see `The section plane`_). Under *Measure*, the grid lines and rulers (their look
-    folded), and the readout of the point probed (right click, *Probe here*): where it is, its region, the active
+    side it removes and how, the lines of equal distance, the field the sheet shows, and folded under *Section
+    style* its opacities, fills and colors (see `The section plane`_). Under *Measure*, the grid lines and rulers (folded under
+    *Grid style*, their look), and the readout of the point probed (right click, *Probe here*): where it is, its region, the active
     domain's subdomain and functions there, and the nearest surface with its surface group.
 
   Many settings (the light's, the floor's reflection, the field of view and near clip, the section plane's look, the
   grid lines') have a small reset button after them while they differ from the default, which puts it back; *Reset
-  the light* and *Reset the section's colors and opacities* do it for the whole group.
+  the light* and *Reset the section style* do it for the whole group.
 
 * **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
   each does and the names the text gives it. Clicking a node selects it and shows its line in the text; Ctrl + click
