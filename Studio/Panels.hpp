@@ -980,7 +980,7 @@ gridPane(GridStyle& a_grid)
     }
   }
 
-  if (a_grid.m_on && ImGui::TreeNodeEx("grid style", ImGuiTreeNodeFlags_SpanAvailWidth, "Their look")) {
+  if (a_grid.m_on && ImGui::TreeNodeEx("grid style tree", ImGuiTreeNodeFlags_SpanAvailWidth, "Grid style")) {
     if (ImGui::ColorButton("##gridcolor",
                            ImVec4(a_grid.m_color[0], a_grid.m_color[1], a_grid.m_color[2], a_grid.m_color[3]),
                            ImGuiColorEditFlags_AlphaPreviewHalf)) {
@@ -1166,7 +1166,7 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
       }
     }
 
-    if (ImGui::TreeNodeEx("section look", ImGuiTreeNodeFlags_SpanAvailWidth, "Look")) {
+    if (ImGui::TreeNodeEx("section style", ImGuiTreeNodeFlags_SpanAvailWidth, "Section style")) {
       // The section's look, back to the renderer's at once.
       const bool looks =
         settings.m_sheetOpacity != defaults.m_sheetOpacity || settings.m_cutOpacity != defaults.m_cutOpacity ||
@@ -1175,7 +1175,7 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
         !(settings.m_sheetColor == defaults.m_sheetColor) || !(settings.m_cutColor == defaults.m_cutColor) ||
         !(settings.m_contourColor == defaults.m_contourColor) || !(settings.m_isoColor == defaults.m_isoColor);
 
-      if (PanelsDetail::resetGroup("Reset the section's colors and opacities", looks)) {
+      if (PanelsDetail::resetGroup("Reset the section style", looks)) {
         settings.m_sheetOpacity       = defaults.m_sheetOpacity;
         settings.m_cutOpacity         = defaults.m_cutOpacity;
         settings.m_sectionFill        = defaults.m_sectionFill;
