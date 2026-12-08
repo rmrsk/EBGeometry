@@ -240,6 +240,39 @@ TEST_CASE("Writer: surface groups without a domain make a new one, named when as
   CHECK(again.getNumDomains() == 2U);
 }
 
+TEST_CASE("Writer: a new domain takes the name given beforehand, kept apart from the model's names", "[Studio]")
+{
+  const std::string folder = copyOfWire("named-domain");
+
+  Pool pool(hostMemoryResource());
+
+  const auto model = Language::read<T>(folder + "/setup.ebg", pool);
+
+  Studio::Writer<T> writer(folder + "/setup.ebg");
+
+  writer.attach(model);
+
+  RegionNames names(model.index());
+  DomainSetup setup;
+
+  const uint32_t group = setup.addSurfaceGroup();
+
+  setup.add(group, SurfaceSelector::region(1));
+  names.setSurfaceGroup(group, "gas walls");
+
+  // "air" is a value and a material of the model already: the domain is written as air_2, with no question.
+  writer.newDomainName("air");
+
+  CHECK(writer.edited(names, setup).empty());
+  CHECK_THAT(text(folder + "/setup.ebg"),
+             Catch::Matchers::EndsWith("}\n\ndomain air_2 {\n  group gas_walls = region(gas)\n}\n"));
+
+  const auto again = Language::read<T>(folder + "/setup.ebg", pool);
+
+  CHECK(again.getNumDomains() == 2U);
+  CHECK(again.domain(1).name() == "air_2");
+}
+
 TEST_CASE("Writer: a group the language cannot write is left out, and the note says so", "[Studio]")
 {
   const std::string folder = copyOfWire("left-out");

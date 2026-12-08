@@ -445,6 +445,10 @@ struct Session
 {
   Document m_document;
 
+  // The name a model with no domain gives the one its first surface group is written in, chosen in the Domain mode
+  // (the writer asks for one when it is empty).
+  std::string m_newDomain = "domain1";
+
   // The params' values and the names' colors (display RGB in [0, 1]) shown while dragged, before they are written; a
   // number that changes with them.
   std::map<std::string, std::string>           m_liveParams;

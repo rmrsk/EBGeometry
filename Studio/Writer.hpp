@@ -200,6 +200,14 @@ public:
     m_note.clear();
   }
 
+  // The name to give the domain an edit of a model with none makes, instead of asking for it ("" asks): made a name of
+  // the language, apart from every name the text defines.
+  void
+  newDomainName(const std::string& a_name)
+  {
+    m_newDomain = a_name;
+  }
+
   // The viewer's edit of the active domain (or of surface groups with no domain yet): written, or a question.
   std::string
   edited(const RegionNames& a_names, const DomainSetup& a_setup)
@@ -216,6 +224,15 @@ public:
 
     if (a_names.getNumDomains() > 0U) {
       m_pending.m_domain = a_names.domainName(a_names.getActiveDomain());
+    }
+    else if (!m_newDomain.empty()) {
+      std::string name = validName(m_newDomain);
+
+      while (this->taken(name, m_pending.m_needs.size())) {
+        name += "_2";
+      }
+
+      m_pending.m_domain = name;
     }
 
     // The groups' names, made names of the language and kept apart: from each other and from the subdomains'.
@@ -501,6 +518,7 @@ private:
   const Language::Model<T>* m_model = nullptr;
   std::string               m_note;
   std::string               m_leftOut;
+  std::string               m_newDomain;
   Pending                   m_pending;
   std::vector<Write>        m_undo;
   std::vector<Write>        m_redo;

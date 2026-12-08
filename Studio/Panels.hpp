@@ -2124,10 +2124,11 @@ newGroupInPlace(EBGeometry::Render::Viewer<S>& a_viewer)
 // The active domain as a tree: its subdomains (the regions it computes in), its surface groups (each with what it holds,
 // the current one the one added to), the couplings, and what the domain does not cover yet (regions in no subdomain,
 // surfaces in no group); then what is picked and how to add it to the current group. A click on a subdomain or a group
-// highlights it in the frame; each row's menu has the rest. Properties are shown as the model writes them.
+// highlights it in the frame; each row's menu has the rest. Properties are shown as the model writes them. A model with
+// no domain names here the one its first surface group makes (Session::m_newDomain).
 template <class S>
 void
-domainPane(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+domainPane(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model, Session& a_session)
 {
   using namespace EBGeometry;
 
@@ -2178,9 +2179,15 @@ domainPane(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
     PanelsDetail::heading(numDomains == 1U ? ("Domain: " + domainName).c_str() : "Domain");
   }
 
+  // A model with no domain: the name its domain is written under, with its first surface group.
   if (numDomains == 0U) {
-    hint("The model has no domain yet: what a computation runs on, its subdomains and its surface groups. Start a "
-         "surface group below, and the domain is written with it.");
+    hint("The model has no domain yet: what a computation runs on, its subdomains and its surface groups. It is "
+         "written under this name with the first surface group:");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Name");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0F);
+    PanelsDetail::inputString("##new domain", a_session.m_newDomain);
   }
 
   const auto propertiesOf = [](const std::vector<std::pair<std::string, std::string>>& a_list,

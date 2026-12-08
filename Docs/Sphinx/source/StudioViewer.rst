@@ -215,7 +215,8 @@ A domain's surface groups say what a program computes on each piece of surface (
 They can be written in the setup file, or made in the window by pointing at surfaces:
 
 1. Open the Domain mode: the active domain's tree (chosen at its top, or in the Regions mode) lists its subdomains and
-   surface groups, and its surfaces are tinted.
+   surface groups, and its surfaces are tinted. A model with no domain shows a name for one instead (*domain1*, typed
+   over to change it): the domain is written under it with the first surface group.
 2. Click a surface group in the tree to make it current, or *+ New* to start one (named in place in the tree; Create >
    Surface group does the same from any mode).
 3. Click a surface: the part clicked is picked (a cylinder's cap, a box's face; on a mesh, the face group clicked, or

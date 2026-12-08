@@ -545,7 +545,8 @@ Test coverage
        again. The table of built-ins: one entry per name, and the signature the reader quotes from it.
    * - ``TestStudioWriter``
      - ebgstudio's writer of the viewer's edits: a clicked surface named and written by its label, a renamed group
-       keeping its comment and properties, a new domain appended, undo and redo, and no write over a file changed
+       keeping its comment and properties, a new domain appended (under a name asked for, or given beforehand and kept
+       apart from the model's names), undo and redo, and no write over a file changed
        on disk.
    * - ``TestFused``, ``TestFusedDevice``
      - The fused operations (``Fused::``): every one a trivially copyable shape, and a pool handle
