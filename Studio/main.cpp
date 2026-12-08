@@ -1224,6 +1224,38 @@ panesOf(const Language::Model<T>& a_model,
 
     panes.m_leafNodes.push_back(index.getLeafNode(leaf));
     panes.m_leafLabels.push_back(label.isNone() ? std::string() : index.getSurfaceLabelName(label));
+    panes.m_leafShapes.push_back(a_model.siteIndexOfLeaf(leaf));
+  }
+
+  for (uint32_t l = 0; a_model.hasObject() && l < index.getNumSurfaceLabels(); l++) {
+    panes.m_labelNames.push_back(index.getSurfaceLabelName(SurfaceLabelId(l)));
+  }
+
+  for (const Language::ShapeSite& site : a_model.shapes()) {
+    Studio::ModelPanes::ShapeItem item;
+
+    item.m_shape = site.m_shape;
+    item.m_file  = std::filesystem::path(site.m_span.m_file).filename().string();
+    item.m_line  = site.m_span.m_line;
+    item.m_label = site.m_label;
+    item.m_mesh  = !site.m_meshFile.empty();
+    item.m_parts = site.m_parts;
+
+    for (size_t p = 0; p < site.m_parts.size(); p++) {
+      const bool labeled = p < site.m_partLabeled.size() && site.m_partLabeled[p];
+
+      item.m_partLabels.push_back(labeled && p < site.m_partLabels.size() ? site.m_partLabels[p] : std::string());
+    }
+
+    panes.m_shapes.push_back(item);
+  }
+
+  for (uint32_t leaf = 0; leaf < panes.m_leafShapes.size(); leaf++) {
+    const uint32_t shape = panes.m_leafShapes[leaf];
+
+    if (shape < panes.m_shapes.size()) {
+      panes.m_shapes[shape].m_node = panes.m_leafNodes[leaf];
+    }
   }
 
   for (uint32_t n = 0; n < panes.m_tree.size(); n++) {
@@ -1979,33 +2011,27 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       break;
     }
-    case Action::ResetDomain: {
-      edits   = Studio::domainReset(model, a_build.m_group, a_build.m_value == "all");
-      refusal = "the domain '" + a_build.m_group + "' has nothing to take out";
+    case Action::LabelSurface: {
+      edits   = Studio::surfaceLabelEdit(model, a_build.m_index, a_build.m_param, a_build.m_value);
+      refusal = "the label '" + a_build.m_value +
+                "' is not written: a label holds no quote, backslash or line break, "
+                "and a shape the text does not build cannot be labeled";
 
       break;
     }
-    case Action::LabelShape: {
-      // A label statement, `name.label("label")`, on the line after the value's definition.
-      refusal = "'" + a_build.m_name +
-                "' is not labeled: no value of that name, or the label holds a quote, a backslash "
-                "or a line break";
-
-      const bool text = !a_build.m_value.empty() && a_build.m_value.find_first_of("\"\\\n") == std::string::npos;
-
-      for (const Language::Syntax::File& f : model.sources()) {
-        for (const Language::Syntax::Statement& statement : f.m_statements) {
-          const bool value = statement.m_kind == Language::Syntax::StatementKind::Value && !statement.m_param &&
-                             statement.m_name == a_build.m_name;
-
-          if (value && text && edits.empty()) {
-            edits.push_back(Language::TextEdit{f.m_name,
-                                               statement.m_span.m_end,
-                                               statement.m_span.m_end,
-                                               "\n" + a_build.m_name + ".label(\"" + a_build.m_value + "\")"});
-          }
-        }
+    case Action::AddLabelSelector: {
+      if (const auto edit = Studio::selectorAddition(model, a_build.m_group, a_build.m_name, a_build.m_value)) {
+        edits.push_back(*edit);
       }
+
+      refusal = "the surfaces labeled '" + a_build.m_value + "' are not added: the domain '" + a_build.m_group +
+                "' has no line to write the condition '" + a_build.m_name + "' on";
+
+      break;
+    }
+    case Action::ResetDomain: {
+      edits   = Studio::domainReset(model, a_build.m_group, a_build.m_value == "all");
+      refusal = "the domain '" + a_build.m_group + "' has nothing to take out";
 
       break;
     }

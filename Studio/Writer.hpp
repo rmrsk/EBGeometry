@@ -219,6 +219,234 @@ domainReset(const Language::Model<T>& a_model, const std::string& a_domain, cons
   return edits;
 }
 
+// The label calls on the shape the model's site a_site builds (Language::Model::shapes()): those chained on its call,
+// `box(...).label(...)`, and the label statements on the value its statement defines, `duct.label(...)`; each with its
+// file, and whether it is a statement of its own.
+struct LabelCall
+{
+  const EBGeometry::Language::Syntax::File*      m_file      = nullptr;
+  const EBGeometry::Language::Syntax::Statement* m_statement = nullptr;
+  const EBGeometry::Language::Syntax::Node*      m_node      = nullptr;
+};
+
+template <class T>
+std::vector<LabelCall>
+labelCalls(const EBGeometry::Language::Model<T>& a_model, const uint32_t a_site)
+{
+  using namespace EBGeometry::Language;
+  using Syntax::Node;
+  using Syntax::NodeKind;
+  using Syntax::StatementKind;
+
+  std::vector<LabelCall> calls;
+
+  if (a_site >= a_model.shapes().size()) {
+    return calls;
+  }
+
+  const Span& call = a_model.shapes()[a_site].m_span;
+
+  // A label call chained on the call starts where it does (a method's span starts at its receiver's).
+  const std::function<void(const Syntax::File&, const Syntax::Statement&, const Node&)> chained =
+    [&](const Syntax::File& a_file, const Syntax::Statement& a_statement, const Node& a_node) {
+      if (a_node.m_kind == NodeKind::Method && a_node.m_text == "label" && a_node.m_span.m_begin == call.m_begin) {
+        calls.push_back(LabelCall{&a_file, &a_statement, &a_node});
+      }
+
+      for (const Node& child : a_node.m_children) {
+        chained(a_file, a_statement, child);
+      }
+
+      for (const Node& option : a_node.m_options) {
+        chained(a_file, a_statement, option);
+      }
+    };
+
+  std::string value;
+
+  for (const Syntax::File& f : a_model.sources()) {
+    if (f.m_name != call.m_file) {
+      continue;
+    }
+
+    for (const Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_span.m_begin <= call.m_begin && call.m_end <= statement.m_span.m_end) {
+        chained(f, statement, statement.m_expr);
+
+        // The call the whole value: its name's label statements label it too.
+        if (statement.m_kind == StatementKind::Value && !statement.m_param) {
+          const Node* top = &statement.m_expr;
+
+          while (top->m_kind == NodeKind::Method && top->m_text == "label") {
+            top = &top->m_children.front();
+          }
+
+          value = top->m_span.m_begin == call.m_begin && top->m_span.m_end == call.m_end ? statement.m_name : "";
+        }
+      }
+    }
+  }
+
+  for (const Syntax::File& f : a_model.sources()) {
+    for (const Syntax::Statement& statement : f.m_statements) {
+      if (!value.empty() && statement.m_kind == StatementKind::Label && statement.m_name == value) {
+        calls.push_back(LabelCall{&f, &statement, &statement.m_expr});
+      }
+    }
+  }
+
+  return calls;
+}
+
+// The label of the shape the model's site a_site builds, or of its part a_part ("" for the whole surface), made
+// a_label ("" takes it out). A label given already is changed in place (the language refuses a second one); a new one
+// is chained on the call, `box(...).label(xmin = "inlet")`, after the labels there. No edits when there is nothing to
+// change, the site is not one, or the label holds a quote, a backslash or a line break.
+template <class T>
+std::vector<EBGeometry::Language::TextEdit>
+surfaceLabelEdit(const EBGeometry::Language::Model<T>& a_model,
+                 const uint32_t                        a_site,
+                 const std::string&                    a_part,
+                 const std::string&                    a_label)
+{
+  using namespace EBGeometry::Language;
+  using Syntax::Node;
+  using Syntax::NodeKind;
+
+  if (a_site >= a_model.shapes().size() || a_label.find_first_of("\"\\\n") != std::string::npos) {
+    return {};
+  }
+
+  const std::vector<LabelCall> calls = labelCalls(a_model, a_site);
+
+  // The argument giving the label now: the part's keyword, or the positional string for the whole surface.
+  for (const LabelCall& c : calls) {
+    const Node&        node = *c.m_node;
+    const std::string& text = c.m_file->m_text;
+
+    for (size_t i = 1; i < node.m_children.size(); i++) {
+      const std::string& key = i < node.m_keys.size() ? node.m_keys[i] : std::string();
+
+      if (key != a_part || node.m_children[i].m_kind != NodeKind::String) {
+        continue;
+      }
+
+      const Node& argument = node.m_children[i];
+
+      if (!a_label.empty()) {
+        return {TextEdit{c.m_file->m_name, argument.m_span.m_begin, argument.m_span.m_end, "\"" + a_label + "\""}};
+      }
+
+      // Its only argument: the whole label call goes (a statement of its own, its line).
+      if (node.m_children.size() == 2U) {
+        if (&node == &c.m_statement->m_expr && c.m_statement->m_kind == Syntax::StatementKind::Label) {
+          const Span&  at    = c.m_statement->m_span;
+          const size_t start = text.rfind('\n', at.m_begin == 0U ? 0U : at.m_begin - 1U);
+          const size_t from  = (start == std::string::npos) ? 0U : start + 1U;
+          const size_t end   = text.find('\n', at.m_end);
+
+          return {
+            TextEdit{c.m_file->m_name, uint32_t(from), uint32_t(end == std::string::npos ? at.m_end : end + 1U), ""}};
+        }
+
+        return {TextEdit{c.m_file->m_name, node.m_children.front().m_span.m_end, node.m_span.m_end, ""}};
+      }
+
+      // One of several: from its keyword (or its start) to the next argument, or from the comma before it.
+      size_t begin = argument.m_span.m_begin;
+
+      if (!key.empty()) {
+        begin = text.rfind(key, begin);
+      }
+
+      const size_t after = text.find_first_not_of(" \t\n", argument.m_span.m_end);
+
+      if (after != std::string::npos && text[after] == ',') {
+        const size_t next = text.find_first_not_of(" \t\n", after + 1U);
+
+        return {TextEdit{c.m_file->m_name, uint32_t(begin), uint32_t(next), ""}};
+      }
+
+      const size_t comma = text.rfind(',', begin);
+
+      return {TextEdit{c.m_file->m_name, uint32_t(comma), argument.m_span.m_end, ""}};
+    }
+  }
+
+  if (a_label.empty()) {
+    return {};
+  }
+
+  // A new label, chained after the last label chained on the call (or right after the call).
+  const Span& call = a_model.shapes()[a_site].m_span;
+  uint32_t    end  = call.m_end;
+
+  for (const LabelCall& c : calls) {
+    if (c.m_node->m_span.m_begin == call.m_begin && c.m_file->m_name == call.m_file) {
+      end = std::max(end, c.m_node->m_span.m_end);
+    }
+  }
+
+  const std::string label = a_part.empty() ? "\"" + a_label + "\"" : a_part + " = \"" + a_label + "\"";
+
+  return {TextEdit{call.m_file, end, end, ".label(" + label + ")"}};
+}
+
+// The surfaces labeled a_label added to the surface group a_group of the domain a_domain: `, label("inlet")` after its
+// selectors (before the braces of its values), or, a group not written yet, the group written with them on a line after
+// the domain's last item. Nothing when the model has no such domain, or the label holds a quote, a backslash or a line
+// break.
+template <class T>
+std::optional<EBGeometry::Language::TextEdit>
+selectorAddition(const EBGeometry::Language::Model<T>& a_model,
+                 const std::string&                    a_domain,
+                 const std::string&                    a_group,
+                 const std::string&                    a_label)
+{
+  using namespace EBGeometry::Language;
+
+  if (a_label.empty() || a_label.find_first_of("\"\\\n") != std::string::npos) {
+    return std::nullopt;
+  }
+
+  const std::string selector = "label(\"" + a_label + "\")";
+
+  for (const Syntax::File& f : a_model.sources()) {
+    for (const Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_kind != Syntax::StatementKind::Domain || statement.m_name != a_domain) {
+        continue;
+      }
+
+      const std::string& text = f.m_text;
+
+      for (const Syntax::DomainItem& item : statement.m_items) {
+        if (item.m_subdomain || item.m_name != a_group) {
+          continue;
+        }
+
+        const size_t brace = text.find('{', item.m_nameSpan.m_end);
+        const bool   block = brace != std::string::npos && brace < item.m_span.m_end;
+        const size_t at    = block ? text.find_last_not_of(" \t", brace - 1U) + 1U : size_t(item.m_span.m_end);
+
+        return TextEdit{f.m_name, uint32_t(at), uint32_t(at), ", " + selector};
+      }
+
+      // Not written yet: a line of its own, after the last item (or the domain's brace).
+      const size_t after = statement.m_items.empty() ? text.find('{', statement.m_nameSpan.m_end)
+                                                     : size_t(statement.m_items.back().m_span.m_end);
+      const size_t end   = (after == std::string::npos) ? after : text.find('\n', after);
+
+      if (end == std::string::npos || end >= statement.m_span.m_end) {
+        return std::nullopt;
+      }
+
+      return TextEdit{f.m_name, uint32_t(end), uint32_t(end), "\n  group " + a_group + " = " + selector};
+    }
+  }
+
+  return std::nullopt;
+}
+
 // An empty domain a_name at the end of the file a_file (the main file), or nothing when the model has a domain of that
 // name or does not read the file.
 template <class T>
