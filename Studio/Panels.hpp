@@ -569,7 +569,8 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions
       ImGui::PushID(static_cast<int>(k));
       ImGui::TableNextRow();
 
-      // Its color: its own, or its material's, as the names give them; the palette's otherwise.
+      // Its color: its own, or its material's, as the names give them; else the palette's, as the renderer picks it: its
+      // material's palette color (materials numbered from 0), or its own (regions from 1) when it has no material.
       ImGui::TableNextColumn();
 
       Vec3T<double> color;
@@ -579,7 +580,8 @@ regionsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions
                           names.colorOf(RegionColoring::Material, names.materialOf(k), color));
 
       if (!named) {
-        const Vec3T<T> palette = Render::RenderDetail::palette<T>(k);
+        const uint32_t material = names.materialOf(k);
+        const Vec3T<T> palette  = Render::RenderDetail::palette<T>(material != RegionNames::None ? material : k);
 
         color = Vec3T<double>(double(palette[0]), double(palette[1]), double(palette[2]));
       }
