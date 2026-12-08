@@ -312,6 +312,32 @@ TEST_CASE("Writer: a subdomain is added after the domain's last, and a model wit
   CHECK(again.domain("flow").subdomainName(1) == "core");
 }
 
+TEST_CASE("Writer: a subdomain is taken out with its line, and the rest of the domain kept", "[Studio]")
+{
+  const std::string folder = copyOfWire("subdomain-out");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+
+  const auto out = Studio::subdomainRemoval(model, "flow", "fluid");
+
+  REQUIRE(out.has_value());
+  CHECK(out->m_text.empty());
+
+  std::string text = Studio::readFile(setupFile).value_or("");
+
+  text.replace(out->m_begin, out->m_end - out->m_begin, out->m_text);
+
+  CHECK(text.find("subdomain") == std::string::npos);
+  CHECK(text.find("domain flow {\n  # where the air enters\n  group inflow") != std::string::npos);
+
+  // No such subdomain, or no such domain: nothing.
+  CHECK_FALSE(Studio::subdomainRemoval(model, "flow", "solid").has_value());
+  CHECK_FALSE(Studio::subdomainRemoval(model, "heat", "fluid").has_value());
+}
+
 TEST_CASE("Writer: a group the language cannot write is left out, and the note says so", "[Studio]")
 {
   const std::string folder = copyOfWire("left-out");

@@ -2584,7 +2584,10 @@ private:
           m_mode         = Mode::Domain;
           m_showOutliner = true;
 
-          newGroupInPlace(a_viewer);
+          const uint32_t made =
+            newGroup(a_viewer, "condition" + std::to_string(a_viewer.setup().getNumSurfaceGroups() + 1U));
+
+          m_domainView.choose(DomainView::Kind::Group, a_viewer.names().surfaceGroup(made, false));
         }
 
         PanelsDetail::heading("Into the current surface group");
@@ -2882,8 +2885,7 @@ private:
       ImGui::BeginChild("domain");
 
       if constexpr (hasRegionVisibility<S>) {
-        domainPane(
-          a_viewer, a_model, *m_session, m_domainChoice, [this](const Build& a_build) { this->build(a_build); });
+        domainPane(a_viewer, a_model, *m_session, m_domainView, [this](const Build& a_build) { this->build(a_build); });
       }
       else {
         ImGui::TextDisabled("This model has no regions, so no domain");
@@ -4949,62 +4951,250 @@ private:
     }
   }
 
-  // The Domain mode's details: the subdomain or surface group chosen in the tree, with its properties (the values a
-  // program reads, such as a boundary condition's), each changed, taken out or added here.
+  // The Domain mode's details: what is chosen in its steps. A subdomain: its regions and its properties (its own, over
+  // its regions' materials'), and taking it out. A condition (surface group): its name, how it shows in the frame, the
+  // surfaces it holds (each taken out), its values. A boundary: its two regions, and the condition on it, or a new or
+  // existing one to give it.
   template <class S>
   void
   domainDetails(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
   {
     using namespace EBGeometry;
 
-    if (m_domainChoice.m_kind == DomainChoice::Kind::None) {
-      PanelsDetail::heading("Domain");
-      ImGui::TextDisabled("Click a subdomain or a surface group in the tree for its properties");
-
-      return;
-    }
-
-    const bool         group  = m_domainChoice.m_kind == DomainChoice::Kind::Group;
+    DomainView&        view   = m_domainView;
     const RegionNames& names  = a_viewer.names();
+    const DomainSetup& setup  = a_viewer.setup();
     const uint32_t     active = names.getActiveDomain();
     const std::string  domain = active < names.getNumDomains() ? names.domainName(active) : std::string();
 
-    const PropertyOwner* owner = nullptr;
+    const auto group = [&names](const uint32_t a_group) { return names.surfaceGroup(a_group, false); };
 
-    for (const DomainPanes& written : a_model.m_domains) {
-      if (written.m_name == domain) {
-        owner = DomainPanes::find(group ? written.m_groups : written.m_subdomains, m_domainChoice.m_name);
-      }
-    }
-
-    PanelsDetail::heading(((group ? "Surface group " : "Subdomain ") + m_domainChoice.m_name).c_str());
-
-    if (owner == nullptr) {
-      ImGui::TextWrapped(group ? "Not written yet: a surface group is written once it holds a surface, and its "
-                                 "properties can be given then."
-                               : "Not in the model's text.");
+    if (view.m_kind == DomainView::Kind::None) {
+      PanelsDetail::heading("Domain");
+      ImGui::TextWrapped("Click a region's subdomain, a boundary or a condition in the steps for its details: its "
+                         "name, what it holds and its values.");
 
       return;
     }
 
-    ImGui::TextDisabled(group ? "The condition on its surfaces, for the program: a key and its value"
-                              : "Its own properties, over its regions' materials'");
+    const DomainPanes* written = nullptr;
 
-    const std::string id = domain + "/" + (group ? "group/" : "subdomain/") + m_domainChoice.m_name;
+    for (const DomainPanes& d : a_model.m_domains) {
+      written = (d.m_name == domain) ? &d : written;
+    }
 
-    this->propertiesEditor(
-      id, &owner->m_own, owner->m_inherited, [&](const std::string& a_key, const std::string& a_value) {
-        Build build;
+    // A boundary: its regions, and its condition.
+    if (view.m_kind == DomainView::Kind::Boundary) {
+      PanelsDetail::heading(("Boundary: " + view.m_name).c_str());
+      ImGui::TextWrapped("The surfaces between %s and %s",
+                         names.region(view.m_first, false).c_str(),
+                         names.region(view.m_second, false).c_str());
+      ImGui::TextDisabled("Its condition is chosen in step 2, beside it");
 
-        build.m_action = Build::Action::SetProperty;
-        build.m_of     = group ? Build::Of::SurfaceGroup : Build::Of::Subdomain;
-        build.m_group  = domain;
-        build.m_name   = owner->m_name;
-        build.m_param  = a_key;
-        build.m_value  = a_value;
+      return;
+    }
 
-        this->build(build);
-      });
+    // A subdomain: its regions, its properties, and taking it out.
+    if (view.m_kind == DomainView::Kind::Subdomain) {
+      PanelsDetail::heading(("Subdomain " + view.m_name).c_str());
+
+      uint32_t index = Subdomains::None;
+
+      for (uint32_t d = 0; d < setup.getNumSubdomains(); d++) {
+        index = names.subdomain(d, false) == view.m_name ? d : index;
+      }
+
+      if (index != Subdomains::None) {
+        std::string list;
+
+        for (const uint32_t k : setup.getRegions(index)) {
+          list += (list.empty() ? "" : ", ") + names.region(k, false);
+        }
+
+        ImGui::TextWrapped("Computes in: %s", list.c_str());
+      }
+
+      const PropertyOwner* owner = written != nullptr ? DomainPanes::find(written->m_subdomains, view.m_name) : nullptr;
+
+      if (owner != nullptr) {
+        PanelsDetail::heading("Values");
+        ImGui::TextDisabled("Its own, over its regions' materials'");
+
+        this->propertiesEditor(domain + "/subdomain/" + owner->m_name,
+                               &owner->m_own,
+                               owner->m_inherited,
+                               [&](const std::string& a_key, const std::string& a_value) {
+                                 Build build;
+
+                                 build.m_action = Build::Action::SetProperty;
+                                 build.m_of     = Build::Of::Subdomain;
+                                 build.m_group  = domain;
+                                 build.m_name   = owner->m_name;
+                                 build.m_param  = a_key;
+                                 build.m_value  = a_value;
+
+                                 this->build(build);
+                               });
+
+        ImGui::Spacing();
+
+        if (ImGui::Button("Stop computing here")) {
+          Build build;
+
+          build.m_action = Build::Action::RemoveSubdomain;
+          build.m_group  = domain;
+          build.m_name   = owner->m_name;
+
+          this->build(build);
+          view.choose(DomainView::Kind::None, "");
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("Take the subdomain out of the domain");
+        }
+      }
+
+      return;
+    }
+
+    // A condition (surface group).
+    uint32_t g = setup.getNumSurfaceGroups();
+
+    for (uint32_t i = 0; i < setup.getNumSurfaceGroups(); i++) {
+      g = (group(i) == view.m_name || validName(group(i)) == view.m_name) ? i : g;
+    }
+
+    PanelsDetail::heading(("Condition " + view.m_name).c_str());
+
+    if (g == setup.getNumSurfaceGroups()) {
+      ImGui::TextDisabled("Not in the domain any more");
+
+      return;
+    }
+
+    // Its name, renamed by typing a new one.
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Name");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0F);
+
+    if (const auto renamed = this->editField("condition name/" + std::to_string(g), group(g))) {
+      if (!renamed->empty() && *renamed != group(g)) {
+        a_viewer.act(Render::PanelAction::RenameGroup, g);
+        a_viewer.text(*renamed);
+        a_viewer.key(Render::Key::Enter, Render::Modifiers());
+
+        view.m_name = validName(*renamed);
+      }
+    }
+
+    // How it shows in the frame.
+    const RegionSettings& regions = a_viewer.settings().m_regions;
+
+    int shown = regions.isSurfaceGroupHidden(g) ? 2 : regions.isSurfaceGroupSeenThrough(g) ? 1 : 0;
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("In the frame");
+    ImGui::SameLine();
+
+    if (ImGui::RadioButton("shown", shown == 0) && shown != 0) {
+      for (int step = shown; step % 3 != 0; step++) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
+      }
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::RadioButton("faded", shown == 1) && shown != 1) {
+      for (int step = shown; step % 3 != 1; step++) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
+      }
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::RadioButton("hidden", shown == 2) && shown != 2) {
+      for (int step = shown; step % 3 != 2; step++) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
+      }
+    }
+
+    // The surfaces it holds; one taken out once they are drawn.
+    PanelsDetail::heading("Holds");
+
+    uint32_t remove = SurfaceSelector::Any;
+    bool     holds  = false;
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      if (setup.getSurfaceGroupOfSelector(i) != g) {
+        continue;
+      }
+
+      holds = true;
+
+      ImGui::PushID(int(i));
+
+      if (ImGui::SmallButton("x")) {
+        remove = i;
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Take these surfaces out of the condition");
+      }
+
+      ImGui::SameLine();
+      ImGui::TextWrapped("%s", selectorText(setup.getSelector(i), names).c_str());
+      ImGui::PopID();
+    }
+
+    if (!holds) {
+      ImGui::TextDisabled("Nothing yet: give a boundary this condition in step 2");
+    }
+
+    if (remove != SurfaceSelector::Any) {
+      a_viewer.act(Render::PanelAction::RemoveSelector, remove);
+    }
+
+    // Its values.
+    PanelsDetail::heading("Values");
+
+    const PropertyOwner* owner = written != nullptr ? DomainPanes::find(written->m_groups, view.m_name) : nullptr;
+
+    if (owner == nullptr) {
+      ImGui::TextWrapped("Not written yet: a condition is written once it holds a surface, and given values then.");
+    }
+    else {
+      ImGui::TextDisabled("What a solver reads on its surfaces: a key and its value (temperature, 400)");
+
+      this->propertiesEditor(domain + "/group/" + owner->m_name,
+                             &owner->m_own,
+                             owner->m_inherited,
+                             [&](const std::string& a_key, const std::string& a_value) {
+                               Build build;
+
+                               build.m_action = Build::Action::SetProperty;
+                               build.m_of     = Build::Of::SurfaceGroup;
+                               build.m_group  = domain;
+                               build.m_name   = owner->m_name;
+                               build.m_param  = a_key;
+                               build.m_value  = a_value;
+
+                               this->build(build);
+                             });
+    }
+
+    ImGui::Spacing();
+
+    if (ImGui::Button("Copy")) {
+      a_viewer.act(Render::PanelAction::CopyGroup, g);
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Delete")) {
+      a_viewer.act(Render::PanelAction::DeleteGroup, g);
+      view.choose(DomainView::Kind::None, "");
+    }
   }
 
   // The Materials mode's details: the material chosen in the list (its name and properties), else the region whose name
@@ -6245,8 +6435,8 @@ private:
   std::string m_newMaterial;
   std::string m_newMaterialRegion;
   bool        m_newMaterialOpen = false;
-  // What the Domain mode's tree has chosen, whose properties the details show.
-  DomainChoice m_domainChoice;
+  // What the Domain mode has chosen, which the details show, and what it shows in the frame.
+  DomainView m_domainView;
 
   std::map<std::string, std::string> m_newKeys;
   std::map<std::string, std::string> m_newValues;

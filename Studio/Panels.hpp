@@ -2142,53 +2142,302 @@ selectorText(const EBGeometry::SurfaceSelector& a_selector, const EBGeometry::Re
   return text.empty() ? std::string("every surface") : text;
 }
 
-// What is chosen in the domain's tree, for the details to show its properties: a subdomain or a surface group, by name.
-struct DomainChoice
+// What the Domain mode has chosen and shows (in the details): a subdomain, a surface group, or a boundary (a pair of
+// regions with surfaces between them, by their indices, and a piece of it the viewer can pick); and which coloring the
+// frame shows for it, with the one it had before.
+struct DomainView
 {
   enum class Kind
   {
     None,
     Subdomain,
-    Group
+    Group,
+    Boundary
   };
 
   Kind        m_kind = Kind::None;
   std::string m_name;
+  uint32_t    m_first  = 0;
+  uint32_t    m_second = 0;
+  uint32_t    m_piece  = 0;
+  bool        m_found  = false;
+
+  // The frame colored by boundaries (interfaces) or by conditions (surface groups), and the coloring to go back to.
+  bool                       m_showBoundaries = false;
+  bool                       m_showConditions = false;
+  EBGeometry::RegionColoring m_before         = EBGeometry::RegionColoring::Material;
+
+  // Choose something to show in the details.
+  void
+  choose(const Kind a_kind, const std::string& a_name)
+  {
+    m_kind = a_kind;
+    m_name = a_name;
+  }
 };
 
-// Start a surface group, named in place in the domain's tree: the viewer's own prompt for its name is given a_name (or
-// closed, keeping the name the viewer gives), and the tree's field opens on it.
+// A boundary of the active domain: the surfaces between two regions (by index), in words, the surface group holding
+// them ("" for none, "partly" or "several" when they are split), a piece of it to pick (the viewer's list index) and
+// whether the viewer's rays found it.
+struct Boundary
+{
+  uint32_t    m_first  = 0;
+  uint32_t    m_second = 0;
+  std::string m_words;
+  std::string m_group;
+  bool        m_covered = false;
+  uint32_t    m_piece   = 0;
+  bool        m_found   = false;
+};
+
+// The boundaries of the active domain, from the viewer's list of pieces of surface (Viewer::panel(), its rows
+// "    <surface>, between <a> and <b>: <coverage>", turned on here), gathered by their two regions; a_listing tells
+// whether the list is shown (and turns it on when it is not).
 template <class S>
-void
-newGroupInPlace(EBGeometry::Render::Viewer<S>& a_viewer, const std::string& a_name = std::string())
+std::vector<Boundary>
+boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
+{
+  using namespace EBGeometry;
+
+  const RegionNames& names = a_viewer.names();
+
+  std::vector<Boundary> boundaries;
+
+  bool inside = false;
+  bool hidden = false;
+
+  for (const Render::PanelRow& row : a_viewer.panel()) {
+    if (!row.m_text.empty() && row.m_text.front() != ' ') {
+      inside = row.m_text.rfind("Pieces of surface", 0) == 0;
+
+      continue;
+    }
+
+    if (!inside) {
+      continue;
+    }
+
+    for (const Render::PanelSpan& span : row.m_spans) {
+      if (span.m_action == Render::PanelAction::ListPieces) {
+        hidden = row.m_text.find("Hide list") == std::string::npos;
+      }
+    }
+
+    const size_t between = row.m_text.find(", between ");
+    const size_t colon   = row.m_text.rfind(": ");
+
+    if (row.m_text.rfind("    ", 0) != 0 || between == std::string::npos || colon == std::string::npos ||
+        colon < between) {
+      continue;
+    }
+
+    // The two regions, by the names the list gives them.
+    const std::string pair  = row.m_text.substr(between + 10U, colon - between - 10U);
+    uint32_t          first = a_numRegions;
+    uint32_t          other = a_numRegions;
+
+    for (uint32_t a = 0; a < a_numRegions && first == a_numRegions; a++) {
+      for (uint32_t b = 0; b < a_numRegions; b++) {
+        if (a != b && names.region(a, false) + " and " + names.region(b, false) == pair) {
+          first = a;
+          other = b;
+
+          break;
+        }
+      }
+    }
+
+    if (first == a_numRegions) {
+      continue;
+    }
+
+    // Its coverage: none, partly, several surface groups, or a group's name; and whether the rays found it.
+    std::string coverage = row.m_text.substr(colon + 2U);
+
+    const size_t note = coverage.find(" (");
+
+    coverage = coverage.substr(0, note);
+
+    const bool     found   = !row.m_spans.empty() && row.m_spans.front().m_action == Render::PanelAction::PickPiece;
+    const uint32_t piece   = found ? row.m_spans.front().m_value : 0U;
+    const bool     none    = coverage == "none";
+    const bool     partly  = coverage == "partly";
+    const uint32_t low     = first < other ? first : other;
+    const uint32_t high    = first < other ? other : first;
+    Boundary*      already = nullptr;
+
+    for (Boundary& b : boundaries) {
+      already = (b.m_first == low && b.m_second == high) ? &b : already;
+    }
+
+    if (already == nullptr) {
+      Boundary b;
+
+      b.m_first   = low;
+      b.m_second  = high;
+      b.m_words   = (low == 0U) ? names.region(high, false) + "'s outer surface"
+                                : "contact: " + names.region(low, false) + " and " + names.region(high, false);
+      b.m_group   = (none || partly) ? std::string() : coverage;
+      b.m_covered = !none && !partly;
+      b.m_piece   = piece;
+      b.m_found   = found;
+
+      boundaries.push_back(b);
+    }
+    else {
+      // Pieces of one boundary in different groups, or some in none: the boundary is split.
+      if (already->m_covered && (none || partly || coverage != already->m_group)) {
+        already->m_covered = false;
+        already->m_group   = (none || partly) ? std::string("partly") : std::string("several");
+      }
+
+      if (!already->m_found && found) {
+        already->m_piece = piece;
+        already->m_found = true;
+      }
+    }
+  }
+
+  if (hidden) {
+    a_viewer.act(Render::PanelAction::ListPieces);
+  }
+
+  return boundaries;
+}
+
+// A swatch of a color in linear RGB, as the frame draws it, a text line high.
+inline void
+swatch(const char* a_id, const EBGeometry::Vec3T<double>& a_linear)
+{
+  const float size = ImGui::GetTextLineHeight();
+
+  ImGui::ColorButton(a_id,
+                     ImVec4(float(PanelsDetail::displayOf(a_linear[0])),
+                            float(PanelsDetail::displayOf(a_linear[1])),
+                            float(PanelsDetail::displayOf(a_linear[2])),
+                            1.0F),
+                     ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoBorder,
+                     ImVec2(size, size));
+}
+
+// The color the frame draws a key in with a coloring: its name's color if the model gives one, else the palette's.
+template <class S>
+EBGeometry::Vec3T<double>
+keyColor(const EBGeometry::Render::Viewer<S>& a_viewer,
+         const EBGeometry::RegionColoring     a_coloring,
+         const uint32_t                       a_key)
+{
+  using namespace EBGeometry;
+
+  Vec3T<double> color;
+
+  if (!a_viewer.names().colorOf(a_coloring, a_key, color)) {
+    const auto palette = Render::RenderDetail::palette<ShapePrecision<S>>(a_key);
+
+    color = Vec3T<double>(double(palette[0]), double(palette[1]), double(palette[2]));
+  }
+
+  return color;
+}
+
+// A step's heading: its number and title, its state as a colored dot (done, to do, waiting for an earlier step) with a
+// few words, and, given a_show, a toggle coloring the frame for the step.
+enum class StepState
+{
+  Done,
+  ToDo,
+  Waiting
+};
+
+inline bool
+stepHeading(const int a_number, const char* a_title, const StepState a_state, const std::string& a_status, bool* a_show)
+{
+  ImGui::Spacing();
+  ImGui::Spacing();
+
+  const ImVec4 colors[3] = {ImVec4(0.35F, 0.75F, 0.40F, 1.0F),
+                            ImVec4(0.95F, 0.65F, 0.20F, 1.0F),
+                            ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)};
+  const ImVec4 color     = colors[int(a_state)];
+  const float  font      = ImGui::GetFontSize();
+  const ImVec2 at        = ImGui::GetCursorScreenPos();
+
+  // The number in a circle, the color of its state.
+  ImDrawList* list = ImGui::GetWindowDrawList();
+
+  list->AddCircleFilled(
+    ImVec2(at.x + 0.6F * font, at.y + 0.5F * ImGui::GetTextLineHeight()), 0.6F * font, ImGui::GetColorU32(color));
+
+  const std::string number = std::to_string(a_number);
+  const ImVec2      wide   = ImGui::CalcTextSize(number.c_str());
+
+  list->AddText(ImVec2(at.x + 0.6F * font - 0.5F * wide.x, at.y),
+                ImGui::GetColorU32(ImVec4(0.1F, 0.1F, 0.1F, 1.0F)),
+                number.c_str());
+
+  ImGui::Dummy(ImVec2(1.4F * font, ImGui::GetTextLineHeight()));
+  ImGui::SameLine();
+  ImGui::TextUnformatted(a_title);
+  ImGui::SameLine();
+  ImGui::TextColored(color, "%s", a_status.c_str());
+
+  bool changed = false;
+
+  // The toggle on a line of its own, under the title, so that a narrow pane does not overlap them.
+  if (a_show != nullptr) {
+    ImGui::Indent(1.4F * font + ImGui::GetStyle().ItemSpacing.x);
+    ImGui::BeginDisabled(a_state == StepState::Waiting);
+    changed = ImGui::Checkbox("Show in frame", a_show);
+    ImGui::EndDisabled();
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip("Color the frame as the swatches here: each one, one color");
+    }
+
+    ImGui::Unindent(1.4F * font + ImGui::GetStyle().ItemSpacing.x);
+  }
+
+  ImGui::Separator();
+
+  return changed;
+}
+
+// A surface group made, named, and picked to be added to: the piece a_piece picked and every surface between its two
+// regions added (an interface: no click in the frame needed). The viewer's own prompt for the name is given a_name.
+// Returns the group's index.
+template <class S>
+uint32_t
+newGroup(EBGeometry::Render::Viewer<S>& a_viewer, const std::string& a_name)
 {
   using namespace EBGeometry;
 
   a_viewer.act(Render::PanelAction::NewGroup);
+  a_viewer.text(a_name);
+  a_viewer.key(Render::Key::Enter, Render::Modifiers());
 
-  if (!a_name.empty()) {
-    a_viewer.text(a_name);
-  }
-
-  a_viewer.key(a_name.empty() ? Render::Key::Escape : Render::Key::Enter, Render::Modifiers());
-
-  const uint32_t    group = a_viewer.selection().m_currentGroup;
-  const std::string name  = a_viewer.names().surfaceGroup(group, false);
-
-  PanelsDetail::startRenaming("group " + std::to_string(group), name);
+  return a_viewer.selection().m_currentGroup;
 }
 
-// The active domain as a tree: its subdomains (the regions it computes in), its surface groups (each with what it holds,
-// the current one the one added to), the couplings, and what the domain does not cover yet (regions in no subdomain,
-// surfaces in no group); then what is picked and how to add it to the current group. A click on a subdomain or a group
-// highlights it in the frame; each row's menu has the rest. Properties are shown as the model writes them. A model with
-// no domain names here the one its first surface group makes (Session::m_newDomain).
+// A name for a boundary's condition: its two regions' names, as the model writes them, joined (left_outside).
+inline std::string
+conditionName(const std::string& a_first, const std::string& a_second)
+{
+  return validName(a_first + "_" + a_second);
+}
+
+// The Domain mode: the active domain made in four steps, each with its state. (1) Where it computes: each region, in a
+// subdomain or not (made one with a click). (2) Its boundaries: each pair of regions with surfaces between them that
+// the domain touches, in words ("left's outer surface", "contact: left and right"), with the condition (surface group)
+// holding them, or a click to give them one, new or existing. (3) Its conditions: the surface groups, each with its
+// values. (4) What is left to do. A click on a row shows it in the details, where it is named and given values. Each
+// row's swatch is the color the frame draws it in when the step is shown in the frame. Picking surfaces in the frame
+// to add them, for groups that are not one boundary each, is folded under the conditions.
 template <class S>
 void
 domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
            const ModelPanes&                        a_model,
            Session&                                 a_session,
-           DomainChoice&                            a_choice,
+           DomainView&                              a_view,
            const std::function<void(const Build&)>& a_build)
 {
   using namespace EBGeometry;
@@ -2211,44 +2460,22 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     ImGui::PopStyleColor();
   };
 
-  // The domain: chosen among several; what the model writes of it, found by name.
-  const uint32_t     numDomains = names.getNumDomains();
-  const uint32_t     active     = names.getActiveDomain();
-  const std::string  domainName = active < numDomains ? names.domainName(active) : std::string();
-  const DomainPanes* written    = nullptr;
+  // A region's name as the model writes it (the outside's is outside), or "" for one the scene does not list.
+  const auto regionName = [&a_model](const uint32_t a_region) {
+    return a_region == 0U                         ? std::string("outside")
+           : a_region <= a_model.m_regions.size() ? a_model.m_regions[a_region - 1U].first
+                                                  : std::string();
+  };
+
+  // The domain: its name (typed, while the model has none), or chosen among several.
+  const uint32_t    numDomains = names.getNumDomains();
+  const uint32_t    active     = names.getActiveDomain();
+  const std::string domainName = active < numDomains ? names.domainName(active) : std::string();
+
+  const DomainPanes* written = nullptr;
 
   for (const DomainPanes& domain : a_model.m_domains) {
     written = (domain.m_name == domainName) ? &domain : written;
-  }
-
-  if (numDomains > 1U) {
-    std::vector<std::string> domains;
-
-    for (uint32_t d = 0; d < numDomains; d++) {
-      domains.push_back(names.domainName(d));
-    }
-
-    int chosen = int(active);
-
-    ImGui::SetNextItemWidth(-1.0F);
-
-    if (PanelsDetail::combo("##domain", chosen, domains, "Domain: ")) {
-      a_viewer.act(Render::PanelAction::SelectDomain, uint32_t(chosen));
-    }
-  }
-  else {
-    PanelsDetail::heading(numDomains == 1U ? ("Domain: " + domainName).c_str() : "Domain");
-  }
-
-  // A model with no domain: the name its domain is written under, with its first surface group.
-  if (numDomains == 0U) {
-    hint("The model has no domain yet: what a computation runs on, its subdomains and its surface groups. It is "
-         "written under this name with the first surface group:");
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Name");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(-1.0F);
-    PanelsDetail::inputString("##new domain", a_session.m_newDomain);
   }
 
   // An owner's properties in words, as the model writes them ("" when it writes none).
@@ -2259,273 +2486,116 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     return owner != nullptr ? owner->text() : std::string();
   };
 
-  // A region's name as the model writes it (the outside's is outside), or "" for one the scene does not list.
-  const auto regionName = [&a_model](const uint32_t a_region) {
-    return a_region == 0U                         ? std::string("outside")
-           : a_region <= a_model.m_regions.size() ? a_model.m_regions[a_region - 1U].first
-                                                  : std::string();
-  };
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Domain");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(-1.0F);
+
+  if (numDomains > 1U) {
+    std::vector<std::string> domains;
+
+    for (uint32_t d = 0; d < numDomains; d++) {
+      domains.push_back(names.domainName(d));
+    }
+
+    int chosen = int(active);
+
+    if (PanelsDetail::combo("##domain", chosen, domains)) {
+      a_viewer.act(Render::PanelAction::SelectDomain, uint32_t(chosen));
+
+      a_view.choose(DomainView::Kind::None, "");
+    }
+  }
+  else if (numDomains == 1U) {
+    ImGui::TextUnformatted(domainName.c_str());
+  }
+  else {
+    PanelsDetail::inputString("##new domain", a_session.m_newDomain);
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("The model has no domain yet: what one computation runs on. It is written under this name "
+                        "with its first subdomain");
+    }
+  }
+
+  hint("What one computation runs on: where it computes, its boundaries, and the conditions on them.");
 
   // The domain an edit of its subdomains goes into: the active one, or the one a model with none is given.
   const std::string domainOfEdits = numDomains > 0U ? domainName : a_session.m_newDomain;
 
-  const ImGuiTreeNodeFlags branch = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
+  // Show a coloring in the frame, or go back to the one before.
+  const auto showColoring = [&](const bool a_on, const RegionColoring a_coloring) {
+    Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
 
-  // The subdomains: each with its regions; a click highlights its surfaces.
-  if (ImGui::TreeNodeEx("subdomains", branch, "Subdomains (%u)", setup.getNumSubdomains())) {
-    if (setup.getNumSubdomains() == 0U) {
-      hint("None: the domain computes in no region yet. A subdomain lists the regions it computes in, written in the "
-           "model's text as subdomain <name> = <regions>.");
+    if (a_on && !a_view.m_showBoundaries && !a_view.m_showConditions) {
+      a_view.m_before = settings.m_regions.m_coloring;
     }
 
-    for (uint32_t d = 0; d < setup.getNumSubdomains(); d++) {
-      uint64_t    mask = 0;
-      std::string list;
+    settings.m_regions.m_coloring = a_on ? a_coloring : a_view.m_before;
 
-      for (const uint32_t k : setup.getRegions(d)) {
-        mask |= (k < 64U) ? (uint64_t(1) << k) : uint64_t(0);
-        list += (list.empty() ? "" : ", ") + names.region(k, false);
-      }
+    a_viewer.setSettings(settings);
+  };
 
-      ImGui::PushID(int(d));
+  // (1) Where it computes: the object's regions (the outside first), each in a subdomain or not.
+  uint32_t computed = 0;
 
-      const std::string row = names.subdomain(d, false) + ":  " + list;
-      const bool        lit = mask != 0U && regions.m_highlightRegions == mask;
+  for (uint32_t k = 1; k < numRegions; k++) {
+    computed += setup.computesIn(k) ? 1U : 0U;
+  }
 
-      ImGui::TreeNodeEx("##subdomain",
-                        ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen |
-                          ImGuiTreeNodeFlags_SpanAvailWidth | (lit ? ImGuiTreeNodeFlags_Selected : 0),
-                        "%s",
-                        row.c_str());
+  stepHeading(1,
+              "Where it computes",
+              computed > 0U ? StepState::Done : StepState::ToDo,
+              computed > 0U ? std::to_string(computed) + " of " + std::to_string(numRegions - 1U) + " regions"
+                            : std::string("no region yet"),
+              nullptr);
 
-      if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
-        a_viewer.act(Render::PanelAction::HighlightSubdomain, d);
+  if (computed == 0U) {
+    hint("A subdomain is a region (or several) the computation runs in. Make one for each region it computes in.");
+  }
 
-        a_choice = DomainChoice{DomainChoice::Kind::Subdomain, names.subdomain(d, false)};
-      }
+  for (uint32_t k = 0; k < numRegions; k++) {
+    const std::string name      = regionName(k);
+    const uint32_t    subdomain = setup.subdomainOf(k);
+    const bool        in        = subdomain != Subdomains::None;
 
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip(
-          "Click: highlight its surfaces in the frame (again: stop), and its properties in the details; "
-          "right-click: more");
-      }
-
-      if (ImGui::BeginPopupContextItem("subdomain menu")) {
-        if (ImGui::MenuItem("Hide its regions, or show them")) {
-          a_viewer.act(Render::PanelAction::HideSubdomain, d);
-        }
-
-        if (ImGui::MenuItem("Show only its regions")) {
-          a_viewer.act(Render::PanelAction::OnlySubdomain, d);
-        }
-
-        if (ImGui::MenuItem("Show every region")) {
-          a_viewer.act(Render::PanelAction::ShowAllRegions);
-        }
-
-        ImGui::EndPopup();
-      }
-
-      const std::string properties = propertiesOf(false, names.subdomain(d, false));
-
-      if (!properties.empty()) {
-        ImGui::Indent();
-        hint(properties.c_str());
-        ImGui::Unindent();
-      }
-
-      ImGui::PopID();
+    // The outside is listed only when it is computed in (a flow around an object).
+    if (k == 0U && !in) {
+      continue;
     }
 
-    ImGui::TreePop();
-  }
+    ImGui::PushID(int(k));
 
-  // What changes the groups or their entries (taking one out, copying, deleting) is done once they are drawn: the
-  // loops below read the setup it changes.
-  std::vector<std::pair<Render::PanelAction, uint32_t>> later;
+    // The region's color as the Regions mode shows it: its own, else its material's (the palette's by material).
+    const uint32_t material = names.materialOf(k);
+    Vec3T<double>  color;
 
-  // The surface groups: each a branch with its state (shown, faded, hidden), its name (renamed in place) and its
-  // properties, and under it what it holds.
-  const bool groupsOpen =
-    ImGui::TreeNodeEx("groups", branch | ImGuiTreeNodeFlags_AllowOverlap, "Surface groups (%u)", numGroups);
-
-  ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ImGui::CalcTextSize("+ New").x -
-                  2.0F * ImGui::GetStyle().FramePadding.x);
-
-  if (ImGui::SmallButton("+ New")) {
-    newGroupInPlace(a_viewer);
-  }
-
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-    ImGui::SetTooltip("Start a surface group and name it; it becomes the one surfaces are added to");
-  }
-
-  if (groupsOpen) {
-    if (numGroups == 0U) {
-      hint("None yet. A surface group names a set of surfaces, those a solver gives one boundary condition: start one "
-           "with + New, click surfaces in the model, and add them to it.");
+    if (!names.colorOf(RegionColoring::Region, k, color)) {
+      color = material != RegionNames::None ? keyColor(a_viewer, RegionColoring::Material, material)
+                                            : keyColor(a_viewer, RegionColoring::Region, k);
     }
 
-    for (uint32_t g = 0; g < numGroups; g++) {
-      ImGui::PushID(int(g));
+    swatch("##region", color);
+    ImGui::SameLine();
 
-      const bool current = g == selection.m_currentGroup;
-      const bool open    = ImGui::TreeNodeEx(
-        "##group", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_AllowOverlap);
+    const std::string label =
+      names.region(k, false) + (in ? "   subdomain " + names.subdomain(subdomain, false) : std::string());
+    const bool chosen =
+      in && a_view.m_kind == DomainView::Kind::Subdomain && a_view.m_name == names.subdomain(subdomain, false);
 
-      ImGui::SameLine();
-
-      // Shown, faded or hidden: a click steps to the next.
-      const char* state = regions.isSurfaceGroupHidden(g)        ? "Hidden"
-                          : regions.isSurfaceGroupSeenThrough(g) ? "Faded "
-                                                                 : "Shown ";
-
-      if (ImGui::SmallButton(state)) {
-        a_viewer.act(Render::PanelAction::HideGroup, g);
+    if (in) {
+      if (ImGui::Selectable(label.c_str(), chosen)) {
+        a_view.choose(DomainView::Kind::Subdomain, names.subdomain(subdomain, false));
       }
-
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip("Shown, faded or hidden in the frame: click for the next");
-      }
-
-      ImGui::SameLine();
-
-      // The name: a click makes it the current group (the one added to) and highlights it; a double-click renames it.
-      const std::string key     = "group " + std::to_string(g);
-      bool              clicked = false;
-
-      ImGui::PushID("name");
-
-      if (const auto renamed = PanelsDetail::renamable(group(g), key, current, clicked)) {
-        if (a_choice.m_kind == DomainChoice::Kind::Group && a_choice.m_name == group(g)) {
-          a_choice.m_name = *renamed;
-        }
-
-        a_viewer.act(Render::PanelAction::RenameGroup, g);
-        a_viewer.text(*renamed);
-        a_viewer.key(Render::Key::Enter, Render::Modifiers());
-      }
-
-      if (clicked) {
-        if (!current) {
-          a_viewer.act(Render::PanelAction::CurrentGroup, g);
-        }
-
-        a_choice = DomainChoice{DomainChoice::Kind::Group, group(g)};
-      }
-
-      if (ImGui::BeginPopupContextItem("group menu")) {
-        if (ImGui::MenuItem("Rename")) {
-          PanelsDetail::startRenaming(key, group(g));
-        }
-
-        if (ImGui::MenuItem("Copy")) {
-          later.emplace_back(Render::PanelAction::CopyGroup, g);
-        }
-
-        if (ImGui::MenuItem("Delete")) {
-          later.emplace_back(Render::PanelAction::DeleteGroup, g);
-        }
-
-        ImGui::EndPopup();
-      }
-
-      ImGui::PopID();
-
-      if (open) {
-        const std::string properties = propertiesOf(true, group(g));
-
-        if (!properties.empty()) {
-          hint(properties.c_str());
-        }
-
-        bool holds = false;
-
-        for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
-          if (setup.getSurfaceGroupOfSelector(i) != g) {
-            continue;
-          }
-
-          holds = true;
-
-          ImGui::PushID("entry");
-          ImGui::PushID(int(i));
-
-          if (ImGui::SmallButton("x")) {
-            later.emplace_back(Render::PanelAction::RemoveSelector, i);
-          }
-
-          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-            ImGui::SetTooltip("Take this entry out of the group");
-          }
-
-          ImGui::SameLine();
-          ImGui::TextWrapped("%s", selectorText(setup.getSelector(i), names).c_str());
-          ImGui::PopID();
-          ImGui::PopID();
-        }
-
-        if (!holds) {
-          hint("Empty: pick surfaces in the model and add them below");
-        }
-
-        ImGui::TreePop();
-      }
-
-      ImGui::PopID();
     }
-
-    ImGui::TreePop();
-  }
-
-  for (const auto& [action, index] : later) {
-    a_viewer.act(action, index);
-  }
-
-  // The couplings of the model's domains, as written.
-  if (ImGui::TreeNodeEx(
-        "couplings", ImGuiTreeNodeFlags_SpanAvailWidth, "Couplings (%zu)", a_model.m_couplings.size())) {
-    if (a_model.m_couplings.empty()) {
-      hint("None: a coupling joins a subdomain or a surface group of one domain to one of another, written in the "
-           "model's text.");
-    }
-
-    for (const std::string& coupling : a_model.m_couplings) {
-      ImGui::Bullet();
-      ImGui::TextWrapped("%s", coupling.c_str());
-    }
-
-    ImGui::TreePop();
-  }
-
-  // What the domain does not cover: the regions in no subdomain, each made one with a click; the pieces of surface in
-  // no group, by the two regions they lie between, each made a new group or added to the current one with a click (the
-  // piece picked, and every surface between its two regions added: an interface, which needs no click in the frame,
-  // even where it is hidden inside the object).
-  if (ImGui::TreeNodeEx("not covered", branch, "Not covered")) {
-    bool regionsOut = false;
-
-    for (uint32_t k = 0; k < numRegions; k++) {
-      if (setup.computesIn(k)) {
-        continue;
-      }
-
-      const std::string name = regionName(k);
-
-      if (!regionsOut) {
-        ImGui::TextUnformatted("Regions in no subdomain");
-
-        regionsOut = true;
-      }
-
-      ImGui::PushID(int(k));
-      ImGui::Bullet();
-      ImGui::TextUnformatted(names.region(k, false).c_str());
+    else {
+      // Not computed in: its name grayed, and the button that makes it a subdomain.
+      ImGui::TextDisabled("%s", names.region(k, false).c_str());
 
       if (!name.empty()) {
         ImGui::SameLine();
 
-        if (ImGui::SmallButton("Make a subdomain")) {
+        if (ImGui::SmallButton("+ Compute here")) {
           Build build;
 
           build.m_action = Build::Action::AddSubdomain;
@@ -2534,268 +2604,301 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
           build.m_value  = name;
 
           a_build(build);
+          a_view.choose(DomainView::Kind::Subdomain, name);
         }
 
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-          ImGui::SetTooltip("The domain computes in it: a subdomain of this region, named after it, in domain %s",
-                            domainOfEdits.c_str());
+          ImGui::SetTooltip("A subdomain of this region, named after it, in domain %s", domainOfEdits.c_str());
         }
       }
-
-      ImGui::PopID();
     }
 
-    if (!regionsOut) {
-      ImGui::TextUnformatted("Every region is in a subdomain");
-    }
+    ImGui::PopID();
+  }
 
-    // The viewer's list of pieces (turned on here): each row "    <surface>, between <a> and <b>: <coverage>", a
-    // click on a found one picking it. The rows in no group are gathered by their two regions.
-    struct Pair
-    {
-      std::string m_between;
-      uint32_t    m_piece = 0;
-      bool        m_found = false;
-    };
+  // (2) Its boundaries: the surfaces between two regions, at least one of them computed in.
+  const std::vector<Boundary> boundaries = boundariesOf(a_viewer, numRegions);
 
-    const std::vector<Render::PanelRow> rows = a_viewer.panel();
+  uint32_t open = 0;
 
-    std::vector<Pair>        pairs;
-    std::vector<std::string> summary;
-    bool                     hidden = false;
-    bool                     inside = false;
-    bool                     next   = false;
+  for (const Boundary& b : boundaries) {
+    open += b.m_covered ? 0U : 1U;
+  }
 
-    for (const Render::PanelRow& row : rows) {
-      if (!row.m_text.empty() && row.m_text.front() != ' ') {
-        inside = row.m_text.rfind("Pieces of surface", 0) == 0;
+  const StepState   boundariesState  = computed == 0U ? StepState::Waiting
+                                       : open == 0U   ? StepState::Done
+                                                      : StepState::ToDo;
+  const std::string boundariesStatus = computed == 0U ? std::string("after step 1")
+                                       : open == 0U   ? std::string("each has a condition")
+                                                      : std::to_string(open) + " without a condition";
 
-        continue;
+  if (stepHeading(2, "Its boundaries", boundariesState, boundariesStatus, &a_view.m_showBoundaries)) {
+    showColoring(a_view.m_showBoundaries, RegionColoring::Interface);
+
+    a_view.m_showConditions = false;
+  }
+
+  if (computed == 0U) {
+    hint("Its boundaries are the surfaces of the regions it computes in: they show once it computes somewhere.");
+  }
+  else {
+    hint("Each surface where the computation meets something else, and the condition on it.");
+
+    for (std::size_t i = 0; i < boundaries.size(); i++) {
+      const Boundary& b = boundaries[i];
+
+      ImGui::PushID(int(2000U + i));
+
+      swatch("##boundary",
+             keyColor(a_viewer, RegionColoring::Interface, RegionSettings::interfaceKey(b.m_first, b.m_second)));
+      ImGui::SameLine();
+
+      const bool chosen =
+        a_view.m_kind == DomainView::Kind::Boundary && a_view.m_first == b.m_first && a_view.m_second == b.m_second;
+      if (ImGui::Selectable(b.m_words.c_str(), chosen, ImGuiSelectableFlags_AllowOverlap)) {
+        a_view.choose(DomainView::Kind::Boundary, b.m_words);
+        a_view.m_first  = b.m_first;
+        a_view.m_second = b.m_second;
+        a_view.m_piece  = b.m_piece;
+        a_view.m_found  = b.m_found;
       }
 
-      if (!inside) {
-        continue;
+      if (b.m_covered) {
+        ImGui::Indent();
+        ImGui::TextDisabled("condition: %s", b.m_group.c_str());
+        ImGui::Unindent();
       }
+      else {
+        ImGui::Indent();
 
-      for (const Render::PanelSpan& span : row.m_spans) {
-        // The list's button reads List while it is hidden, Hide list while it is shown.
-        if (span.m_action == Render::PanelAction::ListPieces) {
-          hidden = row.m_text.find("Hide list") == std::string::npos;
+        if (!b.m_group.empty()) {
+          ImGui::TextColored(ImVec4(0.95F, 0.65F, 0.20F, 1.0F), "split: %s of it in a condition", b.m_group.c_str());
         }
 
-        next = next || span.m_action == Render::PanelAction::NextUnassigned;
-      }
+        if (b.m_found) {
+          if (ImGui::SmallButton("+ New condition")) {
+            a_viewer.act(Render::PanelAction::PickPiece, b.m_piece);
 
-      const size_t between = row.m_text.find(", between ");
-      const size_t colon   = row.m_text.rfind(": ");
+            const uint32_t made =
+              newGroup(a_viewer,
+                       b.m_first == 0U ? conditionName(regionName(b.m_second), "outer")
+                                       : conditionName(regionName(b.m_first), regionName(b.m_second)));
 
-      if (row.m_text.rfind("    ", 0) == 0 && between != std::string::npos && colon != std::string::npos &&
-          colon > between) {
-        const std::string coverage = row.m_text.substr(colon + 2U);
+            a_viewer.act(Render::PanelAction::AddInterface);
+            a_view.choose(DomainView::Kind::Group, group(made));
+          }
 
-        if (coverage.rfind("none", 0) != 0 && coverage.rfind("partly", 0) != 0) {
-          continue;
-        }
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("A condition (surface group) of its own for these surfaces, named after the two regions; "
+                              "give it values in the details");
+          }
 
-        const std::string pair = row.m_text.substr(between + 10U, colon - between - 10U);
-        const bool     found   = !row.m_spans.empty() && row.m_spans.front().m_action == Render::PanelAction::PickPiece;
-        const uint32_t piece   = found ? row.m_spans.front().m_value : 0U;
-        bool           known   = false;
+          if (numGroups > 0U) {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(10.0F * ImGui::GetFontSize());
 
-        for (Pair& p : pairs) {
-          if (p.m_between == pair) {
-            known = true;
+            if (ImGui::BeginCombo("##add to", "Add to ...")) {
+              for (uint32_t g = 0; g < numGroups; g++) {
+                if (ImGui::Selectable(group(g).c_str())) {
+                  a_viewer.act(Render::PanelAction::CurrentGroup, g);
+                  a_viewer.act(Render::PanelAction::PickPiece, b.m_piece);
+                  a_viewer.act(Render::PanelAction::AddInterface);
+                }
+              }
 
-            if (!p.m_found && found) {
-              p = Pair{pair, piece, true};
+              ImGui::EndCombo();
             }
           }
         }
-
-        if (!known) {
-          pairs.push_back(Pair{pair, piece, found});
-        }
-      }
-      else if (row.m_spans.empty() && row.m_text.find_first_not_of(' ') != std::string::npos &&
-               row.m_text.rfind("    ", 0) != 0) {
-        summary.push_back(row.m_text.substr(row.m_text.find_first_not_of(' ')));
-      }
-    }
-
-    if (hidden) {
-      a_viewer.act(Render::PanelAction::ListPieces);
-    }
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Surfaces in no group");
-
-    // A domain gives conditions on the surfaces of the regions it computes in: with no subdomain, there are none yet.
-    if (setup.getNumSubdomains() == 0U) {
-      ImGui::Indent();
-      hint(
-        "Make a subdomain first: the surfaces a domain gives conditions on are those of the regions it computes in.");
-      ImGui::Unindent();
-
-      summary.clear();
-      pairs.clear();
-      next = false;
-    }
-
-    for (const std::string& line : summary) {
-      ImGui::Indent();
-      hint(line.c_str());
-      ImGui::Unindent();
-    }
-
-    for (std::size_t p = 0; p < pairs.size(); p++) {
-      ImGui::PushID(int(1000U + p));
-      ImGui::Bullet();
-      ImGui::TextWrapped("between %s", pairs[p].m_between.c_str());
-      ImGui::Indent();
-
-      if (pairs[p].m_found) {
-        if (ImGui::SmallButton("+ New group")) {
-          // Named after the two regions, as the language writes them: "metal (copper) and background" gives
-          // metal_background.
-          std::string suggested;
-          bool        skipping = false;
-
-          for (const char c : pairs[p].m_between) {
-            skipping = (c == '(') || (skipping && c != ')');
-            suggested += (skipping || c == ')') ? std::string() : std::string(1, c);
-          }
-
-          const size_t joint = suggested.find(" and ");
-
-          if (joint != std::string::npos) {
-            suggested = suggested.substr(0, joint) + "_" + suggested.substr(joint + 5U);
-          }
-
-          suggested.erase(std::remove(suggested.begin(), suggested.end(), ' '), suggested.end());
-
-          a_viewer.act(Render::PanelAction::PickPiece, pairs[p].m_piece);
-          newGroupInPlace(a_viewer, suggested);
-          a_viewer.act(Render::PanelAction::AddInterface);
-
-          a_choice = DomainChoice{DomainChoice::Kind::Group, group(a_viewer.selection().m_currentGroup)};
+        else {
+          hint("possible, but not found by the rays: not seen in the object");
         }
 
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-          ImGui::SetTooltip("A new surface group holding every surface between these two regions; name it in the tree");
-        }
-
-        if (haveGroup) {
-          ImGui::SameLine();
-
-          if (ImGui::SmallButton(("Add to " + group(selection.m_currentGroup)).c_str())) {
-            a_viewer.act(Render::PanelAction::PickPiece, pairs[p].m_piece);
-            a_viewer.act(Render::PanelAction::AddInterface);
-          }
-        }
-      }
-      else {
-        hint("possible, but not found by the rays: not seen in the object");
+        ImGui::Unindent();
       }
 
-      ImGui::Unindent();
       ImGui::PopID();
     }
 
-    if (next) {
-      if (ImGui::SmallButton("Next unassigned")) {
-        a_viewer.act(Render::PanelAction::NextUnassigned);
+    if (boundaries.empty()) {
+      hint("None found yet.");
+    }
+  }
+
+  // (3) Its conditions: the surface groups, each with its values; what changes them is done once they are drawn.
+  std::vector<std::pair<Render::PanelAction, uint32_t>> later;
+
+  const StepState conditionsState =
+    numGroups == 0U ? (computed == 0U ? StepState::Waiting : StepState::ToDo) : StepState::Done;
+  const std::string conditionsStatus = numGroups == 0U
+                                         ? std::string("none yet")
+                                         : std::to_string(numGroups) + (numGroups == 1U ? " condition" : " conditions");
+
+  if (stepHeading(3, "Its conditions", conditionsState, conditionsStatus, &a_view.m_showConditions)) {
+    showColoring(a_view.m_showConditions, RegionColoring::SurfaceGroup);
+
+    a_view.m_showBoundaries = false;
+  }
+
+  hint("A condition (a surface group) names surfaces and carries the values a solver reads on them: click one to "
+       "name it and give it values in the details.");
+
+  for (uint32_t g = 0; g < numGroups; g++) {
+    ImGui::PushID(int(3000U + g));
+
+    swatch("##group", keyColor(a_viewer, RegionColoring::SurfaceGroup, g));
+    ImGui::SameLine();
+
+    const bool        chosen     = a_view.m_kind == DomainView::Kind::Group && a_view.m_name == group(g);
+    const std::string properties = propertiesOf(true, group(g));
+    const char*       state      = regions.isSurfaceGroupHidden(g)        ? "  (hidden)"
+                                   : regions.isSurfaceGroupSeenThrough(g) ? "  (faded)"
+                                                                          : "";
+
+    if (ImGui::Selectable((group(g) + state).c_str(), chosen)) {
+      a_view.choose(DomainView::Kind::Group, group(g));
+
+      if (g != selection.m_currentGroup) {
+        a_viewer.act(Render::PanelAction::CurrentGroup, g);
+      }
+    }
+
+    if (ImGui::BeginPopupContextItem("group menu")) {
+      if (ImGui::MenuItem("Copy")) {
+        later.emplace_back(Render::PanelAction::CopyGroup, g);
       }
 
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip("Turn the camera to the next piece of surface in no group, and pick it");
+      if (ImGui::MenuItem("Delete")) {
+        later.emplace_back(Render::PanelAction::DeleteGroup, g);
+      }
+
+      ImGui::EndPopup();
+    }
+
+    ImGui::Indent();
+    hint(properties.empty() ? "no values yet" : properties.c_str());
+    ImGui::Unindent();
+    ImGui::PopID();
+  }
+
+  for (const auto& [action, index] : later) {
+    a_viewer.act(action, index);
+  }
+
+  // Groups made by pointing at surfaces in the frame (a group that is not one boundary).
+  if (ImGui::TreeNodeEx("by picking", ImGuiTreeNodeFlags_SpanAvailWidth, "Add surfaces by picking them in the frame")) {
+    if (ImGui::SmallButton("+ New condition")) {
+      const uint32_t made = newGroup(a_viewer, "condition" + std::to_string(numGroups + 1U));
+
+      a_view.choose(DomainView::Kind::Group, group(made));
+    }
+
+    if (!haveGroup) {
+      hint("Click surfaces in the model to pick them; make a condition to add them to.");
+    }
+    else {
+
+      if (selection.m_pieces.empty()) {
+        hint("Click a surface in the model to pick it (Ctrl + click picks several; ] and [ step the last out to the "
+             "levels above it and back)");
+      }
+      else {
+        ImGui::Text("Picked: %zu", selection.m_pieces.size());
+
+        for (std::size_t i = 0; i < selection.m_pieces.size(); i++) {
+          const SurfaceRef<ShapePrecision<S>>& piece = selection.m_pieces[i].m_piece;
+
+          ImGui::PushID("picked");
+          ImGui::PushID(int(i));
+
+          if (ImGui::SmallButton("x")) {
+            a_viewer.act(Render::PanelAction::Unpick, uint32_t(i));
+          }
+
+          ImGui::SameLine();
+
+          if (selection.m_pickRegions) {
+            ImGui::TextWrapped(
+              "%s", (names.region(selection.m_pieces[i].m_selector.m_regionA, false) + ", all its surfaces").c_str());
+          }
+          else {
+            ImGui::TextWrapped("%s, part %u, between %s and %s",
+                               names.surface(piece.m_surface, false).c_str(),
+                               piece.m_part,
+                               names.region(piece.m_ownerRegion, false).c_str(),
+                               names.region(piece.m_neighborRegion, false).c_str());
+          }
+
+          ImGui::PopID();
+          ImGui::PopID();
+        }
+
+        // What of it is added: the choice is kept between picks.
+        static int way = 0;
+
+        const std::vector<std::string> ways{
+          "What is picked", "All its parts", "Whole surfaces", "Their regions", "The interfaces"};
+        const Render::PanelAction actions[] = {Render::PanelAction::AddPicked,
+                                               Render::PanelAction::AddPiece,
+                                               Render::PanelAction::AddSurface,
+                                               Render::PanelAction::AddRegion,
+                                               Render::PanelAction::AddInterface};
+
+        if (ImGui::Button("Add")) {
+          a_viewer.act(actions[way]);
+        }
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("The interfaces").x + 2.0F * ImGui::GetFrameHeight());
+        PanelsDetail::combo("##way", way, ways);
+        ImGui::SameLine();
+        ImGui::Text("to %s", group(selection.m_currentGroup).c_str());
+
+        if (ImGui::SmallButton(("Remove them from " + group(selection.m_currentGroup)).c_str())) {
+          a_viewer.act(Render::PanelAction::RemovePiece);
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::SmallButton("Pick nothing")) {
+          a_viewer.act(Render::PanelAction::UnpickAll);
+        }
+      }
+
+      if (ImGui::SmallButton(("Add every surface in no group to " + group(selection.m_currentGroup)).c_str())) {
+        a_viewer.act(Render::PanelAction::AddRest);
       }
     }
 
     ImGui::TreePop();
   }
 
-  // What is picked, and how to add it to the current group.
-  PanelsDetail::heading("Picked");
+  // (4) What is left to do.
+  const bool        complete = computed > 0U && open == 0U && !boundaries.empty();
+  const std::string left     = computed == 0U ? std::string("make a subdomain (step 1)")
+                               : open > 0U    ? std::to_string(open) + " boundaries without a condition (step 2)"
+                                              : std::string();
 
-  if (!haveGroup) {
-    hint("Click surfaces in the model to pick them; start a surface group (+ New) to add them to.");
+  stepHeading(4, "Check", complete ? StepState::Done : StepState::ToDo, complete ? "complete" : "not yet", nullptr);
 
-    return;
+  if (complete) {
+    hint("Every boundary of the regions it computes in has a condition. File > Save writes it; ebgstudio check "
+         "confirms it.");
+  }
+  else {
+    ImGui::TextWrapped("Left to do: %s", left.empty() ? "find the boundaries (none found yet)" : left.c_str());
   }
 
-  {
-    ImGui::Spacing();
-
-    if (selection.m_pieces.empty()) {
-      hint("Click a surface in the model to pick it (Ctrl + click picks several; ] and [ step the last out to the "
-           "levels above it and back)");
-    }
-    else {
-      ImGui::Text("Picked: %zu", selection.m_pieces.size());
-
-      for (std::size_t i = 0; i < selection.m_pieces.size(); i++) {
-        const SurfaceRef<ShapePrecision<S>>& piece = selection.m_pieces[i].m_piece;
-
-        ImGui::PushID("picked");
-        ImGui::PushID(int(i));
-
-        if (ImGui::SmallButton("x")) {
-          a_viewer.act(Render::PanelAction::Unpick, uint32_t(i));
-        }
-
-        ImGui::SameLine();
-
-        if (selection.m_pickRegions) {
-          ImGui::TextWrapped(
-            "%s", (names.region(selection.m_pieces[i].m_selector.m_regionA, false) + ", all its surfaces").c_str());
-        }
-        else {
-          ImGui::TextWrapped("%s, part %u, between %s and %s",
-                             names.surface(piece.m_surface, false).c_str(),
-                             piece.m_part,
-                             names.region(piece.m_ownerRegion, false).c_str(),
-                             names.region(piece.m_neighborRegion, false).c_str());
-        }
-
-        ImGui::PopID();
-        ImGui::PopID();
-      }
-
-      // What of it is added: the choice is kept between picks.
-      static int way = 0;
-
-      const std::vector<std::string> ways{
-        "What is picked", "All its parts", "Whole surfaces", "Their regions", "The interfaces"};
-      const Render::PanelAction actions[] = {Render::PanelAction::AddPicked,
-                                             Render::PanelAction::AddPiece,
-                                             Render::PanelAction::AddSurface,
-                                             Render::PanelAction::AddRegion,
-                                             Render::PanelAction::AddInterface};
-
-      if (ImGui::Button("Add")) {
-        a_viewer.act(actions[way]);
-      }
-
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(ImGui::CalcTextSize("The interfaces").x + 2.0F * ImGui::GetFrameHeight());
-      PanelsDetail::combo("##way", way, ways);
-      ImGui::SameLine();
-      ImGui::Text("to %s", group(selection.m_currentGroup).c_str());
-
-      if (ImGui::SmallButton(("Remove them from " + group(selection.m_currentGroup)).c_str())) {
-        a_viewer.act(Render::PanelAction::RemovePiece);
-      }
-
-      ImGui::SameLine();
-
-      if (ImGui::SmallButton("Pick nothing")) {
-        a_viewer.act(Render::PanelAction::UnpickAll);
-      }
+  // Couplings, when the model has any: domains joined.
+  if (!a_model.m_couplings.empty() &&
+      ImGui::TreeNodeEx(
+        "couplings", ImGuiTreeNodeFlags_SpanAvailWidth, "Couplings (%zu)", a_model.m_couplings.size())) {
+    for (const std::string& coupling : a_model.m_couplings) {
+      ImGui::Bullet();
+      ImGui::TextWrapped("%s", coupling.c_str());
     }
 
-    if (ImGui::SmallButton(("Add every surface in no group to " + group(selection.m_currentGroup)).c_str())) {
-      a_viewer.act(Render::PanelAction::AddRest);
-    }
+    ImGui::TreePop();
   }
 }
 
@@ -2849,13 +2952,18 @@ glossaryPane()
        "region in no subdomain is excluded: the domain does not compute there."},
       {"Surface group",
        "A set of surfaces a domain gives one condition: an inlet, an outlet, a wall. A solver reads each group with "
-       "its properties (velocity = ...)."},
+       "its properties (velocity = ...). The Domain mode calls it a condition."},
+      {"Boundary",
+       "The surfaces between two regions, at least one of them computed in: a region's outer surface (it and the "
+       "outside), or the contact between two regions. The Domain mode lists each, with its condition."},
       {"Entry",
        "One line of what a surface group holds: a label, the surfaces between two regions or materials, a piece, or "
        "the remaining surfaces (those no other entry holds)."},
-      {"Current group", "The surface group that what is picked is added to: the one clicked last in the Domain tree."},
-      {"Not covered",
-       "What the domain still lacks: the regions in no subdomain, and the pieces of surface in no surface group."},
+      {"Current group",
+       "The condition (surface group) what is picked is added to: the one clicked last in the Domain mode."},
+      {"Check",
+       "The Domain mode's last step: what the domain still lacks, the regions in no subdomain and the boundaries with "
+       "no condition."},
       {"Coupling", "Two domains joined where they share a subdomain or a surface group (heat passing into a flow)."},
       {"Properties",
        "The keys and values a material, subdomain, surface group or coupling carries; their meaning is the solver's."}}},
