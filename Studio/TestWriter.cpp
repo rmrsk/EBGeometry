@@ -312,6 +312,40 @@ TEST_CASE("Writer: a subdomain is added after the domain's last, and a model wit
   CHECK(again.domain("flow").subdomainName(1) == "core");
 }
 
+TEST_CASE("Writer: a second domain is added empty at the end of the main file, and reads", "[Studio]")
+{
+  const std::string folder = copyOfWire("domain-add");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+
+  // A domain of a name the model has: nothing. Nor into a file the model does not read.
+  CHECK_FALSE(Studio::domainAddition(model, "flow", setupFile).has_value());
+  CHECK_FALSE(Studio::domainAddition(model, "heat", folder + "/other.ebg").has_value());
+
+  const auto added = Studio::domainAddition(model, "heat", setupFile);
+
+  REQUIRE(added.has_value());
+  CHECK(added->m_text == "\ndomain heat {\n}\n");
+
+  std::string text = Studio::readFile(setupFile).value_or("");
+
+  CHECK(added->m_begin == text.size());
+
+  text.replace(added->m_begin, added->m_end - added->m_begin, added->m_text);
+
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, text}}, {{setupFile, Studio::readFile(setupFile)}}));
+
+  // Both domains read; the new one is empty, and the first keeps its subdomains.
+  const auto again = Language::read<T>(setupFile, pool);
+
+  CHECK(again.getNumDomains() == model.getNumDomains() + 1U);
+  CHECK(again.domain("heat").getNumSubdomains() == 0U);
+  CHECK(again.domain("flow").getNumSubdomains() == model.domain("flow").getNumSubdomains());
+}
+
 TEST_CASE("Writer: a subdomain is taken out with its line, and the rest of the domain kept", "[Studio]")
 {
   const std::string folder = copyOfWire("subdomain-out");

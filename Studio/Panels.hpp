@@ -2167,6 +2167,10 @@ struct DomainView
   bool                       m_showConditions = false;
   EBGeometry::RegionColoring m_before         = EBGeometry::RegionColoring::Material;
 
+  // A domain made here: its name while it is typed, and the name to select once the model is read with it.
+  std::string m_newDomain;
+  std::string m_select;
+
   // Choose something to show in the details.
   void
   choose(const Kind a_kind, const std::string& a_name)
@@ -2352,8 +2356,8 @@ enum class StepState
 inline bool
 stepHeading(const int a_number, const char* a_title, const StepState a_state, const std::string& a_status, bool* a_show)
 {
-  ImGui::Spacing();
-  ImGui::Spacing();
+  // A wide gap between steps, so that each reads as its own block.
+  ImGui::Dummy(ImVec2(1.0F, 1.5F * ImGui::GetFontSize()));
 
   const ImVec4 colors[3] = {ImVec4(0.35F, 0.75F, 0.40F, 1.0F),
                             ImVec4(0.95F, 0.65F, 0.20F, 1.0F),
@@ -2486,10 +2490,25 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     return owner != nullptr ? owner->text() : std::string();
   };
 
+  // A domain made here, selected once the model is read with it.
+  if (!a_view.m_select.empty()) {
+    for (uint32_t d = 0; d < numDomains; d++) {
+      if (names.domainName(d) == a_view.m_select) {
+        a_viewer.act(Render::PanelAction::SelectDomain, d);
+        a_view.choose(DomainView::Kind::None, "");
+        a_view.m_select.clear();
+      }
+    }
+  }
+
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("Domain");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(-1.0F);
+
+  // Room for the button making another domain, once there is one.
+  const float plus = ImGui::GetFrameHeight();
+
+  ImGui::SetNextItemWidth(numDomains > 0U ? -(plus + ImGui::GetStyle().ItemSpacing.x) : -1.0F);
 
   if (numDomains > 1U) {
     std::vector<std::string> domains;
@@ -2515,6 +2534,73 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
       ImGui::SetTooltip("The model has no domain yet: what one computation runs on. It is written under this name "
                         "with its first subdomain");
+    }
+  }
+
+  // Another domain: another computation on the same model (electrostatics beside flow), with its own subdomains,
+  // boundaries and conditions.
+  if (numDomains > 0U) {
+    ImGui::SameLine();
+
+    if (ImGui::Button("+##new domain", ImVec2(plus, 0.0F))) {
+      a_view.m_newDomain = "domain" + std::to_string(numDomains + 1U);
+
+      ImGui::OpenPopup("new domain");
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("Another domain: another computation on the same model (electrostatics, flow, heat), with "
+                        "its own subdomains, boundaries and conditions");
+    }
+
+    if (ImGui::BeginPopup("new domain")) {
+      ImGui::TextUnformatted("A new domain");
+      hint("Another computation on the same model, e.g. electrostatics or flow. The combo above switches between "
+           "them; each has its own four steps.");
+
+      if (ImGui::IsWindowAppearing()) {
+        ImGui::SetKeyboardFocusHere();
+      }
+
+      ImGui::SetNextItemWidth(16.0F * ImGui::GetFontSize());
+
+      const bool entered =
+        PanelsDetail::inputString("##domain name", a_view.m_newDomain, ImGuiInputTextFlags_EnterReturnsTrue);
+
+      const std::string name  = validName(a_view.m_newDomain);
+      bool              taken = false;
+
+      for (uint32_t d = 0; d < numDomains; d++) {
+        taken = taken || names.domainName(d) == name;
+      }
+
+      if (taken) {
+        ImGui::TextColored(ImVec4(0.95F, 0.65F, 0.20F, 1.0F), "The model has a domain '%s'", name.c_str());
+      }
+
+      ImGui::BeginDisabled(name.empty() || taken);
+
+      if ((ImGui::Button("Make") || entered) && !name.empty() && !taken) {
+        Build build;
+
+        build.m_action = Build::Action::AddDomain;
+        build.m_name   = name;
+
+        a_build(build);
+
+        a_view.m_select = name;
+
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::EndDisabled();
+      ImGui::SameLine();
+
+      if (ImGui::Button("Cancel")) {
+        ImGui::CloseCurrentPopup();
+      }
+
+      ImGui::EndPopup();
     }
   }
 

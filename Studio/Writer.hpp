@@ -188,6 +188,29 @@ subdomainRemoval(const Language::Model<T>& a_model, const std::string& a_domain,
   return std::nullopt;
 }
 
+// An empty domain a_name at the end of the file a_file (the main file), or nothing when the model has a domain of that
+// name or does not read the file.
+template <class T>
+std::optional<Language::TextEdit>
+domainAddition(const Language::Model<T>& a_model, const std::string& a_name, const std::string& a_file)
+{
+  for (uint32_t d = 0; d < a_model.getNumDomains(); d++) {
+    if (a_model.domain(d).name() == a_name) {
+      return std::nullopt;
+    }
+  }
+
+  for (const Language::Syntax::File& f : a_model.sources()) {
+    if (f.m_name == a_file) {
+      const uint32_t end = uint32_t(f.m_text.size());
+
+      return Language::TextEdit{f.m_name, end, end, "\ndomain " + a_name + " {\n}\n"};
+    }
+  }
+
+  return std::nullopt;
+}
+
 template <class T>
 class Writer
 {
