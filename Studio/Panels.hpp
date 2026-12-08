@@ -2256,6 +2256,9 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
 
     bool holds = false;
 
+    // An entry taken out once the list is drawn: taking it out changes the selectors the loop reads.
+    uint32_t remove = SurfaceSelector::Any;
+
     for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
       if (setup.getSurfaceGroupOfSelector(i) != selection.m_currentGroup) {
         continue;
@@ -2268,7 +2271,7 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
       ImGui::PushID(int(i));
 
       if (ImGui::SmallButton("x")) {
-        a_viewer.act(Render::PanelAction::RemoveSelector, i);
+        remove = i;
       }
 
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
@@ -2279,6 +2282,10 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numR
       ImGui::TextWrapped("%s", selectorText(setup.getSelector(i), names).c_str());
       ImGui::PopID();
       ImGui::PopID();
+    }
+
+    if (remove != SurfaceSelector::Any) {
+      a_viewer.act(Render::PanelAction::RemoveSelector, remove);
     }
 
     if (!holds) {
