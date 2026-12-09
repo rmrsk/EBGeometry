@@ -445,7 +445,7 @@ public:
     m_picked = NoNode;
     m_anchor = NoNode;
 
-    // A shape just dropped into the frame: selected, so that the inspector shows its arguments to fine-tune.
+    // A shape just dropped into the frame: selected, so that the Tree mode shows its arguments to fine-tune.
     if (!m_selectNamed.empty()) {
       for (uint32_t n = 0; n < a_model.m_tree.size(); n++) {
         if ((", " + a_model.m_tree[n].m_names + ",").find(", " + m_selectNamed + ",") != std::string::npos) {
@@ -529,7 +529,7 @@ public:
           if (which == 2 && event.type == SDL_MOUSEBUTTONUP && m_rightHeld) {
             m_rightHeld = false;
 
-            if (m_mode == Mode::Create) {
+            if (m_mode == Mode::Create || m_mode == Mode::Tree) {
               this->pickAt(a_viewer, at, Render::Modifiers());
             }
 
@@ -722,8 +722,8 @@ public:
       if (picked != m_picked) {
         m_picked = picked;
 
-        // In the creator a click picks a whole body (Ctrl + click marks several, to combine); in Pick, the shape
-        // clicked.
+        // In the creator and the tree a click picks a whole body (Ctrl + click marks several, to combine); in Pick,
+        // the shape clicked.
         if (picked < a_model.m_tree.size() && m_mode != Mode::Labels && m_mode != Mode::Domain) {
           const uint32_t body = this->bodyOf(a_model, picked);
 
@@ -1453,7 +1453,7 @@ private:
   }
 
   // The Create menu: shapes by family (each a new body in the scene), a mesh from a file, a param. Combining and the
-  // operations on a node are in the creator and in the tree's menu (a right click).
+  // operations on a node are in the creator, the Node menu and the tree's menu (a right click).
   void
   createMenu()
   {
@@ -1655,12 +1655,12 @@ private:
     }
   }
 
-  // The Delete key: in Create, what the node menu's Delete takes out; in Domain, the surface group added to.
+  // The Delete key: in Create and Tree, what the node menu's Delete takes out; in Domain, the surface group added to.
   template <class S>
   void
   deleteKey(EBGeometry::Render::Viewer<S>& a_viewer)
   {
-    if (m_mode == Mode::Create) {
+    if (m_mode == Mode::Create || m_mode == Mode::Tree) {
       this->deleteNodes();
     }
     else if (m_mode == Mode::Domain) {
@@ -2600,6 +2600,34 @@ private:
       ImGui::EndMenu();
     }
 
+    // The selected node's menu, as a right click on it in the tree or the frame gives, and where to see it.
+    if (ImGui::BeginMenu("Node")) {
+      const bool selected = m_panes != nullptr && m_node < m_panes->m_tree.size();
+
+      if (!selected) {
+        ImGui::TextDisabled("Select a node in the tree or a body in the frame");
+      }
+
+      this->operationMenus(selected);
+
+      ImGui::Separator();
+
+      if (ImGui::MenuItem("Edit in the tree", "Ctrl+3", false, selected)) {
+        m_mode         = Mode::Tree;
+        m_showOutliner = true;
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("The Tree mode, with the node's arguments in the details");
+      }
+
+      if (ImGui::MenuItem("Show in the text", nullptr, false, selected && m_panes->m_tree[m_node].m_line > 0U)) {
+        select(m_panes->m_tree, m_node);
+      }
+
+      ImGui::EndMenu();
+    }
+
     if constexpr (hasRegionVisibility<S>) {
       if (ImGui::BeginMenu("Model")) {
         const bool regions = m_panes != nullptr && !m_panes->m_empty && !m_panes->m_tree.empty() &&
@@ -2758,21 +2786,23 @@ private:
     return 2.4F * ImGui::GetFontSize();
   }
 
-  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 7). Choosing the mode shown hides the panel;
+  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 8). Choosing the mode shown hides the panel;
   // choosing any mode shows it.
   void
   activityBar(const float a_height)
   {
     static const char* const titles[] = {
       "Parameters (Ctrl+1): the model's parameters",
-      "Create (Ctrl+2): shapes, combinations and operations, over the CSG tree; a click picks a body",
-      "Regions (Ctrl+3): the regions and their materials, over the CSG tree; a click picks a region",
-      "Domain (Ctrl+4): the subdomains, the surface groups and the couplings, and what is not covered yet; a click picks "
+      "Create (Ctrl+2): new shapes and combinations, and operations applied to the selected node; a click picks a body",
+      "Tree (Ctrl+3): the CSG tree, and the selected node's arguments and operations, where a shape is edited; a click "
+      "picks a body",
+      "Regions (Ctrl+4): the regions and their materials, over the CSG tree; a click picks a region",
+      "Domain (Ctrl+5): the subdomains, the surface groups and the couplings, and what is not covered yet; a click picks "
       "a part of a surface",
-      "Labels (Ctrl+5): names for surfaces and their faces (an inlet), which conditions select; a click picks a "
+      "Labels (Ctrl+6): names for surfaces and their faces (an inlet), which conditions select; a click picks a "
       "surface to label",
-      "View (Ctrl+6): how the frame is rendered (the look, the light, the camera) and the exploded view",
-      "Analyze (Ctrl+7): the section plane and the field on it, the grid lines and rulers, and the probe"};
+      "View (Ctrl+7): how the frame is rendered (the look, the light, the camera) and the exploded view",
+      "Analyze (Ctrl+8): the section plane and the field on it, the grid lines and rulers, and the probe"};
 
     const float side = activityWidth();
 
@@ -2831,7 +2861,8 @@ private:
     ImGui::EndChild();
   }
 
-  // The left panel, by the mode chosen: the creator or the regions over the CSG tree, the params, the view's settings.
+  // The left panel, by the mode chosen: the creator, the CSG tree, the regions over the CSG tree, the params, the view's
+  // settings.
   template <class S>
   void
   leftPanel(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
@@ -2854,14 +2885,25 @@ private:
     }
 
     switch (m_mode) {
-    case Mode::Create:
+    case Mode::Create: {
+      ImGui::BeginChild("creator");
+      this->creatorPane();
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Tree: {
+      PanelsDetail::heading("CSG tree");
+      ImGui::BeginChild("tree");
+      this->treeTab(a_model);
+      ImGui::EndChild();
+
+      break;
+    }
     case Mode::Regions: {
       ImGui::BeginChild("upper", ImVec2(0.0F, m_upper));
 
-      if (m_mode == Mode::Create) {
-        this->creatorPane();
-      }
-      else if constexpr (hasRegionVisibility<S>) {
+      if constexpr (hasRegionVisibility<S>) {
         // The regions, each with its material chosen in its row; then the materials and their properties.
         regionsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote, [&](const uint32_t a_region) {
           if (a_model.m_overlay && a_region >= 1U && a_region <= a_model.m_regions.size()) {
@@ -3351,11 +3393,11 @@ private:
 
         if (combine && marked < 2) {
           enabled = false;
-          why     = "Ctrl + click two or more bodies, in the model or the tree, to combine them";
+          why     = "Ctrl + click two or more bodies, in the frame or the Tree mode, to combine them";
         }
         else if (wraps && !selected) {
           enabled = false;
-          why     = "Select a node in the tree to " + std::string(spec.m_name) + " it";
+          why     = "Select a body in the frame, or a node in the Tree mode, to " + std::string(spec.m_name) + " it";
         }
 
         if (i % size_t(perRow) != 0) {
@@ -3943,8 +3985,8 @@ private:
       }
     }
 
-    // The marked bodies, combined into one: in the creator, along the frame's foot.
-    if (m_mode == Mode::Create && m_marked.size() + m_ticked.size() >= 2U) {
+    // The marked bodies, combined into one: in the creator and the tree, along the frame's foot.
+    if ((m_mode == Mode::Create || m_mode == Mode::Tree) && m_marked.size() + m_ticked.size() >= 2U) {
       const std::string count     = std::to_string(m_marked.size() + m_ticked.size()) + " bodies:";
       const char*       ops[3][2] = {{"Union", "union"}, {"Subtract", "difference"}, {"Intersect", "intersection"}};
       const float       spacing   = ImGui::GetStyle().ItemSpacing.x;
@@ -3993,7 +4035,7 @@ private:
       }
     }
 
-    // A right click: in Create, the menu of the body it picked; in every mode, what to pick at that point (and from
+    // A right click: in Create and Tree, the menu of the body it picked; in every mode, what to pick at that point (and from
     // then on, until the mode changes), and the viewer's probe there.
     if (m_frameMenu) {
       m_frameMenu = false;
@@ -4002,7 +4044,7 @@ private:
     }
 
     if (ImGui::BeginPopup("frame menu")) {
-      if (m_mode == Mode::Create && !a_viewer.selection().m_pieces.empty()) {
+      if ((m_mode == Mode::Create || m_mode == Mode::Tree) && !a_viewer.selection().m_pieces.empty()) {
         this->operationMenus(m_node < a_model.m_tree.size());
         ImGui::Separator();
       }
@@ -4831,8 +4873,8 @@ private:
     return m_showInspector && m_mode != Mode::View && m_mode != Mode::Analyze;
   }
 
-  // The selected node: what it does, its names, where it is written, and with a_edit (the Create mode, where shapes
-  // are edited), its call's arguments and its operations.
+  // The selected node: what it does, its names, where it is written, and with a_edit (the Tree mode, where shapes are
+  // edited), its call's arguments and its operations.
   void
   selectedNode(const ModelPanes& a_model, const bool a_edit = true)
   {
@@ -4880,7 +4922,8 @@ private:
     }
   }
 
-  // The details panel: what is selected in the mode shown. Create, the tile's form and the selected node; Regions, the
+  // The details panel: what is selected in the mode shown. Create, the tile's form; Tree, the selected node, edited;
+  // Regions, the
   // material or the region chosen; Domain and Labels, the selected node and what is picked; Parameters, the param's
   // form.
   template <class S>
@@ -4889,8 +4932,20 @@ private:
   {
     switch (m_mode) {
     case Mode::Create: {
+      // Only what the tile clicked makes or applies: the selected node's own arguments are edited in the Tree mode, so
+      // that a value is changed in one place only. With no form open, what an operation would wrap.
+      const bool form = (m_form.m_open && m_form.m_inline) || (m_combine.m_open && m_combine.m_inline);
+
       PanelsDetail::heading("Make");
       this->creatorForm();
+
+      if (!form) {
+        this->selectedNode(a_model, false);
+      }
+
+      break;
+    }
+    case Mode::Tree: {
       this->selectedNode(a_model);
       this->levels(a_model);
 
