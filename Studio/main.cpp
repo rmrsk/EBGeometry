@@ -613,8 +613,8 @@ params(const Options& a_options, Pool& a_pool)
 }
 
 // A camera backed off along its line of sight, its target and direction kept, until the whole of a box is in view
-// (with a margin); a camera that sees it already, and a box that is not bounded, leave it as it is. The frame is
-// taken as at least as wide as it is tall, so the vertical field of view decides.
+// (with a margin); a camera that sees it already, and a box that is not bounded (or whose diagonal overflows), leave
+// it as it is. The frame is taken as at least as wide as it is tall, so the vertical field of view decides.
 template <class T, class Box>
 Render::Camera<T>
 seeingAll(Render::Camera<T> a_camera, const Box& a_box)
@@ -626,6 +626,12 @@ seeingAll(Render::Camera<T> a_camera, const Box& a_box)
     if (!std::isfinite(double(lo[k])) || !std::isfinite(double(hi[k])) || lo[k] > hi[k]) {
       return a_camera;
     }
+  }
+
+  // A shape unbounded along a direction (a complement, a plane) has the largest number there, finite, but its diagonal
+  // is not.
+  if (!std::isfinite(double((hi - lo).length()))) {
+    return a_camera;
   }
 
   Vec3T<T> forward = a_camera.m_target - a_camera.eye();
@@ -653,7 +659,9 @@ seeingAll(Render::Camera<T> a_camera, const Box& a_box)
     needed = std::max(needed, a_camera.m_orthographic ? lateral / tanHalf : lateral / tanHalf - dot(q, forward));
   }
 
-  a_camera.m_distance = std::max(a_camera.m_distance, needed);
+  if (std::isfinite(double(needed))) {
+    a_camera.m_distance = std::max(a_camera.m_distance, needed);
+  }
 
   return a_camera;
 }
