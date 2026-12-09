@@ -6521,6 +6521,12 @@ private:
 
     EBGeometry::Render::Camera<T> camera = a_viewer.camera();
 
+    if (!(camera.m_distance > T(0)) || !std::isfinite(double(camera.m_distance))) {
+      this->note("the camera stays: it has no distance from its target to back away along");
+
+      return;
+    }
+
     for (int k = 0; k < 40; k++) {
       camera.m_distance *= T(1.25);
 

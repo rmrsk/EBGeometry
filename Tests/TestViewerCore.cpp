@@ -485,6 +485,71 @@ TEMPLATE_TEST_CASE("Viewer: a click picks the surface under it, Shift and two cl
   CHECK(said(viewer.takeMessages(), "probe at "));
 }
 
+TEMPLATE_TEST_CASE("Viewer: the list of pieces gives each as its surface, the regions it is between and its coverage",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool, cable<T>());
+  const View regions(tape);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  (void)viewer.update();
+
+  viewer.act(Render::PanelAction::ListPieces);
+
+  (void)viewer.update();
+
+  // Under the heading, each piece's row reads "    <surface>, between <region> and <region>: <coverage>", the regions
+  // as the names give them without their numbers: programs read the rows so (ebgstudio's domain steps).
+  const RegionNames& names = viewer.names();
+
+  bool   heading = false;
+  size_t pieces  = 0;
+
+  for (const Render::PanelRow& row : viewer.panel()) {
+    if (!row.m_text.empty() && row.m_text.front() != ' ') {
+      heading = row.m_text.rfind("Pieces of surface", 0) == 0;
+
+      continue;
+    }
+
+    const size_t between = row.m_text.find(", between ");
+    const size_t colon   = row.m_text.rfind(": ");
+
+    if (!heading || row.m_text.rfind("    ", 0) != 0 || between == std::string::npos) {
+      continue;
+    }
+
+    REQUIRE(colon != std::string::npos);
+    REQUIRE(colon > between);
+
+    const std::string pair = row.m_text.substr(between + 10U, colon - between - 10U);
+
+    bool named = false;
+
+    for (uint32_t a = 0; a < regions.getNumRegions(); a++) {
+      for (uint32_t b = 0; b < regions.getNumRegions(); b++) {
+        named = named || (a != b && names.region(a, false) + " and " + names.region(b, false) == pair);
+      }
+    }
+
+    INFO(row.m_text);
+    CHECK(named);
+    CHECK(row.m_text.substr(colon + 2U).rfind("none", 0) == 0);
+
+    pieces++;
+  }
+
+  CHECK(pieces >= 2U);
+}
+
 TEMPLATE_TEST_CASE("Viewer: the panel of a view of regions shows, hides and names",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)

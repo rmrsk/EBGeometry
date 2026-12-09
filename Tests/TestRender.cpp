@@ -650,6 +650,8 @@ TEST_CASE("Render: rejects an image without pixels, bad supersampling, a degener
      "Render::Renderer: the shoulder must be from 0 to 1 (1.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_insideSaturation = T(1.5); },
      "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (1.5, 0.55)"},
+    {[](auto& a_settings, auto&) { a_settings.m_insideBrightness = T(-0.5); },
+     "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (0.3, -0.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_floorReflectance = T(1.5); },
      "Render::Renderer: the floor's fade must be positive and its reflectance from 0 to 1 (6, 1.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_floorFade = T(0); },
