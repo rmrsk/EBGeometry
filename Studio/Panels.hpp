@@ -2342,11 +2342,16 @@ struct Boundary
 
 // The boundaries of the active domain, from the viewer's list of pieces of surface (Viewer::panel(), its rows
 // "    <surface>, between <a> and <b>: <coverage>"), gathered by their two regions; the list is turned on here when it is
-// hidden. Region, material and group names are the language's identifiers, with no spaces, colons or parentheses, so
+// hidden, and read from the viewer's next frame on (a_reading until then). The list holds a limited number of pieces, and says how many more there are ("    And <n>
+// more"): a_unlisted, which a complete domain cannot have. The heading's row is read for its name only: the list's
+// button is on a row of its own. Region, material and group names are the language's identifiers, with no spaces, colons or parentheses, so
 // the words between the separators are read without ambiguity.
 template <class S>
 std::vector<Boundary>
-boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
+boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer,
+             const uint32_t                 a_numRegions,
+             uint32_t&                      a_unlisted,
+             bool&                          a_reading)
 {
   using namespace EBGeometry;
 
@@ -2356,6 +2361,8 @@ boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegion
 
   bool inside = false;
   bool hidden = false;
+
+  a_unlisted = 0U;
 
   // Each ordered pair of regions as a row names it, made once.
   std::vector<std::pair<std::string, std::pair<uint32_t, uint32_t>>> pairs;
@@ -2383,6 +2390,14 @@ boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegion
       if (span.m_action == Render::PanelAction::ListPieces) {
         hidden = row.m_text.find("Hide list") == std::string::npos;
       }
+    }
+
+    // The pieces past the list's length.
+    if (row.m_text.rfind("    And ", 0) == 0 && row.m_text.size() > 13U &&
+        row.m_text.compare(row.m_text.size() - 5U, 5U, " more") == 0) {
+      a_unlisted = uint32_t(std::strtoul(row.m_text.c_str() + 8, nullptr, 10));
+
+      continue;
     }
 
     const size_t between = row.m_text.find(", between ");
@@ -2457,6 +2472,9 @@ boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegion
       }
     }
   }
+
+  // The list was hidden: shown, and read with the viewer's next frame (a_reading meanwhile).
+  a_reading = hidden;
 
   if (hidden) {
     a_viewer.act(Render::PanelAction::ListPieces);
@@ -2636,6 +2654,13 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     return a_region == 0U                         ? std::string("outside")
            : a_region <= a_model.m_regions.size() ? a_model.m_regions[a_region - 1U].first
                                                   : std::string();
+  };
+
+  // A region's name for a new condition's: the model's, or region<n> for one the scene does not list.
+  const auto named = [&regionName](const uint32_t a_region) {
+    const std::string name = regionName(a_region);
+
+    return name.empty() ? "region" + std::to_string(a_region) : name;
   };
 
   // The domain: its name (typed, while the model has none), or chosen among several.
@@ -2874,7 +2899,9 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
   }
 
   // (2) Its boundaries: the surfaces between two regions, at least one of them computed in.
-  const std::vector<Boundary> boundaries = boundariesOf(a_viewer, numRegions);
+  uint32_t                    unlisted   = 0;
+  bool                        reading    = false;
+  const std::vector<Boundary> boundaries = boundariesOf(a_viewer, numRegions, unlisted, reading);
 
   uint32_t open = 0;
 
@@ -2882,12 +2909,13 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
     open += b.m_covered ? 0U : 1U;
   }
 
-  const StepState   boundariesState  = computed == 0U ? StepState::Waiting
-                                       : open == 0U   ? StepState::Done
-                                                      : StepState::ToDo;
-  const std::string boundariesStatus = computed == 0U ? std::string("after step 1")
-                                       : open == 0U   ? std::string("each has a condition")
-                                                      : std::to_string(open) + " without a condition";
+  const StepState   boundariesState  = computed == 0U                 ? StepState::Waiting
+                                       : open == 0U && unlisted == 0U ? StepState::Done
+                                                                      : StepState::ToDo;
+  const std::string boundariesStatus = computed == 0U  ? std::string("after step 1")
+                                       : open > 0U     ? std::to_string(open) + " without a condition"
+                                       : unlisted > 0U ? std::to_string(unlisted) + " pieces not listed"
+                                                       : std::string("each has a condition");
 
   if (stepHeading(2,
                   "Its boundaries",
@@ -2939,10 +2967,9 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
           if (ImGui::SmallButton("+ New condition")) {
             a_viewer.act(Render::PanelAction::PickPiece, b.m_piece);
 
-            const uint32_t made =
-              newGroup(a_viewer,
-                       b.m_first == 0U ? conditionName(regionName(b.m_second), "outer")
-                                       : conditionName(regionName(b.m_first), regionName(b.m_second)));
+            const uint32_t made = newGroup(a_viewer,
+                                           b.m_first == 0U ? conditionName(named(b.m_second), "outer")
+                                                           : conditionName(named(b.m_first), named(b.m_second)));
 
             a_viewer.act(Render::PanelAction::AddInterface);
             a_view.choose(DomainView::Kind::Group, group(made));
@@ -2980,8 +3007,16 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
       ImGui::PopID();
     }
 
-    if (boundaries.empty()) {
-      hint("None found yet.");
+    if (boundaries.empty() && unlisted == 0U) {
+      hint(reading ? "Reading them..." : "None found yet.");
+    }
+
+    if (unlisted > 0U) {
+      const std::string more = std::to_string(unlisted) +
+                               " more pieces of surface are not listed here, so their boundaries are not either: "
+                               "ebgstudio check --all-domains tells whether each has a condition.";
+
+      hint(more.c_str());
     }
   }
 
@@ -3257,10 +3292,12 @@ domainPane(EBGeometry::Render::Viewer<S>&           a_viewer,
   }
 
   // (4) What is left to do.
-  const bool        complete = computed > 0U && open == 0U && !boundaries.empty();
+  const bool        complete = computed > 0U && open == 0U && unlisted == 0U && !boundaries.empty();
   const std::string left     = computed == 0U ? std::string("make a subdomain (step 1)")
                                : open > 0U    ? std::to_string(open) + " boundaries without a condition (step 2)"
-                                              : std::string();
+                               : unlisted > 0U
+                                 ? std::to_string(unlisted) + " pieces of surface not listed (ebgstudio check tells)"
+                                 : std::string();
 
   stepHeading(4, "Check", complete ? StepState::Done : StepState::ToDo, complete ? "complete" : "not yet", nullptr);
 
