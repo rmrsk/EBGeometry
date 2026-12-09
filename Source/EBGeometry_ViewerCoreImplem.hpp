@@ -3671,7 +3671,7 @@ private:
        const std::vector<std::uint8_t>* a_outline)
   {
     if (a_stats.m_cameraInside && !m_warned) {
-      say("the camera is inside the solid, so what it sees is seen from inside (tinted red).");
+      say("the camera is inside the solid, so what it sees is seen from inside (drawn grayer and darker).");
 
       m_warned = true;
     }
@@ -3707,13 +3707,16 @@ private:
 
     m_frameNumber++;
 
-    m_titleStatus = std::string("EBGeometry: ") + viewName() + ", " + (m_onDevice ? "GPU" : "CPU") + ", " + a_what +
-                    " " + std::to_string(a_image.m_width) + "x" + std::to_string(a_image.m_height) + " in " +
-                    std::to_string(int(1000.0 * a_seconds)) + " ms" +
-                    // A few grazing rays can seem to leave the solid; say so only when more than one hit in a
-                    // thousand does.
-                    ((a_stats.m_insideHits * 1000U > a_stats.m_hits) ? ", red: seen from inside the solid" : "") +
-                    ((a_stats.m_unresolved > 0U) ? ", some rays unresolved" : "");
+    m_titleStatus =
+      std::string("EBGeometry: ") + viewName() + ", " + (m_onDevice ? "GPU" : "CPU") + ", " + a_what + " " +
+      std::to_string(a_image.m_width) + "x" + std::to_string(a_image.m_height) + " in " +
+      std::to_string(int(1000.0 * a_seconds)) + " ms" +
+      // A few grazing rays can seem to leave the solid; say so only when more than one hit in a
+      // thousand does.
+      ((a_stats.m_insideHits * 1000U > a_stats.m_hits)
+         ? (a_stats.m_cameraInside ? ", grayed: seen from inside the solid" : ", red: seen from inside the solid")
+         : "") +
+      ((a_stats.m_unresolved > 0U) ? ", some rays unresolved" : "");
 
     m_titleNote.clear();
 
