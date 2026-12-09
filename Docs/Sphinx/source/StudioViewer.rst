@@ -68,7 +68,10 @@ The panes stand side by side around the frame:
   the shaded view is colored by (on a row below when the frame is narrow). A right click in the frame opens its menu,
   in every mode: *Pick the part of the surface*, *Pick the surface* or *Pick the region* there (with Ctrl held, added
   to what is picked), which picks that way until another mode is chosen, and *Probe here*; in Create and Tree, it
-  first picks the body there, and the menu is the body's.
+  first picks the body there, and the menu is the body's. When the camera is inside the object, a badge under the
+  buttons names the region it is in: plainly for one without bounds (the air around a part, a complement), in amber
+  for a bounded one, with *Step outside*, which backs the camera away along its line of sight until the region is in
+  view from outside.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):

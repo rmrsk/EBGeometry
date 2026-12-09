@@ -1310,6 +1310,9 @@ struct Loaded
   RegionNames                             m_names;
   Stamps                                  m_stamps;
 
+  // Whether each region (by number) is bounded: a camera inside one can step out of it.
+  std::vector<bool> m_bounded;
+
   // The main file's text the model was read from: the text the model's spans index.
   std::string m_text;
 
@@ -1363,6 +1366,23 @@ load(const std::string&                                  a_path,
   loaded->m_regions = std::make_unique<RegionView<StudioTape>>(*loaded->m_tape);
   loaded->m_names =
     loaded->m_model->hasObject() ? loaded->m_model->names() : RegionNames(ExprIndex<T>(*loaded->m_shown));
+
+  // A box is bounded when its diagonal is finite (an unbounded direction has the largest number, finite itself).
+  const auto bounded = [](const Vec3T<T>& a_lo, const Vec3T<T>& a_hi) {
+    return a_lo[0] <= a_hi[0] && a_lo[1] <= a_hi[1] && a_lo[2] <= a_hi[2] &&
+           std::isfinite(double((a_hi - a_lo).length()));
+  };
+
+  for (const auto& box : Render::ViewerDetail::regionBoxes(*loaded->m_shown)) {
+    loaded->m_bounded.push_back(box.m_some && bounded(box.m_lo, box.m_hi));
+  }
+
+  // An object that is not an overlay is one region, as bounded as its box.
+  const auto whole = loaded->m_tape->computeBoundingVolume();
+
+  loaded->m_bounded.resize(Math::max<size_t>(loaded->m_bounded.size(), 2U), false);
+  loaded->m_bounded[1] = loaded->m_bounded[1] || (loaded->m_regions->getNumRegions() <= 2U &&
+                                                  bounded(whole.getLowCorner(), whole.getHighCorner()));
 
   for (const auto& [name, color] : a_colors) {
     loaded->m_names.setColor(name, Vec3T<double>(linearOf(color[0]), linearOf(color[1]), linearOf(color[2])));
@@ -2446,6 +2466,24 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
+  // The region a point is in, for the frame's badge: named as the viewer names it.
+  const auto regionAt = [&current, &viewer, &panes](const Vec3T<double>& a_point) {
+    Studio::PointRegion where;
+
+    where.m_region = current->m_regions->getTape().region(Vec3T<T>(T(a_point[0]), T(a_point[1]), T(a_point[2])));
+
+    if (where.m_region == 0U) {
+      return where;
+    }
+
+    where.m_name    = panes.m_overlay ? viewer.names().region(where.m_region, false) : std::string("the solid");
+    where.m_bounded = where.m_region < current->m_bounded.size() && current->m_bounded[where.m_region];
+
+    return where;
+  };
+
+  panes.m_regionAt = regionAt;
+
   // The scene's box, which the section plane's grid lines stay inside.
   const auto boxOf = [](Studio::ModelPanes& a_panes, const StudioTape& a_tape) {
     const auto box = a_tape.computeBoundingVolume();
@@ -2597,6 +2635,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
 
     panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
+
+    panes.m_regionAt = regionAt;
 
     boxOf(panes, *current->m_tape);
 
