@@ -1182,9 +1182,9 @@ private:
     }
   }
 
-  // Where new shapes go and how big they are made: the middle of the scene's box and a quarter of its largest side
-  // (the origin and 1 for no box, or one too large to be the scene's); for a shape dropped into the frame, where it
-  // was dropped and the size chosen there.
+  // Where new shapes go and how big they are made: the middle of the scene's box (the origin for no box, or one too
+  // large to be the scene's) and size 1, the same for every new shape whatever the scene holds; for a shape dropped
+  // into the frame, where it was dropped and the size chosen there.
   void
   sceneScale(double a_center[3], double& a_size) const
   {
@@ -1222,137 +1222,18 @@ private:
     for (int k = 0; k < 3; k++) {
       a_center[k] = 0.5 * (m_panes->m_boxLow[k] + m_panes->m_boxHigh[k]);
     }
-
-    a_size = 0.25 * largest;
   }
 
-  // A number as a field shows it: short.
-  static std::string
-  numberText(const double a_value)
-  {
-    char text[32];
-
-    std::snprintf(text, sizeof(text), "%.3g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
-
-    return text;
-  }
-
-  // A vector as the language writes it.
-  static std::string
-  vectorText(const double a_x, const double a_y, const double a_z)
-  {
-    return "(" + numberText(a_x) + ", " + numberText(a_y) + ", " + numberText(a_z) + ")";
-  }
-
-  // An argument's value in a new call, sized to the scene: points at its middle (two ends apart along z), lengths a
-  // fraction of its size, angles and counts that make a plain shape. "" leaves an optional argument out.
+  // An argument's value in a new call (defaultArgument()), at the scene's middle or where a shape was dropped.
   std::string
-  defaultValue(const EBGeometry::Language::ArgSpec& a_arg) const
+  defaultValue(const EBGeometry::Language::BuiltinSpec& a_spec, const EBGeometry::Language::ArgSpec& a_arg) const
   {
-    using EBGeometry::Language::ArgKind;
-
-    const std::string name(a_arg.m_name);
-
     double c[3];
     double s = 1.0;
 
     this->sceneScale(c, s);
 
-    if (a_arg.m_optional) {
-      return "";
-    }
-
-    const auto has = [&](const char* a_part) { return name.find(a_part) != std::string::npos; };
-
-    switch (a_arg.m_kind) {
-    case ArgKind::Vector: {
-      if (name == "lo_corner" || name == "repeat_lo") {
-        return name == "repeat_lo" ? "(-1, -1, -1)" : vectorText(c[0] - s, c[1] - s, c[2] - s);
-      }
-      if (name == "hi_corner" || name == "repeat_hi") {
-        return name == "repeat_hi" ? "(1, 1, 1)" : vectorText(c[0] + s, c[1] + s, c[2] + s);
-      }
-      if (name == "center1" || name == "tip1" || name == "base_center") {
-        return vectorText(c[0], c[1], c[2] - s);
-      }
-      if (name == "center2" || name == "tip2" || name == "apex") {
-        return vectorText(c[0], c[1], c[2] + s);
-      }
-      if (has("direction") || name == "normal") {
-        return name == "normal" ? "(0, 0, 1)" : "(1, 0, 0)";
-      }
-      if (name == "size" || name == "radii" || name == "cell_size") {
-        return vectorText(s, s, s);
-      }
-      if (name == "period") {
-        return vectorText(3.0 * s, 3.0 * s, 3.0 * s);
-      }
-      if (name == "noise_frequency") {
-        return "(1, 1, 1)";
-      }
-      if (name == "shift" || name == "elongation") {
-        return vectorText(s, 0.0, 0.0);
-      }
-
-      return vectorText(c[0], c[1], c[2]);
-    }
-    case ArgKind::Number: {
-      if (name == "angle") {
-        return "30";
-      }
-      if (name == "degrees") {
-        return "45";
-      }
-      if (name == "turns") {
-        return "3";
-      }
-      if (has("exponent")) {
-        return "2";
-      }
-      if (name == "factor") {
-        return "2";
-      }
-      if (name == "noise_amplitude" || name == "noise_persistence") {
-        return "0.5";
-      }
-      if (name == "height") {
-        return numberText(2.0 * s);
-      }
-      if (name == "minor_radius" || name == "tube_radius" || name == "inner_radius" || name == "radius2" ||
-          name == "waist" || name == "tip_distance" || name == "tip_radius") {
-        return numberText(0.5 * s);
-      }
-      if (name == "thickness" || name == "smooth" || name == "curvature" || name == "offset" || name == "delta" ||
-          name == "blur" || name == "dist") {
-        return numberText(0.1 * s);
-      }
-
-      return numberText(s);
-    }
-    case ArgKind::Count: {
-      return name == "sides" ? "6" : (name == "samples" ? "2" : "4");
-    }
-    case ArgKind::Axis:
-    case ArgKind::AxisOrVector: {
-      return "\"z\"";
-    }
-    case ArgKind::String: {
-      return name == "kind" ? "\"gyroid\"" : "\"\"";
-    }
-    case ArgKind::Bool: {
-      return "false";
-    }
-    case ArgKind::Profile: {
-      return "profile((0, 0), (" + numberText(s) + ", 0), (" + numberText(s) + ", " + numberText(2.0 * s) + "), (0, " +
-             numberText(2.0 * s) + "))";
-    }
-    case ArgKind::Shape:
-    case ArgKind::Shapes: {
-      return "";
-    }
-    }
-
-    return "";
+    return defaultArgument(a_spec, a_arg, c, s);
   }
 
   // A name for a new shape that nothing in the model is named: its built-in's name with the first free number. A name
@@ -1401,7 +1282,7 @@ private:
     m_form.m_open = true;
 
     for (const EBGeometry::Language::ArgSpec& arg : a_spec.m_args) {
-      m_form.m_values.push_back(this->defaultValue(arg));
+      m_form.m_values.push_back(this->defaultValue(a_spec, arg));
     }
   }
 
@@ -3429,7 +3310,7 @@ private:
             const BuiltinSpec& chosen = *specs[static_cast<size_t>(m_combine.m_operation)];
 
             for (size_t k = 0; k < chosen.m_args.size(); k++) {
-              m_combine.m_values[k] = this->defaultValue(chosen.m_args[k]);
+              m_combine.m_values[k] = this->defaultValue(chosen, chosen.m_args[k]);
             }
 
             m_combine.m_name   = this->freeName(chosen.m_name);
@@ -4187,7 +4068,7 @@ private:
     std::vector<std::pair<std::string, std::string>> arguments;
 
     for (const Language::ArgSpec& arg : spec->m_args) {
-      const std::string value = this->defaultValue(arg);
+      const std::string value = this->defaultValue(*spec, arg);
 
       if (!value.empty()) {
         arguments.emplace_back(arg.m_name, value);

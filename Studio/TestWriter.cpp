@@ -12,6 +12,8 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <unistd.h>
 
@@ -1211,4 +1213,44 @@ TEST_CASE("Writer: faces picked on a mesh are written as a part into its parts f
   writer.attach(ball);
 
   CHECK_THAT(writer.faceParts(0, {0}, "inlet"), Catch::Matchers::ContainsSubstring("parts of a mesh"));
+}
+
+TEST_CASE("Writer: every built-in shape is made from the arguments a new call starts with, at any size", "[Studio]")
+{
+  Pool pool(hostMemoryResource());
+
+  for (const Language::BuiltinSpec& spec : Language::builtins()) {
+    if (spec.m_kind != Language::BuiltinKind::Shape) {
+      continue;
+    }
+
+    for (const double size : {1.0, 0.37, 250.0}) {
+      const double center[3] = {0.5, -2.0, 10.0};
+
+      std::vector<std::pair<std::string, std::string>> arguments;
+
+      bool complete = true;
+
+      for (const Language::ArgSpec& arg : spec.m_args) {
+        const std::string value = Studio::defaultArgument(spec, arg, center, size);
+
+        if (value.empty()) {
+          complete = complete && arg.m_optional;
+        }
+        else {
+          arguments.emplace_back(arg.m_name, value);
+        }
+      }
+
+      // A shape made of others (a convex polyhedron of planes) has no call of its own to start with.
+      if (!complete) {
+        continue;
+      }
+
+      const std::string text = "ebg 1\nobject " + Language::callText(spec, arguments) + "\n";
+
+      INFO(text);
+      CHECK_NOTHROW(Language::parse<T>(text, "new.ebg", pool));
+    }
+  }
 }
