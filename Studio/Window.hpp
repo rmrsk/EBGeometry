@@ -4873,6 +4873,93 @@ private:
     return m_showInspector && m_mode != Mode::View && m_mode != Mode::Analyze;
   }
 
+  // What can be done to the selected node, in the Tree mode's details: a tile for each move and modifier, which opens
+  // its form there to wrap the node, its removal and the operation's. Combining needs several bodies marked: it is in
+  // the node's menus and the creator.
+  void
+  operationTiles()
+  {
+    using namespace EBGeometry::Language;
+
+    const float side  = 3.8F * ImGui::GetFontSize();
+    const float space = ImGui::GetStyle().ItemSpacing.x;
+    const int   row   = std::max(1, int((ImGui::GetContentRegionAvail().x + space) / (side + space)));
+
+    for (const Family& family : families()) {
+      if (!family.m_operation || std::string(family.m_title) == "Combine") {
+        continue;
+      }
+
+      PanelsDetail::heading(family.m_title);
+
+      int shown = 0;
+
+      for (const char* name : family.m_names) {
+        const BuiltinSpec* spec = builtin(name);
+
+        if (spec == nullptr) {
+          continue;
+        }
+        if (shown++ % row != 0) {
+          ImGui::SameLine(0.0F, space);
+        }
+        if (tile(spec->m_name, true, side)) {
+          this->startForm(*spec, true);
+
+          m_form.m_inline = true;
+          m_combine       = CombineForm();
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("%s\nWraps the selected node", signature(*spec).c_str());
+        }
+      }
+    }
+
+    ImGui::Spacing();
+
+    // Only an operation is removed: a node with a node under it.
+    bool operation = false;
+
+    if (m_panes != nullptr) {
+      for (const TreeNode& node : m_panes->m_tree) {
+        operation = operation || node.m_parent == m_node;
+      }
+    }
+
+    ImGui::BeginDisabled(!operation);
+
+    if (ImGui::Button("Remove operation")) {
+      Build build;
+
+      build.m_action = Build::Action::Unwrap;
+      build.m_node   = m_node;
+
+      this->build(build);
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip(
+        "Keeps its shapes: a move or a modifier gives way to its shape; a combination's shapes take its "
+        "place");
+    }
+
+    ImGui::EndDisabled();
+
+    const std::vector<uint32_t> deleted = this->toDelete();
+    const std::string           label =
+      deleted.size() > 1U ? "Delete the " + std::to_string(deleted.size()) + " marked" : std::string("Delete");
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(deleted.empty());
+
+    if (ImGui::Button(label.c_str())) {
+      this->deleteNodes();
+    }
+
+    ImGui::EndDisabled();
+  }
+
   // The selected node: what it does, its names, where it is written, and with a_edit (the Tree mode, where shapes are
   // edited), its call's arguments and its operations.
   void
@@ -4905,17 +4992,7 @@ private:
       }
 
       this->arguments(node);
-
-      // What can be done to it: the operations it can be wrapped in, its removal.
-      if (ImGui::Button("Operation...")) {
-        ImGui::OpenPopup("operations");
-      }
-
-      if (ImGui::BeginPopup("operations")) {
-        this->operationMenus(true);
-
-        ImGui::EndPopup();
-      }
+      this->operationTiles();
     }
     else {
       ImGui::TextDisabled("Click a node of the tree, a line of the text, or the model");
@@ -4946,8 +5023,15 @@ private:
       break;
     }
     case Mode::Tree: {
-      this->selectedNode(a_model);
-      this->levels(a_model);
+      // An operation's tile clicked: its form alone, in place of the node's arguments until it is applied or closed.
+      if (m_form.m_open && m_form.m_inline && m_form.m_wrap) {
+        PanelsDetail::heading("Apply");
+        this->creatorForm();
+      }
+      else {
+        this->selectedNode(a_model);
+        this->levels(a_model);
+      }
 
       break;
     }

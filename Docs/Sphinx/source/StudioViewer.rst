@@ -75,9 +75,10 @@ The panes stand side by side around the frame:
 
   * *Create*: the form of the tile clicked (*Make*), and only it while it is open. With no form open, the selected
     node, which an operation's tile wraps, shown but not edited.
-  * *Tree*: the selected node (what it does, its names, where it is written, the arguments of its call, and
-    *Operation...* for its menu), and, when the shape clicked is inside its body, its levels from the body down to it
-    (a click on one selects it). This is the one place a shape's arguments are changed.
+  * *Tree*: the selected node (what it does, its names, where it is written, the arguments of its call), a tile for
+    each move and modifier, *Remove operation* and *Delete*, and, when the shape clicked is inside its body, its
+    levels from the body down to it (a click on one selects it). This is the one place a shape's arguments are
+    changed. A move's or a modifier's tile opens its form there, alone, until it is applied or closed.
   * *Regions*: the material clicked in the list (its name and properties), else the region whose name was clicked
     (its material, chosen or made, and the material's properties).
   * *Domain*: what is clicked in the steps. A subdomain: its regions, its values (its own, over those its regions'
@@ -178,7 +179,7 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   combinations open a form for their radius. Shapes a combination reads that are defined further down the file move
   up with it, so the model still reads.
 * **Move and modify**: with a node selected, a move or modifier tile (or the node's menu, a right click in the tree or
-  on a body in the frame, the Node menu, or the Tree details' *Operation* button) wraps it in the operation: ``translate(node, shift)``,
+  on a body in the frame, the Node menu, or the tiles in the Tree mode's details) wraps it in the operation: ``translate(node, shift)``,
   ``offset(node, distance)``. A node of a named value is changed where the value is defined, so every use of it
   changes. In the Create and Tree modes a right click in the frame picks the body there and opens its menu, with what to pick
   there and *Probe here* for the viewer's probe; a right drag still zooms to the rectangle drawn.
