@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <vector>
@@ -548,6 +549,63 @@ TEMPLATE_TEST_CASE("Viewer: the list of pieces gives each as its surface, the re
   }
 
   CHECK(pieces >= 2U);
+}
+
+TEMPLATE_TEST_CASE("Viewer: a long list of pieces ends with how many more there are",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+  using Vec3 = Vec3T<T>;
+
+  Pool pool(hostMemoryResource());
+
+  // Thirty unit boxes in a row, each a region touching the next: their outer surfaces and contacts are far more pieces
+  // than the list shows.
+  std::vector<Expr<T>> boxes;
+
+  for (int i = 0; i < 30; i++) {
+    boxes.push_back(Expr<T>(BoxSDF<T>(Vec3(T(i), T(0), T(0)), Vec3(T(i + 1), T(1), T(1)))));
+  }
+
+  const Tape tape(pool, Overlay(boxes));
+  const View regions(tape);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  (void)viewer.update();
+
+  viewer.act(Render::PanelAction::ListPieces);
+
+  (void)viewer.update();
+
+  // The rows of pieces, and the last: "    And <n> more", which programs read so (ebgstudio's domain steps).
+  bool        heading = false;
+  size_t      listed  = 0;
+  std::string more;
+
+  for (const Render::PanelRow& row : viewer.panel()) {
+    if (!row.m_text.empty() && row.m_text.front() != ' ') {
+      heading = row.m_text.rfind("Pieces of surface", 0) == 0;
+
+      continue;
+    }
+
+    if (heading && row.m_text.find(", between ") != std::string::npos) {
+      listed++;
+    }
+    else if (heading && row.m_text.rfind("    And ", 0) == 0) {
+      more = row.m_text;
+    }
+  }
+
+  INFO(more);
+  REQUIRE(listed > 0U);
+  REQUIRE(more.size() > 13U);
+  CHECK(more.compare(more.size() - 5U, 5U, " more") == 0);
+  CHECK(std::strtoul(more.c_str() + 8, nullptr, 10) > 0U);
 }
 
 TEMPLATE_TEST_CASE("Viewer: the panel of a view of regions shows, hides and names",
