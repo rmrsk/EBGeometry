@@ -612,6 +612,47 @@ params(const Options& a_options, Pool& a_pool)
   return 0;
 }
 
+// Whether a box is bounded: not empty, and with a finite diagonal (a shape unbounded along a direction, a complement or
+// a plane, has the largest number there, finite itself).
+bool
+isBounded(const BoundingVolumes::AABBT<T>& a_box)
+{
+  const Vec3T<T> lo = a_box.getLowCorner();
+  const Vec3T<T> hi = a_box.getHighCorner();
+
+  return lo[0] <= hi[0] && lo[1] <= hi[1] && lo[2] <= hi[2] && std::isfinite(double((hi - lo).length()));
+}
+
+// The box the camera frames and the floor goes under, for an object unbounded along a direction: its bounded regions'
+// boxes together (empty when it has none). A bounded object needs none: its own box is.
+BoundingVolumes::AABBT<T>
+boundedPart(const Expr<T>& a_object, const BoundingVolumes::AABBT<T>& a_whole)
+{
+  BoundingVolumes::AABBT<T> part;
+
+  if (isBounded(a_whole)) {
+    return part;
+  }
+
+  for (const auto& box : Render::ViewerDetail::regionBoxes(a_object)) {
+    const BoundingVolumes::AABBT<T> one(box.m_lo, box.m_hi);
+
+    if (box.m_some && isBounded(one)) {
+      Vec3T<T> lo = part.getLowCorner();
+      Vec3T<T> hi = part.getHighCorner();
+
+      for (int k = 0; k < 3; k++) {
+        lo[k] = std::min(lo[k], box.m_lo[k]);
+        hi[k] = std::max(hi[k], box.m_hi[k]);
+      }
+
+      part = BoundingVolumes::AABBT<T>(lo, hi);
+    }
+  }
+
+  return part;
+}
+
 // A camera backed off along its line of sight, its target and direction kept, until the whole of a box is in view
 // (with a margin); a camera that sees it already, and a box that is not bounded (or whose diagonal overflows), leave
 // it as it is. The frame is taken as at least as wide as it is tall, so the vertical field of view decides.
@@ -666,21 +707,26 @@ seeingAll(Render::Camera<T> a_camera, const Box& a_box)
   return a_camera;
 }
 
-// The camera and settings a model's view block gives, over the viewer's defaults: regions colored by material.
+// The camera and settings a model's view block gives, over the viewer's defaults: regions colored by material, and the
+// camera fitted to the shape, or to its bounded part (a_part, see boundedPart()) when it has no bounds of its own.
 template <class S>
 void
-viewOf(const Language::Model<T>& a_model,
-       const S&                  a_shape,
-       Render::Camera<T>&        a_camera,
-       Render::Settings<T>&      a_settings)
+viewOf(const Language::Model<T>&        a_model,
+       const S&                         a_shape,
+       const BoundingVolumes::AABBT<T>& a_part,
+       Render::Camera<T>&               a_camera,
+       Render::Settings<T>&             a_settings)
 {
   const Language::Properties& view = a_model.view();
 
   a_settings.m_colorBy            = Render::ColorBy::Primitive;
   a_settings.m_regions.m_coloring = RegionColoring::Material;
 
-  // The view block's camera, or one fitted to the shape (the default camera for one that is not bounded).
-  a_camera = Render::ViewerDetail::initialCamera<T>(a_shape);
+  // The floor under the shape, or under its bounded part when it has no bounds of its own (a_part, empty otherwise).
+  a_settings.m_floorBox = a_part;
+
+  // The view block's camera, or one fitted to the shape, or to its bounded part (the default camera when it has none).
+  a_camera = isBounded(a_part) ? Render::Camera<T>::fit(a_part) : Render::ViewerDetail::initialCamera<T>(a_shape);
 
   // The camera by the eye's position (camera, target, up), or as the window prints it (target, yaw, pitch, distance);
   // not both.
@@ -855,7 +901,7 @@ render(const Options& a_options, Pool& a_pool)
   Render::Camera<T>   camera;
   Render::Settings<T> settings;
 
-  viewOf(model, regions, camera, settings);
+  viewOf(model, regions, boundedPart(model.object(), tape.computeBoundingVolume()), camera, settings);
 
   settings.m_width  = a_options.m_width;
   settings.m_height = a_options.m_height;
@@ -1313,6 +1359,9 @@ struct Loaded
   // Whether each region (by number) is bounded: a camera inside one can step out of it.
   std::vector<bool> m_bounded;
 
+  // The box of the object's bounded regions when the object itself is unbounded (see boundedPart()), else empty.
+  BoundingVolumes::AABBT<T> m_part;
+
   // The main file's text the model was read from: the text the model's spans index.
   std::string m_text;
 
@@ -1367,22 +1416,17 @@ load(const std::string&                                  a_path,
   loaded->m_names =
     loaded->m_model->hasObject() ? loaded->m_model->names() : RegionNames(ExprIndex<T>(*loaded->m_shown));
 
-  // A box is bounded when its diagonal is finite (an unbounded direction has the largest number, finite itself).
-  const auto bounded = [](const Vec3T<T>& a_lo, const Vec3T<T>& a_hi) {
-    return a_lo[0] <= a_hi[0] && a_lo[1] <= a_hi[1] && a_lo[2] <= a_hi[2] &&
-           std::isfinite(double((a_hi - a_lo).length()));
-  };
-
+  // Which regions are bounded, and the box of those together when the object itself is not.
   for (const auto& box : Render::ViewerDetail::regionBoxes(*loaded->m_shown)) {
-    loaded->m_bounded.push_back(box.m_some && bounded(box.m_lo, box.m_hi));
+    loaded->m_bounded.push_back(box.m_some && isBounded(BoundingVolumes::AABBT<T>(box.m_lo, box.m_hi)));
   }
 
   // An object that is not an overlay is one region, as bounded as its box.
   const auto whole = loaded->m_tape->computeBoundingVolume();
 
   loaded->m_bounded.resize(Math::max<size_t>(loaded->m_bounded.size(), 2U), false);
-  loaded->m_bounded[1] = loaded->m_bounded[1] || (loaded->m_regions->getNumRegions() <= 2U &&
-                                                  bounded(whole.getLowCorner(), whole.getHighCorner()));
+  loaded->m_bounded[1] = loaded->m_bounded[1] || (loaded->m_regions->getNumRegions() <= 2U && isBounded(whole));
+  loaded->m_part       = boundedPart(*loaded->m_shown, whole);
 
   for (const auto& [name, color] : a_colors) {
     loaded->m_names.setColor(name, Vec3T<double>(linearOf(color[0]), linearOf(color[1]), linearOf(color[2])));
@@ -2411,7 +2455,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   {
     const ThrowOnRequire checks;
 
-    viewOf(*current->m_model, *current->m_regions, camera, settings);
+    viewOf(*current->m_model, *current->m_regions, current->m_part, camera, settings);
   }
 
   // The backdrop and floor the view block gave last: a reload applies the block's only when they changed, so that
@@ -2515,10 +2559,10 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       const ThrowOnRequire checks;
 
       try {
-        viewOf(*next->m_model, *next->m_regions, home, fresh);
+        viewOf(*next->m_model, *next->m_regions, next->m_part, home, fresh);
 
         // A model that has grown past its own view (a shape scaled up, say): R backs away until it is all in view.
-        home = seeingAll(home, next->m_regions->computeBoundingVolume());
+        home = seeingAll(home, isBounded(next->m_part) ? next->m_part : next->m_regions->computeBoundingVolume());
 
         viewRead = true;
 
@@ -2639,6 +2683,20 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     panes.m_regionAt = regionAt;
 
     boxOf(panes, *current->m_tape);
+
+    // The floor under the model's bounded part when it has no bounds of its own, else under its own box.
+    {
+      Render::Settings<T> shown = viewer.settings();
+
+      const auto& was = shown.m_floorBox;
+      const auto& now = current->m_part;
+
+      if (!(was.getLowCorner() == now.getLowCorner() && was.getHighCorner() == now.getHighCorner())) {
+        shown.m_floorBox = now;
+
+        viewer.setSettings(shown);
+      }
+    }
 
     writer.attach(*current->m_model);
 

@@ -71,7 +71,8 @@ The panes stand side by side around the frame:
   first picks the body there, and the menu is the body's. When the camera is inside the object, a badge under the
   buttons names the region it is in: plainly for one without bounds (the air around a part, a complement), in amber
   for a bounded one, with *Step outside*, which backs the camera away along its line of sight until the region is in
-  view from outside.
+  view from outside. Surfaces seen from inside are drawn grayer and darker. A model with no bounds of its own (a
+  complement, a plane) is framed, and has its floor, under its bounded regions.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):
