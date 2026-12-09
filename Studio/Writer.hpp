@@ -25,6 +25,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -1835,6 +1837,147 @@ private:
     return true;
   }
 };
+
+// A number as a field shows it: short.
+inline std::string
+numberText(const double a_value)
+{
+  char text[32];
+
+  std::snprintf(text, sizeof(text), "%.3g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
+
+  return text;
+}
+
+// A vector as the language writes it.
+inline std::string
+vectorText(const double a_x, const double a_y, const double a_z)
+{
+  return "(" + numberText(a_x) + ", " + numberText(a_y) + ", " + numberText(a_z) + ")";
+}
+
+// An argument's value in a new call of a built-in, for a shape of size a_size at a_center: points at the center (two
+// ends apart along z), lengths the size or a fraction of it, each chosen so that the built-in accepts them together
+// (a cut sphere's height within its radius, a vesica's radius under half the distance between its tips), and angles
+// and counts that make a plain shape. "" leaves an optional argument out, or an operand the caller fills.
+inline std::string
+defaultArgument(const Language::BuiltinSpec& a_spec,
+                const Language::ArgSpec&     a_arg,
+                const double                 a_center[3],
+                const double                 a_size)
+{
+  using Language::ArgKind;
+
+  const std::string name(a_arg.m_name);
+  const std::string shape(a_spec.m_name);
+  const double*     c = a_center;
+  const double      s = a_size;
+
+  if (a_arg.m_optional) {
+    return "";
+  }
+
+  const auto has = [&](const char* a_part) { return name.find(a_part) != std::string::npos; };
+
+  switch (a_arg.m_kind) {
+  case ArgKind::Vector: {
+    if (name == "lo_corner" || name == "repeat_lo") {
+      return name == "repeat_lo" ? "(-1, -1, -1)" : vectorText(c[0] - s, c[1] - s, c[2] - s);
+    }
+    if (name == "hi_corner" || name == "repeat_hi") {
+      return name == "repeat_hi" ? "(1, 1, 1)" : vectorText(c[0] + s, c[1] + s, c[2] + s);
+    }
+    if (name == "center1" || name == "tip1" || name == "base_center") {
+      return vectorText(c[0], c[1], c[2] - s);
+    }
+    if (name == "center2" || name == "tip2" || name == "apex") {
+      return vectorText(c[0], c[1], c[2] + s);
+    }
+    if (has("direction") || name == "normal") {
+      return name == "normal" ? "(0, 0, 1)" : "(1, 0, 0)";
+    }
+    if (name == "size" || name == "radii" || name == "cell_size") {
+      return vectorText(s, s, s);
+    }
+    if (name == "period") {
+      return vectorText(3.0 * s, 3.0 * s, 3.0 * s);
+    }
+    if (name == "noise_frequency") {
+      return "(1, 1, 1)";
+    }
+    if (name == "shift" || name == "elongation") {
+      return vectorText(s, 0.0, 0.0);
+    }
+
+    return vectorText(c[0], c[1], c[2]);
+  }
+  case ArgKind::Number: {
+    if (name == "angle") {
+      return "30";
+    }
+    if (name == "degrees") {
+      return "45";
+    }
+    if (name == "turns") {
+      return "3";
+    }
+    if (has("exponent")) {
+      return "2";
+    }
+    if (name == "factor") {
+      return "2";
+    }
+    if (name == "noise_amplitude" || name == "noise_persistence") {
+      return "0.5";
+    }
+    if (name == "height") {
+      // A cut sphere is cut at a height within its radius.
+      return numberText((shape == "cut_sphere" || shape == "cut_hollow_sphere") ? 0.5 * s : 2.0 * s);
+    }
+    if (name == "tube_radius") {
+      // Under half the distance between the helix's turns.
+      return numberText(0.1 * s);
+    }
+    if (name == "radius" && (shape == "vesica" || shape == "capsule")) {
+      // Under half the distance between the tips.
+      return numberText(0.5 * s);
+    }
+    if (name == "minor_radius" || name == "inner_radius" || name == "radius2" || name == "waist" ||
+        name == "tip_distance" || name == "tip_radius") {
+      return numberText(0.5 * s);
+    }
+    if (name == "thickness" || name == "smooth" || name == "curvature" || name == "offset" || name == "delta" ||
+        name == "blur" || name == "dist") {
+      return numberText(0.1 * s);
+    }
+
+    return numberText(s);
+  }
+  case ArgKind::Count: {
+    return name == "sides" ? "6" : (name == "samples" ? "2" : "4");
+  }
+  case ArgKind::Axis:
+  case ArgKind::AxisOrVector: {
+    return "\"z\"";
+  }
+  case ArgKind::String: {
+    return name == "kind" ? "\"gyroid\"" : "\"\"";
+  }
+  case ArgKind::Bool: {
+    return "false";
+  }
+  case ArgKind::Profile: {
+    return "profile((0, 0), (" + numberText(s) + ", 0), (" + numberText(s) + ", " + numberText(2.0 * s) + "), (0, " +
+           numberText(2.0 * s) + "))";
+  }
+  case ArgKind::Shape:
+  case ArgKind::Shapes: {
+    return "";
+  }
+  }
+
+  return "";
+}
 
 } // namespace Studio
 
