@@ -672,7 +672,8 @@ public:
       low = Math::min(low, dot(c, m_up));
     }
 
-    m_hasFloor   = a_settings.m_floor && std::isfinite(low) && underLo[0] <= underHi[0];
+    m_hasFloor = a_settings.m_floor && std::isfinite(low) && underLo[0] <= underHi[0] && underLo[1] <= underHi[1] &&
+                 underLo[2] <= underHi[2];
     m_floorLevel = low - T(0.01) * m_scale;
 
     // Orthographic rays start far enough behind the plane through the eye that the whole box is in front of
@@ -3129,10 +3130,13 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_occlusion", a_settings.m_occlusion, settings.m_occlusion);
   field("settings", "m_floor", a_settings.m_floor, settings.m_floor);
 
-  if (a_settings.m_floorBox.getLowCorner()[0] <= a_settings.m_floorBox.getHighCorner()[0]) {
-    code += "settings.m_floorBox = EBGeometry::BoundingVolumes::AABBT<T>(" +
-            literal(a_settings.m_floorBox.getLowCorner()) + ", " + literal(a_settings.m_floorBox.getHighCorner()) +
-            ");\n";
+  const Vec3T<T> floorLo = a_settings.m_floorBox.getLowCorner();
+  const Vec3T<T> floorHi = a_settings.m_floorBox.getHighCorner();
+
+  // A box is given when it is not empty, as the shader takes it.
+  if (floorLo[0] <= floorHi[0] && floorLo[1] <= floorHi[1] && floorLo[2] <= floorHi[2]) {
+    code += "settings.m_floorBox = EBGeometry::BoundingVolumes::AABBT<T>(" + literal(floorLo) + ", " +
+            literal(floorHi) + ");\n";
   }
 
   field("settings", "m_backdrop", a_settings.m_backdrop, settings.m_backdrop);
