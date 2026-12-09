@@ -5156,7 +5156,8 @@ private:
         a_viewer.text(*renamed);
         a_viewer.key(Render::Key::Enter, Render::Modifiers());
 
-        view.m_name = validName(*renamed);
+        // The name the condition has now: the new one, or the old one when the viewer refused it (a name taken).
+        view.m_name = validName(group(g));
       }
     }
 
