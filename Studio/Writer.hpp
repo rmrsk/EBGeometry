@@ -1882,7 +1882,7 @@ defaultArgument(const Language::BuiltinSpec& a_spec,
   switch (a_arg.m_kind) {
   case ArgKind::Vector: {
     if (name == "lo_corner" || name == "repeat_lo") {
-      return name == "repeat_lo" ? "(-1, -1, -1)" : vectorText(c[0] - s, c[1] - s, c[2] - s);
+      return name == "repeat_lo" ? "(1, 1, 1)" : vectorText(c[0] - s, c[1] - s, c[2] - s);
     }
     if (name == "hi_corner" || name == "repeat_hi") {
       return name == "repeat_hi" ? "(1, 1, 1)" : vectorText(c[0] + s, c[1] + s, c[2] + s);
