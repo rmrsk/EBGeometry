@@ -323,9 +323,10 @@ jobs:
         run: ctest --preset examples --parallel $(nproc)
 
   # The viewer window (Render::view(), EBGEOMETRY_VIEWER=SDL2) is compiled only on request, so no other
-  # lane builds it. This one does, for the renderer's tests and every example that calls view(), through
-  # CMake (warnings as errors) and GNU make, and runs what needs no display: the renderer's tests, and the
-  # examples with --no-view and without a display, where view() returns at once.
+  # lane builds it. This one does, for the renderer's tests, every example that calls view() and ebgstudio
+  # (whose window, its panels and modes, compiles only with SDL2), through CMake (warnings as errors, with GCC
+  # and, for ebgstudio, with Clang too) and GNU make, and runs what needs no display: the renderer's tests, and
+  # the examples with --no-view and without a display, where view() returns at once.
   Viewer-SDL2:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]
     name: Viewer (SDL2)
@@ -352,8 +353,8 @@ jobs:
           viewers=$(grep -l '^[[:space:]]*EBGeometry::Render::view(' Examples/*/main.cpp | xargs -n1 dirname | xargs -n1 basename | paste -sd' ')
           echo "Examples that open the viewer: $viewers"
           echo "VIEWER_EXAMPLES=$viewers" >> "$GITHUB_ENV"
-      - name: Build the renderer's tests and the examples that open the viewer
-        run: cmake --build --preset debug --parallel $(nproc) --target TestRender TestRenderShading TestRenderDevice $VIEWER_EXAMPLES
+      - name: Build the renderer's tests, the examples that open the viewer and ebgstudio
+        run: cmake --build --preset debug --parallel $(nproc) --target TestRender TestRenderShading TestRenderDevice ebgstudio $VIEWER_EXAMPLES
       - name: Run the renderer's tests
         run: ./build/debug/Tests/TestRender && ./build/debug/Tests/TestRenderShading && ./build/debug/Tests/TestRenderDevice
       - name: Run the examples that open the viewer (no display)
@@ -365,6 +366,17 @@ jobs:
             make -C "Examples/$example" clean
             make -C "Examples/$example" VIEWER=SDL2
           done
+      # Clang warns where GCC does not, and the other way round. Clang 18 links against the newest libstdc++ it
+      # finds, so its headers and library are installed with it.
+      - name: Install Clang
+        uses: ./.github/actions/apt-install
+        with:
+          packages: clang-18 libstdc++-14-dev
+      - name: Build ebgstudio with its window with Clang
+        run: |
+          cmake -S . -B build/studio-clang -DCMAKE_CXX_COMPILER=clang++-18 -DEBGEOMETRY_VIEWER=SDL2 \
+            -DEBGEOMETRY_BUILD_TESTS=OFF -DEBGEOMETRY_BUILD_STUDIO=ON -DCMAKE_CXX_FLAGS=-Werror
+          cmake --build build/studio-clang --parallel $(nproc) --target ebgstudio
 
   # The performance probes (Performance/): built and run at their small --smoke sizes on every event,
   # which checks they still compile and run; it times nothing.
@@ -586,6 +598,18 @@ jobs:
           grep -q '^EBGEOMETRY_SIMD:STRING=neon$' build/release-test/CMakeCache.txt
           cmake --build --preset release-test --parallel $(nproc)
           ctest --preset release-test --parallel $(nproc)
+      # ebgstudio's window (with SDL2), which no other aarch64 build compiles. As the Viewer-SDL2 lane's install, the
+      # step gives up after 10 minutes on a stalled package mirror.
+      - name: Install SDL2
+        timeout-minutes: 10
+        run: |
+          APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60"
+          sudo apt-get $APT update && sudo apt-get $APT install -y libsdl2-dev
+      - name: Build ebgstudio with its window
+        run: |
+          cmake -S . -B build/studio-window -DEBGEOMETRY_VIEWER=SDL2 -DEBGEOMETRY_BUILD_TESTS=OFF \
+            -DEBGEOMETRY_BUILD_STUDIO=ON -DCMAKE_CXX_FLAGS=-Werror
+          cmake --build build/studio-window --parallel $(nproc) --target ebgstudio
 
   Sanitizers:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]
