@@ -8,8 +8,9 @@
  * @details Renders any shape (see isShape) into an image held in memory, by finding where each camera
  * ray first crosses the surface (firstHit()) and shading it: diffuse and specular light from one
  * direction, light from the sky, soft shadows and ambient occlusion, a floor under the shape, and a
- * section plane that cuts the shape open. A surface the camera sees from inside the solid (a hole seen
- * from within the material, or a mesh whose orientation is inverted) is tinted, so that it cannot be
+ * section plane that cuts the shape open. A surface the camera sees from inside the solid is shaded apart
+ * from the outside: darker and grayer while the camera itself is inside the solid (the air around a part,
+ * a room), tinted red while it is outside (a mesh with faces turned inside out), so that it cannot be
  * mistaken for an outside. Other views (ViewMode) show the depth, an x-ray of every surface, or the
  * cost of each camera ray; chosen primitives can be seen through, and a part's inside filled. Each pixel is
  * computed by a trivially copyable functor callable on a device (PixelQuery for the shaded view), so
@@ -363,6 +364,13 @@ struct Settings
   bool m_floor = true;
 
   /**
+   * @brief The box the floor is put under, just below its lowest corner along the up axis. The default, an empty box,
+   * puts it under the shape's own box. A shape unbounded along a direction (a complement, a plane) has a floor in
+   * view only when it is given one, such as the box of its bounded part.
+   */
+  BoundingVolumes::AABBT<T> m_floorBox;
+
+  /**
    * @brief What is drawn behind the shape.
    */
   Backdrop m_backdrop = Backdrop::Sky;
@@ -445,9 +453,23 @@ struct Settings
   Vec3T<T> m_highlightColor = Vec3T<T>(T(1.0), T(0.72), T(0.10));
 
   /**
-   * @brief The color a surface seen from inside the solid is tinted towards.
+   * @brief The color a surface seen from inside the solid is tinted towards while the camera is outside the solid:
+   * a defect (a mesh with some faces turned inside out), which the color makes stand out.
    */
   Vec3T<T> m_insideColor = Vec3T<T>(T(0.90), T(0.08), T(0.08));
+
+  /**
+   * @brief While the camera is inside the solid (the air around a part, a room, a complement), the share of its
+   * color's saturation a surface seen from inside keeps: 1 keeps it all, 0 makes it gray. With m_insideBrightness, it
+   * tells those surfaces apart from the ones seen from outside without hiding which region each belongs to.
+   */
+  T m_insideSaturation = T(0.3);
+
+  /**
+   * @brief While the camera is inside the solid, the factor a surface seen from inside has its brightness scaled by
+   * (1 keeps it).
+   */
+  T m_insideBrightness = T(0.55);
 
   /**
    * @brief The color of faces cut by the section plane when coloring by primitive; otherwise a cut face
