@@ -2528,9 +2528,10 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   panes.m_regionAt = regionAt;
 
-  // The scene's box, which the section plane's grid lines stay inside.
-  const auto boxOf = [](Studio::ModelPanes& a_panes, const StudioTape& a_tape) {
-    const auto box = a_tape.computeBoundingVolume();
+  // The scene's box, which the section plane's grid lines stay inside and new shapes go in the middle of: the bounded
+  // part's, for a model with no bounds of its own.
+  const auto boxOf = [](Studio::ModelPanes& a_panes, const Loaded& a_loaded) {
+    const auto box = isBounded(a_loaded.m_part) ? a_loaded.m_part : a_loaded.m_tape->computeBoundingVolume();
 
     for (int k = 0; k < 3; k++) {
       a_panes.m_boxLow[k]  = double(box.getLowCorner()[k]);
@@ -2538,7 +2539,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
   };
 
-  boxOf(panes, *current->m_tape);
+  boxOf(panes, *current);
 
   while (window.run(viewer, hooks, panes, session)) {
     if (closing) {
@@ -2682,7 +2683,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
     panes.m_regionAt = regionAt;
 
-    boxOf(panes, *current->m_tape);
+    boxOf(panes, *current);
 
     // The floor under the model's bounded part when it has no bounds of its own, else under its own box.
     {
