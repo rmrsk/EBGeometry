@@ -738,7 +738,8 @@ viewOf(const Language::Model<T>&        a_model,
   }
 
   if (view.has("camera")) {
-    const Vec3T<T> target = view.vector<T>("target", a_shape.computeBoundingVolume().getCentroid());
+    const Vec3T<T> target =
+      view.vector<T>("target", (isBounded(a_part) ? a_part : a_shape.computeBoundingVolume()).getCentroid());
 
     a_camera = Render::Camera<T>::lookAt(view.vector<T>("camera"), target, view.vector<T>("up", Vec3T<T>(0, 1, 0)));
   }

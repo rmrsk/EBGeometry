@@ -529,8 +529,12 @@ public:
           if (which == 2 && event.type == SDL_MOUSEBUTTONUP && m_rightHeld) {
             m_rightHeld = false;
 
-            if (m_mode == Mode::Create || m_mode == Mode::Tree) {
-              this->pickAt(a_viewer, at, Render::Modifiers());
+            // In Create and Tree the body is picked first, as a click (with Ctrl, added) would; the menu's pick of
+            // the same kind then does not pick again (a second Ctrl pick would take it back out).
+            m_frameMenuPicked = m_mode == Mode::Create || m_mode == Mode::Tree;
+
+            if (m_frameMenuPicked) {
+              this->pickAt(a_viewer, at, mods);
             }
 
             m_frameMenu     = true;
@@ -3996,8 +4000,13 @@ private:
           const std::string label = std::string(picks[i][0]) + (adding ? ", adding it" : "");
 
           if (ImGui::MenuItem(label.c_str(), nullptr, int(m_pickWhat) == i)) {
+            const bool picked = m_frameMenuPicked && int(m_pickWhat) == i;
+
             this->setPick(a_viewer, PickWhat(i));
-            this->pickAt(a_viewer, m_frameMenuAt, m_frameMenuMods);
+
+            if (!picked) {
+              this->pickAt(a_viewer, m_frameMenuAt, m_frameMenuMods);
+            }
           }
 
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
@@ -6767,6 +6776,9 @@ private:
   bool                          m_frameMenu   = false;
   ImVec2                        m_frameMenuAt = ImVec2(0.0F, 0.0F);
   EBGeometry::Render::Modifiers m_frameMenuMods;
+
+  // Whether the right click that opened the frame's menu picked already (in Create and Tree).
+  bool m_frameMenuPicked = false;
 
   // What a click in the frame picks, and the mode it was set for: a mode chosen sets its own (pickOf()), and the
   // frame's menu another until the mode changes.
