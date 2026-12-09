@@ -1215,12 +1215,19 @@ TEST_CASE("Writer: faces picked on a mesh are written as a part into its parts f
   CHECK_THAT(writer.faceParts(0, {0}, "inlet"), Catch::Matchers::ContainsSubstring("parts of a mesh"));
 }
 
-TEST_CASE("Writer: every built-in shape is made from the arguments a new call starts with, at any size", "[Studio]")
+TEST_CASE("Writer: every built-in shape and operation is made from the arguments a new call starts with, at any size",
+          "[Studio]")
 {
   Pool pool(hostMemoryResource());
 
+  using Language::ArgKind;
+  using Language::BuiltinKind;
+
   for (const Language::BuiltinSpec& spec : Language::builtins()) {
-    if (spec.m_kind != Language::BuiltinKind::Shape) {
+    const bool operation = spec.m_kind == BuiltinKind::Combination || spec.m_kind == BuiltinKind::Transform ||
+                           spec.m_kind == BuiltinKind::Modifier;
+
+    if (spec.m_kind != BuiltinKind::Shape && !operation) {
       continue;
     }
 
@@ -1230,8 +1237,16 @@ TEST_CASE("Writer: every built-in shape is made from the arguments a new call st
       std::vector<std::pair<std::string, std::string>> arguments;
 
       bool complete = true;
+      int  operands = 0;
 
       for (const Language::ArgSpec& arg : spec.m_args) {
+        // An operation's operands, which the studio fills with the shapes it applies to: two spheres that overlap.
+        if (operation && (arg.m_kind == ArgKind::Shape || arg.m_kind == ArgKind::Shapes)) {
+          arguments.emplace_back("", arg.m_kind == ArgKind::Shapes ? "s1, s2" : (operands++ == 0 ? "s1" : "s2"));
+
+          continue;
+        }
+
         const std::string value = Studio::defaultArgument(spec, arg, center, size);
 
         if (value.empty()) {
@@ -1247,7 +1262,8 @@ TEST_CASE("Writer: every built-in shape is made from the arguments a new call st
         continue;
       }
 
-      const std::string text = "ebg 1\nobject " + Language::callText(spec, arguments) + "\n";
+      const std::string text = "ebg 1\ns1 = sphere((0, 0, 0), 1)\ns2 = sphere((0.5, 0, 0), 1)\nobject " +
+                               Language::callText(spec, arguments) + "\n";
 
       INFO(text);
       CHECK_NOTHROW(Language::parse<T>(text, "new.ebg", pool));
