@@ -3755,6 +3755,61 @@ private:
 
     ImGui::NewLine();
 
+    // Where the camera is, when it is inside the object: which region, under the buttons. Inside a bounded region (a
+    // part zoomed into) the view is seldom meant, so it says so in amber, with a way out; inside an unbounded one (the
+    // air around a part, a complement) it is the usual view of it.
+    if (m_session->m_unread.empty() && a_model.m_regionAt && a_viewer.stats().m_cameraInside) {
+      using T = ShapePrecision<S>;
+
+      const Vec3T<T>    eye   = a_viewer.camera().eye();
+      const PointRegion where = a_model.m_regionAt(Vec3T<double>(double(eye[0]), double(eye[1]), double(eye[2])));
+
+      if (where.m_region != 0U) {
+        const float  rowHigh = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
+        const ImVec2 at(rowStart, margin.y + ImGui::GetStyle().ItemSpacing.y + float(rows) * rowHigh);
+
+        ImGui::SetCursorPos(at);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+
+        if (ImGui::BeginChild("inside",
+                              ImVec2(0.0F, 0.0F),
+                              ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY |
+                                ImGuiChildFlags_AlwaysUseWindowPadding)) {
+          const std::string text = "Inside " + where.m_name;
+
+          ImGui::AlignTextToFramePadding();
+
+          if (where.m_bounded) {
+            ImGui::TextColored(ImVec4(0.95F, 0.6F, 0.2F, 1.0F), "%s", text.c_str());
+          }
+          else {
+            ImGui::TextUnformatted(text.c_str());
+          }
+
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("The camera is inside %s: the surfaces in view are seen from inside it",
+                              where.m_name.c_str());
+          }
+
+          if (where.m_bounded) {
+            ImGui::SameLine();
+
+            if (ImGui::SmallButton("Step outside")) {
+              this->stepOutside(a_viewer, a_model, where.m_region);
+            }
+
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+              ImGui::SetTooltip("Backs the camera away along its line of sight until it is out of %s",
+                                where.m_name.c_str());
+            }
+          }
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+      }
+    }
+
     // Text that does not read: why, and the ways on (the builder waits meanwhile).
     if (!m_session->m_unread.empty()) {
       const float  pad = ImGui::GetStyle().WindowPadding.x;
@@ -6453,6 +6508,35 @@ private:
     }
 
     ImGui::EndPopup();
+  }
+
+  // The camera backed away along its line of sight, its target and direction kept, out of a region, and as far again
+  // and half that, so that the region is seen rather than its face up close; left where it is when forty steps (each
+  // a quarter farther) do not get it out.
+  template <class S>
+  void
+  stepOutside(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model, const uint32_t a_region)
+  {
+    using T = EBGeometry::ShapePrecision<S>;
+
+    EBGeometry::Render::Camera<T> camera = a_viewer.camera();
+
+    for (int k = 0; k < 40; k++) {
+      camera.m_distance *= T(1.25);
+
+      const EBGeometry::Vec3T<T> eye = camera.eye();
+
+      if (a_model.m_regionAt(EBGeometry::Vec3T<double>(double(eye[0]), double(eye[1]), double(eye[2]))).m_region !=
+          a_region) {
+        camera.m_distance *= T(2.5);
+
+        a_viewer.setCamera(camera);
+
+        return;
+      }
+    }
+
+    this->note("the camera stays: backing away did not leave the region");
   }
 
   // The status bar: the viewer's status (or the question it asks), and the messages' count.

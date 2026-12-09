@@ -169,6 +169,15 @@ struct DomainPanes
   }
 };
 
+// The region a point is in: its number (0 for none, outside the object), its name ("the solid" for an object that is not
+// an overlay), and whether it is bounded (one the camera can step out of).
+struct PointRegion
+{
+  uint32_t    m_region = 0;
+  std::string m_name;
+  bool        m_bounded = false;
+};
+
 struct ModelPanes
 {
   std::string              m_name;
@@ -226,6 +235,9 @@ struct ModelPanes
   // The scene's box, which the grid lines on the section plane stay inside.
   EBGeometry::Vec3T<double> m_boxLow  = EBGeometry::Vec3T<double>::zeros();
   EBGeometry::Vec3T<double> m_boxHigh = EBGeometry::Vec3T<double>::zeros();
+
+  // The region a point is in, for the badge saying where the camera is; none for a program that does not tell.
+  std::function<PointRegion(const EBGeometry::Vec3T<double>&)> m_regionAt;
 };
 
 // How the grid lines on the section plane are drawn: on or off, their color and opacity, their width in screen units,
