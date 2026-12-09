@@ -2085,9 +2085,11 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
     case Action::LabelSurface: {
       edits   = Studio::surfaceLabelEdit(model, a_build.m_index, a_build.m_param, a_build.m_value);
-      refusal = "the label '" + a_build.m_value +
-                "' is not written: a label holds no quote, backslash or line break, "
-                "and a shape the text does not build cannot be labeled";
+      refusal = a_build.m_value.empty()
+                  ? std::string("the label is not taken off: the surface has none written on its shape's call")
+                  : "the label '" + a_build.m_value +
+                      "' is not written: a label holds no quote, backslash or line break, "
+                      "and a shape the text does not build cannot be labeled";
 
       break;
     }

@@ -1521,7 +1521,8 @@ private:
 
     const auto after = a_viewer.selection().m_pieces;
 
-    if (after.empty() || after.back().m_level != 0U) {
+    // A Ctrl click that took a piece out leaves fewer: none was picked, and the last one left is not the click's.
+    if (after.empty() || after.back().m_level != 0U || after.size() < a_before.size()) {
       return;
     }
 

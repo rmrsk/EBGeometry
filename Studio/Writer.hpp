@@ -1838,13 +1838,14 @@ private:
   }
 };
 
-// A number as a field shows it: short.
+// A number as a field shows it: short, to six significant digits, so that a coordinate in the thousands keeps its
+// units. (The studio never sets the locale, so the point is a point.)
 inline std::string
 numberText(const double a_value)
 {
   char text[32];
 
-  std::snprintf(text, sizeof(text), "%.3g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
+  std::snprintf(text, sizeof(text), "%.6g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
 
   return text;
 }

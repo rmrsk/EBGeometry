@@ -2341,8 +2341,9 @@ struct Boundary
 };
 
 // The boundaries of the active domain, from the viewer's list of pieces of surface (Viewer::panel(), its rows
-// "    <surface>, between <a> and <b>: <coverage>", turned on here), gathered by their two regions; a_listing tells
-// whether the list is shown (and turns it on when it is not).
+// "    <surface>, between <a> and <b>: <coverage>"), gathered by their two regions; the list is turned on here when it is
+// hidden. Region, material and group names are the language's identifiers, with no spaces, colons or parentheses, so
+// the words between the separators are read without ambiguity.
 template <class S>
 std::vector<Boundary>
 boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
@@ -2355,6 +2356,17 @@ boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegion
 
   bool inside = false;
   bool hidden = false;
+
+  // Each ordered pair of regions as a row names it, made once.
+  std::vector<std::pair<std::string, std::pair<uint32_t, uint32_t>>> pairs;
+
+  for (uint32_t a = 0; a < a_numRegions; a++) {
+    for (uint32_t b = 0; b < a_numRegions; b++) {
+      if (a != b) {
+        pairs.push_back({names.region(a, false) + " and " + names.region(b, false), {a, b}});
+      }
+    }
+  }
 
   for (const Render::PanelRow& row : a_viewer.panel()) {
     if (!row.m_text.empty() && row.m_text.front() != ' ') {
@@ -2386,14 +2398,12 @@ boundariesOf(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegion
     uint32_t          first = a_numRegions;
     uint32_t          other = a_numRegions;
 
-    for (uint32_t a = 0; a < a_numRegions && first == a_numRegions; a++) {
-      for (uint32_t b = 0; b < a_numRegions; b++) {
-        if (a != b && names.region(a, false) + " and " + names.region(b, false) == pair) {
-          first = a;
-          other = b;
+    for (const auto& [words, regions] : pairs) {
+      if (words == pair) {
+        first = regions.first;
+        other = regions.second;
 
-          break;
-        }
+        break;
       }
     }
 
