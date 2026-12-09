@@ -12,13 +12,15 @@ current camera as a ``view`` block to paste into the model, so that it opens the
 The panes stand side by side around the frame:
 
 * **The activity bar**, at the far left: a button for each mode of the left panel, in the order a model is made (Ctrl +
-  1 to 7). Choosing the mode shown hides the panel; choosing any mode shows it. The window opens in Create. The mode
-  also says what a click in the frame picks: a body in Create, a region in Regions, a piece of surface in Domain, a
+  1 to 8). Choosing the mode shown hides the panel; choosing any mode shows it. The window opens in Create. The mode
+  also says what a click in the frame picks: a body in Create and Tree, a region in Regions, a piece of surface in Domain, a
   whole surface in Labels (a right click in the frame picks something else there, see below).
 
   * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
     written into the text when it is let go.
-  * *Create*: the creator over the CSG tree (see `Building a model`_).
+  * *Create*: the creator, which makes new shapes and applies operations to the selected node (see `Building a
+    model`_).
+  * *Tree*: the CSG tree, where a node is selected and edited: its arguments are in the details.
   * *Regions*, the bulk: the active domain, and each region shown, hidden or translucent, with its color (click the
     swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the ``view`` block,
     and *Back to its material's color* takes it out again) and its material, chosen in its row from the model's
@@ -53,7 +55,7 @@ The panes stand side by side around the frame:
   grid lines') have a small reset button after them while they differ from the default, which puts it back; *Reset
   the light* and *Reset the section style* do it for the whole group.
 
-* **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
+* **The CSG tree**, in the Tree mode and under the regions: the scene's bodies, each with the nodes it is made of, what
   each does and the names the text gives it. Clicking a node selects it and shows its line in the text; Ctrl + click
   marks several, Shift + click marks the rows shown from the last one clicked (Ctrl + Shift adds them to the marks); a
   right click opens its menu (move, change or combine it, or delete it). Drag a node onto a combination or an overlay to move it
@@ -65,15 +67,17 @@ The panes stand side by side around the frame:
   right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others, and beside it what
   the shaded view is colored by (on a row below when the frame is narrow). A right click in the frame opens its menu,
   in every mode: *Pick the part of the surface*, *Pick the surface* or *Pick the region* there (with Ctrl held, added
-  to what is picked), which picks that way until another mode is chosen, and *Probe here*; in Create, it first picks
-  the body there, and the menu is the body's.
+  to what is picked), which picks that way until another mode is chosen, and *Probe here*; in Create and Tree, it
+  first picks the body there, and the menu is the body's.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):
 
-  * *Create*: the form of the tile clicked (*Make*), the selected node (what it does, its names, where it is
-    written, the arguments of its call), and, when the shape clicked is inside its body, its levels from the body down
-    to it (a click on one selects it).
+  * *Create*: the form of the tile clicked (*Make*), and only it while it is open. With no form open, the selected
+    node, which an operation's tile wraps, shown but not edited.
+  * *Tree*: the selected node (what it does, its names, where it is written, the arguments of its call, and
+    *Operation...* for its menu), and, when the shape clicked is inside its body, its levels from the body down to it
+    (a click on one selects it). This is the one place a shape's arguments are changed.
   * *Regions*: the material clicked in the list (its name and properties), else the region whose name was clicked
     (its material, chosen or made, and the material's properties).
   * *Domain*: what is clicked in the steps. A subdomain: its regions, its values (its own, over those its regions'
@@ -90,7 +94,8 @@ The panes stand side by side around the frame:
 
 The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print
 the view, Quit or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and
-the text size, the views), Create (a shape by family, a mesh from a file, a parameter, surface groups), Model (making
+the text size, the views), Create (a shape by family, a mesh from a file, a parameter, surface groups), Node (the selected node's menu, as a
+right click on it gives, *Edit in the tree* and *Show in the text*), Model (making
 regions, tidying the parameters, what a click picks, showing regions) and Help (a glossary of the words the studio
 uses, the user guide's :ref:`Chap:Glossary` in short, and the keys). The studio's own dark and
 light themes and Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at
@@ -163,9 +168,9 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   name, to add another. The first shape of an empty model becomes its object. The mesh tile asks for a file first.
 * **A primitive's tile dragged into the frame** adds the shape there at once, as a body: under the pointer, on the
   level plane through the point the camera looks at, sized to what the view shows there (an eighth of its height,
-  rounded). It is selected, so the details show its arguments to fine-tune.
+  rounded). It is selected, so the Tree mode's details show its arguments to fine-tune.
   **Create > Shape** lists the same shapes by family, and opens the same form as a dialog.
-* **Combining bodies**: a click in the model selects the body clicked; Ctrl + click (in the model or the tree) marks
+* **Combining bodies**: a click in the model selects the body clicked; Ctrl + click (in the model or the Tree mode) marks
   several. With two or more marked, a bar along the frame's foot offers *Union*, *Subtract* (the others taken from the
   first body marked) and *Intersect*, as the combination tiles do. The bodies become one, a value named after the
   operation (``union1 = union(ball, lid)``). A body that is already a union takes the others into its list instead, so
@@ -173,9 +178,9 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   combinations open a form for their radius. Shapes a combination reads that are defined further down the file move
   up with it, so the model still reads.
 * **Move and modify**: with a node selected, a move or modifier tile (or the node's menu, a right click in the tree or
-  on a body in the frame, or the details' *Operation* button) wraps it in the operation: ``translate(node, shift)``,
+  on a body in the frame, the Node menu, or the Tree details' *Operation* button) wraps it in the operation: ``translate(node, shift)``,
   ``offset(node, distance)``. A node of a named value is changed where the value is defined, so every use of it
-  changes. In the Create mode a right click in the frame picks the body there and opens its menu, with what to pick
+  changes. In the Create and Tree modes a right click in the frame picks the body there and opens its menu, with what to pick
   there and *Probe here* for the viewer's probe; a right drag still zooms to the rectangle drawn.
 * **Delete** (the Delete key, or the node's menu) takes the selected node out of what holds it, with everything under
   it, or, when the selected node is marked, every node marked, as one change that Ctrl + Z takes back. A combination
@@ -186,8 +191,9 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   and a combination's shapes take its place (a union of bodies comes apart into the bodies again).
 * **Model > Make regions** makes the scene's bodies regions, an overlay with a region for each, named after it, for a
   model of several materials or a domain's subdomains.
-* **The details** show the arguments of the call making the selected node (in the Create mode), each in a field: type a new value and
-  leave the field, and it is written into the text. Right-click a field to *Make a parameter* of its value: a param
+* **The details** show the arguments of the call making the selected node (in the Tree mode), each in a field: type a new value and leave the field, and it is written into the text. A shape is edited
+  there only: select it in the tree, in the text or in the frame. In the Create mode, an operation's form shows the operation's own
+  arguments, never those of the node it wraps. Right-click a field to *Make a parameter* of its value: a param
   holding it, which the argument then reads.
 * **Params**: *Create > Parameter* (or *+ New parameter* in the Parameters mode) adds one, in a group. The Parameters
   mode lists the params under their groups, each with its value, its description and where it is read. Double-click

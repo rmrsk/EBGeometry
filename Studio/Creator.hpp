@@ -17,14 +17,16 @@
 
 namespace Studio {
 
-// What the left panel shows, in the order a model is made: the params; the creator over the tree; the regions and their
-// materials over the tree; the domain (its subdomains, surface groups and couplings, and what it does not cover yet);
-// every surface with its label; the render settings and the section plane. The mode also says what a click in the frame
-// picks (see Window::pickModeOf()).
+// What the left panel shows, in the order a model is made: the params; the creator, which makes shapes and applies
+// operations; the CSG tree, where a node made is selected and edited; the regions and their materials over the tree;
+// the domain (its subdomains, surface groups and couplings, and what it does not cover yet); every surface with its
+// label; the render settings; the section plane and the measures. The mode also says what a click in the frame picks
+// (see Window::pickOf()).
 enum class Mode : int
 {
   Params = 0,
   Create,
+  Tree,
   Regions,
   Domain,
   Labels,
@@ -723,6 +725,25 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
     a_list->AddRect(P(-0.1F, -0.85F), P(0.75F, 0.0F), a_line, 0.0F, 0, w);
     a_list->AddLine(P(0.45F, 0.45F), P(0.45F, 1.0F), a_line, w);
     a_list->AddLine(P(0.17F, 0.72F), P(0.73F, 0.72F), a_line, w);
+
+    break;
+  }
+  case Mode::Tree: {
+    // A tree: a root over two nodes, the left one over two leaves.
+    const ImVec2 root = P(0.0F, -0.75F);
+    const ImVec2 a    = P(-0.5F, 0.0F);
+    const ImVec2 b    = P(0.55F, 0.0F);
+    const ImVec2 c    = P(-0.8F, 0.75F);
+    const ImVec2 d    = P(-0.2F, 0.75F);
+
+    a_list->AddLine(root, a, a_line, w);
+    a_list->AddLine(root, b, a_line, w);
+    a_list->AddLine(a, c, a_line, w);
+    a_list->AddLine(a, d, a_line, w);
+
+    for (const ImVec2 node : {root, a, b, c, d}) {
+      a_list->AddCircleFilled(node, 0.2F * a_r, a_line);
+    }
 
     break;
   }
