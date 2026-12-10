@@ -103,8 +103,9 @@ the text size, the views), Create (a shape by family, a mesh from a file, a para
 right click on it gives, *Edit in the tree* and *Show in the text*), Model (making
 regions, tidying the parameters, what a click picks, showing regions) and Help (a glossary of the words the studio
 uses, the user guide's :ref:`Chap:Glossary` in short, and the keys). The studio's own dark and
-light themes and Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at
-one ray per pixel; the theme, the text size, the panes' sizes and the render choices are kept between runs in
+light themes and Dear ImGui's three are under View > Theme. Every run opens with shadows and ambient occlusion, at
+one ray per pixel (choices made in a run hold for the models opened in it); the theme, the text size, the panes' sizes
+and the grid lines are kept between runs in
 ``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
 asks (a name to give, say) opens a dialog.
 

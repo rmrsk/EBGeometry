@@ -162,9 +162,9 @@ public:
     SDL_Quit();
   }
 
-  // The user's choices of how to render, given to settings: the last run's, else one ray per pixel, with shadows and
-  // ambient occlusion. The library's defaults are for a finished picture; a model being edited is better served by a
-  // frame that is ready at once.
+  // The user's choices of how to render, given to settings: this run's, starting from one ray per pixel, with shadows
+  // and ambient occlusion. The library's defaults are for a finished picture; a model being edited is better served by
+  // a frame that is ready at once. They are not kept between runs: every run starts from these.
   template <class T>
   void
   renderChoices(EBGeometry::Render::Settings<T>& a_settings) const
@@ -666,7 +666,7 @@ public:
 
       (void)a_viewer.update();
 
-      // The choices of how to render, kept for the next run.
+      // The choices of how to render, kept for the models opened later in this run.
       m_shadows     = a_viewer.settings().m_shadows;
       m_occlusion   = a_viewer.settings().m_occlusion;
       m_raysPerSide = a_viewer.settings().m_supersampling;
@@ -893,8 +893,9 @@ private:
     return {};
   }
 
-  // Read the user's choices (the theme, the text's scale, the panes shown and their sizes); a missing or unreadable
-  // file leaves the defaults.
+  // Read the user's choices (the theme, the text's scale, the panes shown and their sizes, the grid lines); a missing
+  // or unreadable file leaves the defaults. How to render is not among them, and keys the file no longer holds are
+  // ignored.
   void
   loadSettings()
   {
@@ -944,15 +945,6 @@ private:
       else if (key == "grid_width") {
         m_grid.m_width = std::clamp(value, 0.5F, 4.0F);
       }
-      else if (key == "shadows") {
-        m_shadows = value != 0.0F;
-      }
-      else if (key == "ambient_occlusion") {
-        m_occlusion = value != 0.0F;
-      }
-      else if (key == "rays_per_side" && value >= 1.0F && value <= 64.0F) {
-        m_raysPerSide = uint32_t(value);
-      }
     }
   }
 
@@ -986,10 +978,7 @@ private:
         << "grid_green = " << m_grid.m_color[1] << "\n"
         << "grid_blue = " << m_grid.m_color[2] << "\n"
         << "grid_opacity = " << m_grid.m_color[3] << "\n"
-        << "grid_width = " << m_grid.m_width << "\n"
-        << "shadows = " << int(m_shadows) << "\n"
-        << "ambient_occlusion = " << int(m_occlusion) << "\n"
-        << "rays_per_side = " << m_raysPerSide << "\n";
+        << "grid_width = " << m_grid.m_width << "\n";
   }
 
   // A point of the window (screen units) in the frame's pixels.
