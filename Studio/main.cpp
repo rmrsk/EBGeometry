@@ -23,6 +23,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel5)
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -579,6 +580,52 @@ params(const Options& a_options, Pool& a_pool)
   return 0;
 }
 
+// A camera backed off along its line of sight, its target and direction kept, until the whole of a box is in view
+// (with a margin); a camera that sees it already, and a box that is not bounded, leave it as it is. The frame is
+// taken as at least as wide as it is tall, so the vertical field of view decides.
+template <class T, class Box>
+Render::Camera<T>
+seeingAll(Render::Camera<T> a_camera, const Box& a_box)
+{
+  const Vec3T<T> lo = a_box.getLowCorner();
+  const Vec3T<T> hi = a_box.getHighCorner();
+
+  for (int k = 0; k < 3; k++) {
+    if (!std::isfinite(double(lo[k])) || !std::isfinite(double(hi[k])) || lo[k] > hi[k]) {
+      return a_camera;
+    }
+  }
+
+  Vec3T<T> forward = a_camera.m_target - a_camera.eye();
+  const T  length  = forward.length();
+  Vec3T<T> right   = cross(forward, a_camera.m_up);
+  const T  wide    = right.length();
+  const T  tanHalf = T(std::tan(0.5 * double(a_camera.m_fieldOfView) * 3.14159265358979323846 / 180.0));
+
+  if (!(length > T(0)) || !(wide > T(0)) || !(tanHalf > T(0))) {
+    return a_camera;
+  }
+
+  forward = forward / length;
+  right   = right / wide;
+
+  const Vec3T<T> up = cross(right, forward);
+
+  T needed = T(0);
+
+  for (int k = 0; k < 8; k++) {
+    const Vec3T<T> corner((k & 1) != 0 ? hi[0] : lo[0], (k & 2) != 0 ? hi[1] : lo[1], (k & 4) != 0 ? hi[2] : lo[2]);
+    const Vec3T<T> q       = corner - a_camera.m_target;
+    const T        lateral = T(1.05) * std::max(std::abs(dot(q, right)), std::abs(dot(q, up)));
+
+    needed = std::max(needed, a_camera.m_orthographic ? lateral / tanHalf : lateral / tanHalf - dot(q, forward));
+  }
+
+  a_camera.m_distance = std::max(a_camera.m_distance, needed);
+
+  return a_camera;
+}
+
 // The camera and settings a model's view block gives, over the viewer's defaults: regions colored by material.
 template <class S>
 void
@@ -621,11 +668,18 @@ viewOf(const Language::Model<T>& a_model,
 
   // The look of the backdrop and the floor, then a plain background over it, and the floor under the object or not.
   if (view.has("look")) {
-    Render::setLook(
-      a_settings,
-      Render::Look(view.code(
-        "look",
-        {"sky", "dark", "gradient", "shadow_only", "light_grid", "studio", "mirror", "dark_grid", "blueprint"})));
+    Render::setLook(a_settings,
+                    Render::Look(view.code("look",
+                                           {"sky",
+                                            "dark",
+                                            "gradient",
+                                            "shadow_only",
+                                            "light_grid",
+                                            "studio",
+                                            "mirror",
+                                            "dark_grid",
+                                            "blueprint",
+                                            "light_mirror"})));
   }
   if (view.has("background")) {
     a_settings.m_backdrop   = Render::Backdrop::Plain;
@@ -1031,8 +1085,8 @@ view(const Options& a_options)
     return (site != nullptr && !site->m_names.empty()) ? site->m_names.front() : std::string();
   };
 
-  // The exploded view (Ctrl + E) opens with the factor given, and moves the regions by the model's own boxes.
-  hooks.m_explode = T(a_options.m_explode);
+  // The exploded view (Ctrl + E) moves the regions by the model's own boxes.
+  hooks.m_regionBoxes = [&current]() { return Render::ViewerDetail::regionBoxes(current->m_model->object()); };
 
   // C prints the view as a view block too, to paste into the model.
   hooks.m_viewText = [&current](const Render::Camera<T>& a_camera, const Render::Settings<T>& a_settings) {
@@ -1106,32 +1160,40 @@ view(const Options& a_options)
   std::cout << "ebgstudio: opening the viewer (it finds the model's pieces of surface first)" << std::endl;
 
   // Without a window (a build without the viewer, no display) the viewer says why, and the command fails.
-#ifdef EBGEOMETRY_VIEWER_SDL2
-  const bool window = Render::ViewerDetail::displayAvailable();
-#else
-  const bool window = false;
-#endif
-
   char  name[] = "ebgstudio";
   char* argv[] = {name, nullptr};
 
-  while (true) {
-    hooks.m_regionBoxes = Render::ViewerDetail::regionBoxes(current->m_model->object());
+  if (!Render::ViewerDetail::canOpen(1, argv)) {
+    return 1;
+  }
 
-    Render::ViewerDetail::startInPool(
-      *current->m_regions, *current->m_pool, camera, settings, 1, argv, &current->m_names, &hooks, &current->m_domains);
+#ifdef EBGEOMETRY_VIEWER_SDL2
 
-    if (!hooks.m_reloading) {
-      break;
-    }
+  // One viewer for every version of the model: a reload gives it the new one (Viewer::replace()), which keeps what is
+  // shown (the camera, the settings, the section plane, the hidden regions, the active domain). A device renders
+  // through a mirror of the model's pool, made for each version.
+  auto mirror = Render::ViewerDetail::mirrorOf(*current->m_regions, *current->m_pool, current->m_domains);
 
-    current = std::move(next);
-    stamps  = current->m_stamps;
+  Render::Viewer<RegionView<StudioTape>> viewer =
+    (mirror.m_shape != nullptr) ? Render::Viewer<RegionView<StudioTape>>(*current->m_regions,
+                                                                         *mirror.m_shape,
+                                                                         camera,
+                                                                         settings,
+                                                                         current->m_names,
+                                                                         current->m_domains,
+                                                                         mirror.m_domains,
+                                                                         hooks)
+                                : Render::Viewer<RegionView<StudioTape>>(
+                                    *current->m_regions, camera, settings, current->m_names, current->m_domains, hooks);
 
-    writer.attach(*current->m_model);
+  // The exploded view (Ctrl + E) opens with the factor given.
+  viewer.setExplode(T(a_options.m_explode));
 
-    // R goes to the new model's own view: its view block's camera, or one fitted to its geometry. A view block the
-    // window cannot use (a value of the wrong type) is reported, and the window keeps what it shows.
+  while (Render::ViewerDetail::runWindow(viewer, &hooks)) {
+    // R goes to the new model's own view: its view block's camera, or one fitted to its geometry, backed away when
+    // the model no longer fits it. A view block the window cannot use (a value of the wrong type) is reported, and R
+    // keeps the camera shown.
+    Render::Camera<T>   home = viewer.camera();
     Render::Settings<T> fresh;
     bool                viewRead = false;
 
@@ -1139,35 +1201,52 @@ view(const Options& a_options)
       const ThrowOnRequire checks;
 
       try {
-        viewOf(*current->m_model, *current->m_regions, hooks.m_home, fresh);
+        viewOf(*next->m_model, *next->m_regions, home, fresh);
 
-        hooks.m_hasHome = true;
-        viewRead        = true;
+        // A model that has grown past its own view (a shape scaled up, say): R backs away until it is all in view.
+        home = seeingAll(home, next->m_regions->computeBoundingVolume());
+
+        viewRead = true;
       } catch (const RequireError&) {
-        hooks.m_hasHome = false;
+        home = viewer.camera();
       } catch (const Language::Error& e) {
         std::cerr << e.what() << "\n";
 
-        hooks.m_hasHome = false;
+        home = viewer.camera();
       }
     }
-    camera = hooks.m_camera;
 
-    // What is shown stays; the surface groups shown are the new model's domains'. The view block's background, when
-    // it changed in the file.
-    settings                           = hooks.m_settings;
-    settings.m_regions.m_surfaceGroups = SurfaceGroups();
+    // The new version, then the old one freed: the viewer reads it no more once replace() returns. The new one is
+    // current before replace(), whose hooks (the exploded view's boxes) read it.
+    auto nextMirror = Render::ViewerDetail::mirrorOf(*next->m_regions, *next->m_pool, next->m_domains);
+    auto previous   = std::move(current);
 
+    current = std::move(next);
+
+    viewer.replace(
+      *current->m_regions, nextMirror.m_shape.get(), current->m_names, current->m_domains, nextMirror.m_domains, home);
+
+    mirror = std::move(nextMirror);
+    previous.reset();
+    stamps = current->m_stamps;
+
+    writer.attach(*current->m_model);
+
+    // The view block's background, when it changed in the file.
     if (viewRead && backgroundOf(fresh) != viewBackground) {
-      copyBackdrop(fresh, settings);
+      Render::Settings<T> shown = viewer.settings();
+
+      copyBackdrop(fresh, shown);
+      viewer.setSettings(shown);
 
       viewBackground = backgroundOf(fresh);
     }
   }
+#endif
 
   Render::ViewerDetail::closeWindow(hooks);
 
-  return window ? 0 : 1;
+  return 0;
 }
 
 } // namespace

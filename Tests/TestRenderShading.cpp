@@ -603,6 +603,7 @@ TEMPLATE_TEST_CASE("Render: every look has its own name, and sets the backdrop a
 
   CHECK(names[0] == "sky");
   CHECK(names[5] == "studio");
+  CHECK(names[9] == "light_mirror");
 
   // The sky is the defaults; any look over another gives the same settings as over the defaults.
   Render::Settings<T> sky;

@@ -10,8 +10,8 @@
  * window can or should open (a --no-view argument, no display, SDL failing to start), view() prints one
  * line saying why and returns at once, so a program that calls it still runs unattended.
  *
- * In the window, drag to orbit, drag with Ctrl held to pan, drag with the right button to move the light,
- * scroll to zoom, and click to pick the object under the cursor; keys change the camera, the shading and a
+ * In the window, drag to orbit, drag with Ctrl held to pan, scroll to zoom, draw a rectangle with the right button to
+ * zoom to it (with Ctrl held, the right button moves the light), and click to pick the object under the cursor; keys change the camera, the shading and a
  * section plane. An overlay shows one menu of them at a time, with what they change (Tab steps through the
  * menus, F1 to F6 show one, H hides it), they are printed when the window
  * opens, and the user guide's table of the viewer's keys (Sec:ViewerKeys) describes them. While the camera
@@ -35,6 +35,7 @@
 #include "EBGeometry_RegionNames.hpp"
 #include "EBGeometry_RegionView.hpp"
 #include "EBGeometry_Render.hpp"
+#include "EBGeometry_ViewerCore.hpp"
 
 namespace EBGeometry::Render {
 
@@ -195,26 +196,6 @@ view(const S&                           a_shape,
      const RegionNames&                 a_names,
      int                                a_argc,
      char**                             a_argv);
-
-/**
- * @brief One domain's own shape, for the viewer's cost views of the domain shown alone (see view(const S&, Pool&,
- * const Camera&, const Settings&, const RegionNames&, const std::vector<DomainShape<S>>&, int, char**)).
- * @tparam S Shape type: a view of regions (RegionView) of the domain's own tape.
- */
-template <class S>
-struct DomainShape
-{
-  /**
-   * @brief The shape: a RegionView of a tape compiled from the domain's own object (Language::DomainObject, or
-   * regionNeighborhood()), in the same pool as the whole shape.
-   */
-  S m_shape;
-
-  /**
-   * @brief The whole shape's region of each of its regions (RegionNeighborhood::wholeRegion()).
-   */
-  std::vector<uint32_t> m_wholeRegion;
-};
 
 /**
  * @brief Look at a shape that lives in a pool in a window, as view(const S&, Pool&, const Camera&, const Settings&,
