@@ -221,7 +221,10 @@ enum class PanelAction : uint8_t
   Explode,            ///< Turn the exploded view on or off.
   ExplodeLess,        ///< Explode less.
   ExplodeMore,        ///< Explode more.
-  ExplodeType         ///< Type the exploded view's factor.
+  ExplodeType,        ///< Type the exploded view's factor.
+  PickNode ///< Pick the surfaces of an expression node (the index, as ExprIndex and the levels number nodes), as
+           ///< stepping out to it from one of its surfaces would: it replaces what is picked, [ and ] step from it,
+           ///< and it is highlighted as a pick is. An index no level holds picks nothing.
 };
 
 /**

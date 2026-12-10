@@ -2533,6 +2533,43 @@ public:
 
         break;
       }
+      case PanelAction::PickNode: {
+        // The node's level, found from the first of its surfaces whose levels hold it; the piece picked is that
+        // surface, so that [ and ] step from the node as from a click on it. Nodes covering the same surfaces as
+        // the node outside them are that node's level.
+        const SurfaceInventory& surfaces = m_names.getInventory();
+
+        std::vector<Picked> picked;
+
+        for (uint32_t surface = 0; surface < surfaces.getNumSurfaces() && picked.empty(); surface++) {
+          SurfaceRef<T> piece;
+
+          piece.m_surface = surface;
+          piece.m_leaf    = surfaces.getLeaf(surface);
+          piece.m_part    = 0U;
+
+          const std::vector<Level> levels = levelsOf(piece);
+
+          for (uint32_t level = 1; level < levels.size() && picked.empty(); level++) {
+            if (levels[level].m_level.m_node == a_index) {
+              picked.push_back(Picked{piece, levels[level].m_selector, level, a_index});
+            }
+          }
+        }
+
+        // No point was clicked, so there is none to find the pick at again (rekeyPick()): the selection is what
+        // is highlighted.
+        m_picked    = false;
+        m_selection = picked;
+
+        if (!picked.empty()) {
+          say("picked " + levelWords(picked.back()));
+        }
+
+        showHighlight();
+
+        break;
+      }
       case PanelAction::PickMode: {
         setPickMode((a_index == 1U) ? PickMode::Region : PickMode::Surface);
 
@@ -5895,7 +5932,8 @@ private:
       states[3].m_now.front() = (m_selection.size() > 1U)
                                   ? "Picked: " + std::to_string(m_selection.size()) + " together"
                                 : m_picked ? "Picked: " + pieceWords(m_shape.pieceAt(m_pick.m_point, m_pick.m_normal))
-                                           : std::string("Nothing picked");
+                                : !m_selection.empty() ? std::string("Picked") // a node (PickNode): its level follows
+                                                       : std::string("Nothing picked");
 
       // The last pick's level, when it is above the part clicked.
       if (!m_selection.empty() && m_selection.back().m_level > 0U) {
