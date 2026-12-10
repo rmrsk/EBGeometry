@@ -56,7 +56,8 @@ The panes stand side by side around the frame:
   the light* and *Reset the section style* do it for the whole group.
 
 * **The CSG tree**, in the Tree mode and under the regions: the scene's bodies, each with the nodes it is made of, what
-  each does and the names the text gives it. Clicking a node selects it and shows its line in the text; Ctrl + click
+  each does and the names the text gives it. Clicking a node selects it, shows its line in the text and picks its surfaces
+  in the frame, where they are highlighted as a click there highlights them (in the Create and Tree modes); Ctrl + click
   marks several, Shift + click marks the rows shown from the last one clicked (Ctrl + Shift adds them to the marks); a
   right click opens its menu (move, change or combine it, or delete it). Drag a node onto a combination or an overlay to move it
   into it, or onto another node to move it before that one. Under the tree, *Unused*: the values that are shapes the

@@ -712,6 +712,26 @@ public:
         }
       }
 
+      // A node clicked in the tree is picked in the frame, its surfaces highlighted: the level it is, the outermost
+      // node covering the same surfaces (a moved shape's move). The pick's node is then the one already selected, so
+      // the tree does not follow it below.
+      if (m_treeClicked < a_model.m_tree.size() && (m_mode == Mode::Create || m_mode == Mode::Tree)) {
+        uint32_t level = m_treeClicked;
+
+        while (a_model.m_tree[level].m_parent < a_model.m_tree.size() &&
+               a_model.m_tree[a_model.m_tree[level].m_parent].m_numSurfaces == a_model.m_tree[level].m_numSurfaces) {
+          level = a_model.m_tree[level].m_parent;
+        }
+
+        a_viewer.act(EBGeometry::Render::PanelAction::PickNode, level);
+
+        const auto shown = a_viewer.selection();
+
+        m_picked = shown.m_pieces.empty() ? NoNode : shown.m_pieces.back().m_node;
+      }
+
+      m_treeClicked = NoNode;
+
       // A new pick selects its level's node in the tree and in the text.
       const auto selection = a_viewer.selection();
       uint32_t   picked    = selection.m_pieces.empty() ? NoNode : selection.m_pieces.back().m_node;
@@ -2916,6 +2936,13 @@ private:
     if (action.m_menu != NoNode) {
       select(a_model.m_tree, action.m_menu);
       ImGui::OpenPopup("node menu");
+
+      m_treeClicked = action.m_menu;
+    }
+
+    // A node clicked, however (marked or not), is the one the frame highlights.
+    if (action.m_clicked != NoNode) {
+      m_treeClicked = action.m_clicked;
     }
 
     if (ImGui::BeginPopup("node menu")) {
@@ -6754,6 +6781,9 @@ private:
 
   // The node a Shift + click in the tree marks the rows from: the last one clicked.
   uint32_t m_anchor = NoNode;
+
+  // The node last clicked in the tree, not yet shown in the frame (see treeTab()); NoNode for none.
+  uint32_t m_treeClicked = NoNode;
 
   // A right press over the frame, held back from the viewer until it moves (a drag, the viewer's zoom) or is released
   // (a click, the frame's menu): where, in the frame's pixels and on the screen.
