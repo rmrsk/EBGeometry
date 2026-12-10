@@ -277,6 +277,56 @@ TEMPLATE_TEST_CASE("Viewer: M steps through the views, the depth view after the 
   CHECK(viewer.settings().m_viewMode == Render::ViewMode::Depth);
 }
 
+TEMPLATE_TEST_CASE("Viewer: B steps through the looks from the one the settings have, given or set in the panel",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  // Settings given with the dark grid look, as a front end's theme gives them.
+  Render::Settings<T> given = smallFrame<T>();
+
+  Render::setLook(given, Render::Look::DarkGrid);
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), given);
+
+  Render::Modifiers none;
+  Render::Modifiers shift;
+
+  shift.m_shift = true;
+
+  // The look B gives a copy of the settings, to compare the viewer's with.
+  const auto looksAs = [&](const Render::Look a_look) {
+    Render::Settings<T> expected = viewer.settings();
+
+    Render::setLook(expected, a_look);
+
+    return Render::toCode(Render::Camera<T>(), expected) == Render::toCode(Render::Camera<T>(), viewer.settings());
+  };
+
+  // Shift and B go back from the dark grid to the mirror, B forward to the blueprint.
+  viewer.key(Render::Key::B, shift);
+
+  CHECK(looksAs(Render::Look::Mirror));
+
+  viewer.key(Render::Key::B, none);
+  viewer.key(Render::Key::B, none);
+
+  CHECK(looksAs(Render::Look::Blueprint));
+
+  // A look set from outside (a panel's widgets) is where the next step starts.
+  Render::Settings<T> panel = viewer.settings();
+
+  Render::setLook(panel, Render::Look::Studio);
+
+  viewer.setSettings(panel);
+  viewer.key(Render::Key::B, none);
+
+  CHECK(looksAs(Render::Look::Mirror));
+}
+
 TEMPLATE_TEST_CASE("Viewer: project() draws a point where ray() looks, and sectionPlane() is the plane drawn",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)
