@@ -24,6 +24,8 @@
 #include "EBGeometry_ParseError.hpp"
 #include "EBGeometry_PolygonSoup.hpp"
 #include "EBGeometry_Pool.hpp"
+#include "EBGeometry_SphereCloud.hpp"
+#include "EBGeometry_SphereCloudBVH.hpp"
 #include "EBGeometry_Triangle.hpp"
 #include "EBGeometry_TriangleAoSoA.hpp"
 #include "EBGeometry_TriangleSoA.hpp"
@@ -446,6 +448,35 @@ readIntoTriangles(const std::string& a_filename, const OnDefect a_onDefect = OnD
 template <typename T>
 [[nodiscard]] inline static std::vector<std::vector<Triangle<T>>>
 readIntoTriangles(const std::vector<std::string>& a_files, const OnDefect a_onDefect = OnDefect::Throw);
+
+/**
+ * @brief Read spheres from a text file: one per line, its center's x, y and z, then its radius.
+ * @details The numbers are separated by whitespace or commas, so a CSV file reads too. A line is blank, a comment
+ * (from # to the end of the line), or one sphere. A first line with no number in it is a header and is skipped (a
+ * CSV's "x,y,z,r"). The spheres keep the file's order: sphere i is the file's i-th, which is its cloud index.
+ * @tparam T Floating-point precision.
+ * @param[in] a_filename The file.
+ * @return The spheres.
+ * @throws ParseError (file, line, reason) for a line with other than four numbers, a number that is not finite, a
+ * negative radius, or a file with no spheres.
+ */
+template <typename T>
+[[nodiscard]] inline std::vector<SphereCloud::Sphere<T>>
+readSpheres(const std::string& a_filename);
+
+/**
+ * @brief Read a file of spheres (readSpheres()) into a SphereCloudBVH, built where the pool is.
+ * @tparam T Floating-point precision.
+ * @tparam K BVH branching factor.
+ * @tparam W SIMD width of the leaf groups.
+ * @param[in]     a_filename The file.
+ * @param[in,out] a_pool     The pool the BVH is reserved from; must outlive it.
+ * @return The BVH.
+ * @throws ParseError as readSpheres().
+ */
+template <typename T, size_t K = BVH::DefaultBranchingRatio<T>(), size_t W = PointSoA::DefaultWidth<T>()>
+[[nodiscard]] inline SphereCloudBVH<T, K, W>
+readIntoSphereCloudBVH(const std::string& a_filename, Pool& a_pool);
 } // namespace Parser
 
 } // namespace EBGeometry

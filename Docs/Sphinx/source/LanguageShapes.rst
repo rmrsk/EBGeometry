@@ -8,8 +8,8 @@ by name (``radius = 0.5``); a vector is ``(x, y, z)`` and an angle is in degrees
 pieces of its surface it tells apart, which ``.label(part = "name")`` names one by one (see
 :ref:`Chap:LanguageModels`); a shape listed with one surface is labeled as a whole, ``.label("name")``.
 
-Every shape below is used once in ``Studio/Models/gallery/model.ebg``, laid out as in the figure: open it with
-``ebgstudio Models/gallery/model.ebg`` from ``Studio/`` (see :ref:`Chap:Studio`), or copy a line from it.
+Every shape below but ``spheres`` is used once in ``Studio/Models/gallery/model.ebg``, laid out as in the figure: open
+it with ``ebgstudio Models/gallery/model.ebg`` from ``Studio/`` (see :ref:`Chap:Studio`), or copy a line from it.
 
 .. figure:: _static/language_gallery.jpg
    :width: 90%
@@ -213,6 +213,9 @@ Meshes
    * - ``meshes``
      - ``meshes("parts/*.stl")``: pattern, then the options of ``mesh``
      - each mesh's own (a list of meshes)
+   * - ``spheres``
+     - ``spheres("packing.csv")``: file
+     - one surface
 
 A ``mesh`` reads its file (STL, PLY, OBJ, VTK) relative to the file it is written in, once per model however often it
 is used. ``"triangles"`` makes a `TriMeshSDF <doxygen/html/classEBGeometry_1_1TriMeshSDF.html>`__, ``"polygons"`` a
@@ -235,3 +238,22 @@ it, and adds ``parts =`` to the call, for a mesh whose call names none). ``meshe
 any characters and ``?`` for one, in the file's name only (the folder is written out). The files are read in natural
 order (``part-2`` before ``part-10``), each as ``mesh`` reads one, and give a list (see :ref:`Sec:LanguageLists`).
 A pattern that matches no file is an error.
+
+``spheres`` reads a cloud of spheres from a text file, one sphere per line (``x y z r``, or a CSV file; see
+:ref:`Sec:ReadingSpheres`), relative to the file it is written in and once per model, into a `SphereCloudBVH
+<doxygen/html/classEBGeometry_1_1SphereCloudBVH.html>`__: a packed bed or a porous medium of thousands of particles
+is one shape. Its surface is the union of the spheres, labeled as a whole; the spheres are not parts.
+
+.. code-block:: text
+
+   ebg 1
+   bed = spheres("packing.csv")
+
+   object overlay {
+     region fluid = box((-1, -1, 0), (11, 11, 10)) material water
+     region solid = bed material glass
+   }
+
+The cloud is not one of the tape's built-in shapes but a user primitive (see :ref:`Chap:ImplemLanguage`): a program
+compiles a model that uses ``spheres`` into a tape that lists it, ``Tape<T, TapeFeature::Weld, SphereCloudBVH<T>>``.
+A tape that does not list it refuses the model, naming the type it lacks.

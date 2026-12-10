@@ -10,6 +10,7 @@
 #include "TestLocale.hpp"
 #include "TestUtilities.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -18,6 +19,7 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <unistd.h>
@@ -723,6 +725,139 @@ TEMPLATE_TEST_CASE("Parser: ASCII STL, OBJ, PLY and VTK files read with a decima
       for (int d = 0; d < 3; d++) {
         CHECK(actual[i][d] == expected[i][d]);
       }
+    }
+  }
+}
+
+TEMPLATE_TEST_CASE("Parser: readSpheres reads a sphere per line, with commas, comments, blank lines and a header",
+                   "[Parser][SphereCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const std::vector<SphereCloud::Sphere<T>> spheres = Parser::readSpheres<T>(dataPath("spheres.csv"));
+
+  // The file's order, which is the cloud index.
+  const T expected[4][4] = {{T(0), T(0), T(0), T(1)},
+                            {T(2.5), T(0), T(0), T(0.5)},
+                            {T(0), T(3), T(0), T(0.75)},
+                            {T(-1.5), T(-1.5), T(0.5), T(0.25)}};
+
+  REQUIRE(spheres.size() == 4U);
+
+  for (size_t i = 0; i < 4; i++) {
+    for (size_t d = 0; d < 3; d++) {
+      CHECK(spheres[i].m_center[d] == expected[i][d]);
+    }
+
+    CHECK(spheres[i].m_radius == expected[i][3]);
+  }
+
+  // A radius of 0 is a point, and reads.
+  const std::string point = writeScratch("spheres_point.txt", "1 2 3 0\n");
+
+  CHECK(Parser::readSpheres<T>(point).front().m_radius == T(0));
+
+  // The same under a decimal-comma locale, whose commas are not the file's.
+  const EBGeometryTestLocale::DecimalComma comma;
+
+  if (comma.active()) {
+    const std::vector<SphereCloud::Sphere<T>> read = Parser::readSpheres<T>(dataPath("spheres.csv"));
+
+    REQUIRE(read.size() == 4U);
+    CHECK(read[1].m_center[0] == T(2.5));
+    CHECK(read[2].m_radius == T(0.75));
+  }
+}
+
+TEMPLATE_TEST_CASE("Parser: readSpheres refuses a bad line, a non-finite number, a negative radius and no spheres, "
+                   "naming the line",
+                   "[Parser][SphereCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  struct Case
+  {
+    const char* m_name;
+    const char* m_text;
+    size_t      m_line;
+    const char* m_reason;
+  };
+
+  const Case cases[] = {
+    {"three", "# spheres\n0 0 0 1\n\n1 1 1\n", 4, "expected four numbers"},
+    {"five", "0 0 0 1 2\n", 1, "expected four numbers"},
+    {"word", "0 0 0 1\n0 x 0 1\n", 2, "'x' is not a finite number"},
+    {"header_not_first", "0 0 0 1\nx y z r\n", 2, "'x' is not a finite number"},
+    {"header_with_number", "x 0 0 1\n", 1, "'x' is not a finite number"},
+    {"nan", "0 0 0 nan\n", 1, "'nan' is not a finite number"},
+    {"overflow", "1e999 0 0 1\n", 1, "'1e999' is not a finite number"},
+    {"negative", "0 0 0 1\n1 1 1 -0.5\n", 2, "the radius '-0.5' is negative"},
+    {"comments_only", "# nothing\n\n", 0, "the file has no spheres"},
+    {"header_only", "x,y,z,r\n", 0, "the file has no spheres"},
+  };
+
+  for (const Case& c : cases) {
+    INFO("case: " << c.m_name);
+
+    const std::string path = writeScratch(std::string("spheres_") + c.m_name + ".txt", c.m_text);
+
+    try {
+      (void)Parser::readSpheres<T>(path);
+
+      FAIL("the file reads");
+    } catch (const Parser::ParseError& e) {
+      CHECK(e.file() == path);
+      CHECK(e.line() == c.m_line);
+      CHECK_THAT(e.reason(), Catch::Matchers::StartsWith(c.m_reason));
+    }
+  }
+
+  // A number too large for the precision.
+  const std::string large = writeScratch("spheres_large.txt", "1e300 0 0 1\n");
+
+  if (std::is_same_v<T, float>) {
+    CHECK_THROWS_AS(Parser::readSpheres<T>(large), Parser::ParseError);
+  }
+  else {
+    CHECK(Parser::readSpheres<T>(large).size() == 1U);
+  }
+
+  // A file that is not there.
+  try {
+    (void)Parser::readSpheres<T>(dataPath("no_such_spheres.txt"));
+
+    FAIL("a missing file reads");
+  } catch (const Parser::ParseError& e) {
+    CHECK(e.line() == 0U);
+    CHECK_THAT(e.reason(), Catch::Matchers::ContainsSubstring("cannot open"));
+  }
+}
+
+TEMPLATE_TEST_CASE("Parser: readIntoSphereCloudBVH gives the distance to the union of the file's spheres",
+                   "[Parser][SphereCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::vector<SphereCloud::Sphere<T>> spheres = Parser::readSpheres<T>(dataPath("spheres.csv"));
+  const SphereCloudBVH<T, 2, 4> cloud = Parser::readIntoSphereCloudBVH<T, 2, 4>(dataPath("spheres.csv"), pool);
+
+  // Against the smallest distance to each sphere, on a grid of points around them.
+  for (int i = -4; i <= 4; i++) {
+    for (int j = -4; j <= 5; j++) {
+      const Vec3T<T> p(T(0.7) * T(i), T(0.7) * T(j), T(0.3));
+
+      T nearest = (p - spheres[0].m_center).length() - spheres[0].m_radius;
+
+      for (const auto& s : spheres) {
+        nearest = std::min(nearest, (p - s.m_center).length() - s.m_radius);
+      }
+
+      CHECK_THAT(cloud.signedDistance(p), withinAbsT<T>(nearest, looseMargin<T>()));
     }
   }
 }

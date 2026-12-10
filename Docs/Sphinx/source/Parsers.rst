@@ -293,6 +293,28 @@ hand, ``soup.convertToTriangles()`` does the same.
 The signatures of every reader are on the
 `Parser namespace's Doxygen page <doxygen/html/namespaceEBGeometry_1_1Parser.html>`__.
 
+.. _Sec:ReadingSpheres:
+
+Reading spheres
+---------------
+
+A cloud of spheres (see :ref:`Sec:SphereCloudBVH`), particles from a particle code say, is read from a text file
+with one sphere per line: its center's :math:`x`, :math:`y` and :math:`z`, then its radius. The numbers are
+separated by whitespace or commas, so a CSV file reads too; a line may be blank or a comment (from ``#`` to the end
+of the line), and a first line with no number in it is a header and is skipped (a CSV's ``x,y,z,r``):
+
+.. code-block:: text
+
+   # x, y, z, r
+   0, 0, 0, 1
+   2.5, 0, 0, 0.5
+
+``readSpheres<T>(filename)`` returns the spheres as a ``std::vector<SphereCloud::Sphere<T>>``, in the file's
+order, which is each sphere's cloud index, and ``readIntoSphereCloudBVH<T, K, W>(filename, pool)`` builds a
+``SphereCloudBVH`` over them in ``pool``, which must outlive it. A line with other than four numbers, a number that
+is not finite (in the precision read), a negative radius, or a file with no spheres throws ``ParseError``, naming
+the line.
+
 .. _Chap:PolySoups:
 
 From soups to DCEL

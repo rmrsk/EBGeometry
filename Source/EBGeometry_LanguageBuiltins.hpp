@@ -45,7 +45,7 @@ enum class ArgKind : uint8_t
 enum class BuiltinKind : uint8_t
 {
   Shape,       ///< An analytic shape (a revolved or extruded profile included).
-  Mesh,        ///< A shape read from a mesh file, or a list of them.
+  Mesh,        ///< A shape read from a file: a mesh, a list of them, or a cloud of spheres.
   Profile,     ///< A profile, or one of its curved edges.
   Combination, ///< Shapes combined: a union, an intersection, a difference.
   Transform,   ///< A shape moved: translated, rotated, scaled, reflected.
@@ -221,6 +221,7 @@ builtins()
     {"meshes",
      B::Mesh,
      {{"pattern", K::String}, {"kind", K::String, true}, {"groups", K::Bool, true}, {"on_defect", K::String, true}}},
+    {"spheres", B::Mesh, {{"file", K::String}}},
     {"union", B::Combination, {{"shapes", K::Shapes}}},
     {"bvh_union", B::Combination, {{"shapes", K::Shapes}}},
     {"smooth_union",
