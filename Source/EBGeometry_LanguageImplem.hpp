@@ -52,7 +52,8 @@ inline constexpr const char* regionBVHUses =
 /**
  * @brief The language's built-in shapes and operations, by name: the shapes first, then the operations.
  * @details Every name here has its line in the Sphinx pages of shapes and operations and is used once in
- * Studio/Models/gallery, which the unit tests check.
+ * Studio/Models/gallery, which the unit tests check; spheres is not in the gallery, whose tape (ebgstudio's) does not
+ * list the cloud it makes.
  * @return The names.
  */
 inline const std::vector<std::string>&
@@ -102,6 +103,7 @@ builtinNames()
                                               "extrude",
                                               "mesh",
                                               "meshes",
+                                              "spheres",
                                               "union",
                                               "bvh_union",
                                               "smooth_union",
@@ -1422,6 +1424,11 @@ private:
    * @brief For each mesh read, a new leaf of it: each call is a leaf of its own (its own site), the mesh's data shared.
    */
   std::map<std::string, std::function<Expr<T>()>> m_meshLeaves;
+
+  /**
+   * @brief Sphere clouds read, by file: a file is read once per model, and each call is a leaf of its own.
+   */
+  std::map<std::string, std::function<Expr<T>()>> m_sphereLeaves;
 
   /**
    * @brief Each shape site's object (the shape a leaf holds), to find the site of a leaf.
@@ -3496,6 +3503,9 @@ private:
     if (name == "meshes") {
       return this->meshes(a_call, a_args);
     }
+    if (name == "spheres") {
+      return this->spheres(a_call, a_args);
+    }
 
     // Operations.
     if (name == "union" || name == "bvh_union" || name == "intersection") {
@@ -3993,6 +4003,42 @@ private:
     }
 
     return list;
+  }
+
+  /**
+   * @brief spheres(file): a cloud of spheres read from a file (Parser::readSpheres()), relative to the file the call is
+   * in, read once per model.
+   * @details The cloud is a SphereCloudBVH<T> in the model's pool, a user primitive of the tape: a tape compiling the
+   * model lists it in its types.
+   * @param[in] a_call The call.
+   * @param[in] a_args The arguments.
+   * @return The cloud, a plain shape with no parts: a label names it as a whole.
+   */
+  V
+  spheres(const Node& a_call, const std::vector<Arg>& a_args)
+  {
+    const Bound b = this->bind(a_call, "spheres", {{"file", Kind::String}}, a_args);
+
+    const std::string path = (folderOf(a_call.m_span.m_file) / b.m_values[0]->m_string).string();
+
+    std::error_code ec;
+
+    const std::string canonical = std::filesystem::weakly_canonical(path, ec).string();
+    const std::string key       = ec ? path : canonical;
+
+    if (m_sphereLeaves.find(key) == m_sphereLeaves.end()) {
+      try {
+        const SphereCloudBVH<T> cloud = EBGeometry::Parser::readIntoSphereCloudBVH<T>(path, m_pool);
+
+        m_sphereLeaves[key] = [cloud] { return toExpr(cloud); };
+      } catch (const std::exception& e) {
+        throw Error(a_call.m_span, std::string("spheres: ") + e.what());
+      }
+
+      m_model.m_files.push_back(path);
+    }
+
+    return this->plain("spheres", m_sphereLeaves.at(key)(), {}, a_call.m_span);
   }
 
   /**
@@ -5737,8 +5783,8 @@ public:
   /**
    * @brief Printer of a file.
    * @param[in] a_file   The file.
-   * @param[in] a_folder Where its relative mesh paths lead from the text it is printed into: "" when that is its own
-   *                     folder; the included file's folder, relative to the first file's, when flattening.
+   * @param[in] a_folder Where its relative mesh and cloud paths lead from the text it is printed into: "" when that is
+   *                     its own folder; the included file's folder, relative to the first file's, when flattening.
    */
   explicit Printer(const Syntax::File& a_file, std::filesystem::path a_folder = {})
     : m_file(a_file), m_folder(std::move(a_folder))
@@ -5793,12 +5839,12 @@ private:
   const Syntax::File& m_file;
 
   /**
-   * @brief Where its relative mesh paths lead from (see the constructor).
+   * @brief Where its relative mesh and cloud paths lead from (see the constructor).
    */
   std::filesystem::path m_folder;
 
   /**
-   * @brief The string being printed that is a mesh's path, written literally in a mesh() call.
+   * @brief The string being printed that is a file's path, written literally in a mesh(), meshes() or spheres() call.
    */
   const Syntax::Node* m_meshPath = nullptr;
 
@@ -5979,7 +6025,7 @@ private:
     case NK::String: {
       const std::filesystem::path path(a_node.m_text);
 
-      // A mesh's path, relative to its file, made relative to the file it is printed into.
+      // A mesh's or a cloud's path, relative to its file, made relative to the file it is printed into.
       if (&a_node == m_meshPath && !m_folder.empty() && path.is_relative()) {
         a_out += quoted((m_folder / path).lexically_normal().generic_string());
       }
@@ -6029,7 +6075,7 @@ private:
     case NK::Call: {
       a_out += a_node.m_text;
 
-      if (a_node.m_text == "mesh" || a_node.m_text == "meshes") {
+      if (a_node.m_text == "mesh" || a_node.m_text == "meshes" || a_node.m_text == "spheres") {
         for (size_t k = 0; k < a_node.m_children.size(); k++) {
           const bool file =
             a_node.m_keys[k] == "file" || a_node.m_keys[k] == "pattern" || (k == 0 && a_node.m_keys[k].empty());
@@ -6280,7 +6326,7 @@ printFile(std::string&                     a_out,
 
     for (const Syntax::File& other : a_sources) {
       if (normal(other.m_name) == path && a_printed.count(other.m_name) == 0) {
-        // Its mesh paths lead from its folder: relative to the first file's, they read the same meshes.
+        // Its mesh and cloud paths lead from its folder: relative to the first file's, they read the same files.
         const std::filesystem::path folder =
           (a_folder / std::filesystem::path(a_include.m_name).parent_path()).lexically_normal();
 

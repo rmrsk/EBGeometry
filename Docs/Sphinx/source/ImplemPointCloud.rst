@@ -194,6 +194,11 @@ arrays). The host constructors take either form:
 
 A radius of 0 is a point; a negative or non-finite radius, or a non-finite center, is refused.
 
+Spheres kept in a text file, one per line (``x y z r``, or a CSV file), are read by ``Parser::readSpheres<T>(file)``
+into a ``std::vector<SphereCloud::Sphere<T>>``, or straight into a cloud by
+``Parser::readIntoSphereCloudBVH<T>(file, pool)`` (see :ref:`Sec:ReadingSpheres`); a model in the ``.ebg`` language
+reads one with ``spheres("file")`` (see :ref:`Chap:LanguageShapes`).
+
 The *contacts* of sphere i are the spheres j whose separation, :math:`|c_i - c_j| - (r_i + r_j)`, is less than a
 gap. With a gap of 0, the spheres that overlap it are its contacts; with a small positive gap, so are those that
 touch or nearly touch it.

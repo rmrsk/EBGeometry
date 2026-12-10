@@ -275,6 +275,8 @@ instantiateFunctionTemplates()
     file, meshPool, BVH::Construction::SAH, DefaultTriMeshSDF::defaultConstructionOptions(4));
   (void)Parser::readIntoTriMeshSDF<T>(
     files, meshPool, BVH::Construction::SAH, DefaultTriMeshSDF::defaultConstructionOptions(4));
+  (void)Parser::readSpheres<T>(file);
+  (void)Parser::readIntoSphereCloudBVH<T>(file, meshPool);
 
   // Queries on any function of a point.
   {
