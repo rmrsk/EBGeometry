@@ -7,6 +7,10 @@
 #include "Source/EBGeometry_Language.hpp"
 #include "Writer.hpp"
 
+#ifdef EBGEOMETRY_VIEWER_SDL2
+#include "Window.hpp"
+#endif
+
 // A CUDA build compiles the render kernels in Kernels.cpp, one translation unit each, and none of them here (see
 // Kernels.hpp); the GNUmakefile and CMakeLists.txt define EBGEOMETRY_STUDIO_SPLIT_KERNELS for it. A kernel declared
 // here that the build does not use (the window's, without the window) is neither compiled nor needed.
@@ -913,6 +917,46 @@ watched(const Options& a_options, std::vector<std::string> a_files)
 }
 
 // A model read, with what the viewer shows of it: everything lives in the model's own pool.
+#ifdef EBGEOMETRY_VIEWER_SDL2
+// What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
+// where it is written), its files and its number of regions.
+Studio::ModelPanes
+panesOf(const Language::Model<T>& a_model, const uint32_t a_numRegions)
+{
+  const ExprIndex<T> index(a_model.object());
+
+  Studio::ModelPanes panes;
+
+  panes.m_tree.resize(index.getNumNodes());
+  panes.m_name =
+    a_model.files().empty() ? std::string() : std::filesystem::path(a_model.files().front()).filename().string();
+  panes.m_files      = a_model.files();
+  panes.m_numRegions = a_numRegions;
+
+  for (uint32_t n = 0; n < index.getNumNodes(); n++) {
+    const auto&       node = index.getNode(n);
+    Studio::TreeNode& item = panes.m_tree[n];
+
+    item.m_parent      = node.m_parent;
+    item.m_operation   = node.m_operation;
+    item.m_numSurfaces = node.m_numSurfaces;
+
+    if (const Language::NodeSite* site = a_model.siteOfNode(n)) {
+      for (const std::string& name : site->m_names) {
+        item.m_names += (item.m_names.empty() ? "" : ", ") + name;
+      }
+
+      item.m_file  = site->m_span.m_file;
+      item.m_begin = site->m_span.m_begin;
+      item.m_end   = site->m_span.m_end;
+      item.m_line  = site->m_span.m_line;
+    }
+  }
+
+  return panes;
+}
+#endif
+
 struct Loaded
 {
   std::unique_ptr<Pool>                   m_pool;
@@ -1044,11 +1088,7 @@ view(const Options& a_options)
 
   Render::ViewerDetail::Hooks<T> hooks;
 
-  hooks.m_note = [&note, &writer, &model]() {
-    const std::string extra = note.empty() ? writer.note() : note;
-
-    return model + (extra.empty() ? "" : " | " + extra);
-  };
+  hooks.m_note   = [&note, &writer]() { return note.empty() ? writer.note() : note; };
   hooks.m_edited = [&writer](const RegionNames& a_names, const DomainSetup& a_setup) {
     return writer.edited(a_names, a_setup);
   };
@@ -1169,6 +1209,28 @@ view(const Options& a_options)
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
 
+  // The window and its panes (Window.hpp), opened first: it keeps the user's choices of how to render (by default one
+  // ray per pixel, with shadows and ambient occlusion), which the viewer starts with.
+  Studio::Window window(1280, 900);
+
+  if (!window.ok()) {
+    return 1;
+  }
+
+  window.renderChoices(settings);
+
+  // The backdrop and the floor go with the theme (a dark grid under a dark theme, a light one under a light theme),
+  // unless the model's view block gives its own.
+  const auto ownLook = [](const Language::Model<T>& a_model) {
+    return a_model.view().has("look") || a_model.view().has("background");
+  };
+
+  window.followTheme(!ownLook(*current->m_model));
+
+  if (!ownLook(*current->m_model)) {
+    Render::setLook(settings, window.themeLook());
+  }
+
   // One viewer for every version of the model: a reload gives it the new one (Viewer::replace()), which keeps what is
   // shown (the camera, the settings, the section plane, the hidden regions, the active domain). A device renders
   // through a mirror of the model's pool, made for each version.
@@ -1189,7 +1251,9 @@ view(const Options& a_options)
   // The exploded view (Ctrl + E) opens with the factor given.
   viewer.setExplode(T(a_options.m_explode));
 
-  while (Render::ViewerDetail::runWindow(viewer, &hooks)) {
+  Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions());
+
+  while (window.run(viewer, hooks, panes)) {
     // R goes to the new model's own view: its view block's camera, or one fitted to its geometry, backed away when
     // the model no longer fits it. A view block the window cannot use (a value of the wrong type) is reported, and R
     // keeps the camera shown.
@@ -1207,6 +1271,8 @@ view(const Options& a_options)
         home = seeingAll(home, next->m_regions->computeBoundingVolume());
 
         viewRead = true;
+
+        window.followTheme(!ownLook(*next->m_model));
       } catch (const RequireError&) {
         home = viewer.camera();
       } catch (const Language::Error& e) {
@@ -1228,6 +1294,7 @@ view(const Options& a_options)
 
     mirror = std::move(nextMirror);
     previous.reset();
+    panes  = panesOf(*current->m_model, current->m_regions->getNumRegions());
     stamps = current->m_stamps;
 
     writer.attach(*current->m_model);
