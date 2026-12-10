@@ -118,12 +118,12 @@ try {
               << surfaceOf(tape.getSurfaceLabel(tape.closestLeaf(p))) << '\n';
   }
 
-  // ── Which pebble: the surface ──────────────────────────────────────────────────────────────────────
+  // ── Which pebble: the part ─────────────────────────────────────────────────────────────────────────
   //
-  // The whole cloud is one leaf, so closestLeaf() names the gravel, not a pebble. closestSurface() goes on
-  // into the cloud and names the pebble that decides: surfaces are numbered across the scene, each leaf a
-  // range of them starting at getFirstSurface(leaf), a cloud's in its own order. So data of your own per
-  // pebble is an array indexed by the surface minus the leaf's first, and no pebble needs a label.
+  // The whole cloud is one leaf and one surface, so closestLeaf() names the gravel, not a pebble. Its parts
+  // are its pebbles: closestSurface() reads the part that decides, the pebble's index in the cloud, as it
+  // reads a mesh's face. So data of your own per pebble is an array indexed by the part, and no pebble
+  // needs a label.
   std::cout << "Which pebble:\n";
 
   for (const int k : {3, 17, 31}) {
@@ -131,14 +131,14 @@ try {
 
     const EBGeometry::SurfaceRef<T> s = tape.closestSurface(p);
 
-    std::cout << "  above pebble " << std::setw(2) << k << ": surface " << std::setw(2) << s.m_surface << " of "
-              << tape.getNumSurfaces() << ", pebble " << std::setw(2) << (s.m_surface - tape.getFirstSurface(s.m_leaf))
-              << ", " << surfaceOf(s.m_surfaceLabel) << '\n';
+    std::cout << "  above pebble " << std::setw(2) << k << ": surface " << s.m_surface << " of "
+              << tape.getNumSurfaces() << ", pebble " << std::setw(2) << s.m_part << ", " << surfaceOf(s.m_surfaceLabel)
+              << '\n';
   }
 
   // firstSurface() along a ray reports the crossing, with the point and the normal, and the surface crossed as
   // closestSurface() names it: its label, and the part of the shape (the face of the mesh, the side of the
-  // bore). Three rays: at the chest from in front, straight through the bore, and sideways from inside the bore.
+  // bore, the pebble). Three rays: at the chest from in front, straight through the bore, and sideways from inside the bore.
   std::cout << "Along a ray:\n";
 
   for (const EBGeometry::RayT<T>& ray : {EBGeometry::RayT<T>{Vec3(T(0), T(1.6), T(3)), Vec3(T(0), T(0), T(-1))},
