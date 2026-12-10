@@ -215,7 +215,7 @@ Meshes
      - each mesh's own (a list of meshes)
    * - ``spheres``
      - ``spheres("packing.csv")``: file
-     - one surface
+     - one surface, its spheres numbered parts with no names
 
 A ``mesh`` reads its file (STL, PLY, OBJ, VTK) relative to the file it is written in, once per model however often it
 is used. ``"triangles"`` makes a `TriMeshSDF <doxygen/html/classEBGeometry_1_1TriMeshSDF.html>`__, ``"polygons"`` a
@@ -242,7 +242,8 @@ A pattern that matches no file is an error.
 ``spheres`` reads a cloud of spheres from a text file, one sphere per line (``x y z r``, or a CSV file; see
 :ref:`Sec:ReadingSpheres`), relative to the file it is written in and once per model, into a `SphereCloudBVH
 <doxygen/html/classEBGeometry_1_1SphereCloudBVH.html>`__: a packed bed or a porous medium of thousands of particles
-is one shape. Its surface is the union of the spheres, labeled as a whole; the spheres are not parts.
+is one shape. Its one surface is the union of the spheres, labeled as a whole. The spheres are its parts, numbered
+in the file's order (see :ref:`Sec:Parts`), which a program reads from a query; the language gives them no names.
 
 .. code-block:: text
 

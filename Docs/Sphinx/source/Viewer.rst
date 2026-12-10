@@ -232,7 +232,7 @@ outline is drawn once the camera rests, with the refined frames: while it moves,
 that the window keeps up. ``[Pick nothing]`` clears the list.
 
 **Levels.** ``]`` steps the last pick out, one level at a time: from the part clicked to the whole surface,
-to the member of a collection (a sphere of a cloud) and the collection, to the shape, and through each
+to the member of a collection (an object of a BVH union) and the collection, to the shape, and through each
 composition holding it up to the whole object; ``[`` steps back in. Compositions covering the same surfaces
 (a translated union) are one level. The highlight follows, and the status line and the panel say the level:
 where it is among the levels, what it is (a union, a transform), its label, the name of the value that makes

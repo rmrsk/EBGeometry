@@ -69,12 +69,13 @@ The words this guide uses with a meaning of its own, each with the page that exp
       value comes from, which need not be the nearest primitive. See :ref:`Chap:LeavesAndSurfaces`.
 
    surface
-      In a scene, one numbered surface: a leaf, or one member of a collection (a sphere of a cloud, an object
-      of a BVH union). See :ref:`Chap:LeavesAndSurfaces`.
+      In a scene, one numbered surface: a leaf, or one member of a collection (an object of a BVH union, a
+      leaf of a nested tape). See :ref:`Chap:LeavesAndSurfaces`.
 
    part
       A piece of one shape's own surface that the shape tells apart: a box's six faces, a cylinder's side and
-      caps, a mesh's faces. Parts belong to the shape, not to the composition. See :ref:`Sec:Parts`.
+      caps, a mesh's faces, a sphere cloud's spheres. Parts belong to the shape, not to the composition. See
+      :ref:`Sec:Parts`.
 
    face id
       A mesh face's position in the file it was read from, which the mesh distance functions report for the

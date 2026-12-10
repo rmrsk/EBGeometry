@@ -238,6 +238,11 @@ built in the cloud's pool:
 
    const Tape<T, SphereCloudBVH<T>> porousTape(pool, Difference(Expr<T>(cylinder), Expr<T>(cloud)));
 
+In a tape the cloud is one surface, and its spheres are its parts: ``closestSurface(p)`` and ``firstSurface(ray)``
+report the deciding sphere's cloud index in ``SurfaceRef::m_part`` (see :ref:`Sec:Parts`), ``getNumParts()``
+counts as many as the cloud has room for (``maxSpheres()``), so that a rebuild keeps them, and
+``SurfaceLabel(cloud, groups)`` labels spheres by group as it does a mesh's faces.
+
 See the `SphereCloudBVH doxygen page <doxygen/html/classEBGeometry_1_1SphereCloudBVH.html>`__ for the full
 interface, and :ref:`Chap:ExampleSphereClouds`, :ref:`Chap:ExampleParticleContacts` and :ref:`Chap:ExampleTornado`
 for worked usage.

@@ -67,17 +67,17 @@ leaf; its faces are told apart by ``getClosestFace()`` on the mesh itself (see
 Which pebble
 ------------
 
-The forty pebbles are one ``SphereCloudBVH``, one leaf of the tape, so ``closestLeaf()`` names the gravel.
-``closestSurface(p)`` goes on into the cloud and names the pebble that decides (see :ref:`Sec:Surfaces`). The
-surfaces are numbered across the scene, each leaf a range of them from ``getFirstSurface(leaf)``, a cloud's
-in cloud order, so data of your own per pebble needs no label:
+The forty pebbles are one ``SphereCloudBVH``, one leaf and one surface of the tape, so ``closestLeaf()`` names
+the gravel. The cloud's parts are its pebbles, as a mesh's are its faces (see :ref:`Sec:Parts`):
+``closestSurface(p)`` names the pebble that decides as its part, its index in the cloud, so data of your own per
+pebble needs no label:
 
 .. code-block:: c++
 
    const SurfaceRef<T> s = tape.closestSurface(p);
 
-   const uint32_t pebble = s.m_surface - tape.getFirstSurface(s.m_leaf);   // the pebble's cloud index
-   surfaces[s.m_surfaceLabel.value()];                                             // and the gravel's label
+   const uint32_t pebble = s.m_part;   // the pebble's cloud index
+   surfaces[s.m_surfaceLabel.value()]; // and the gravel's label
 
 The program prints the value and surface at three points, the pebble found just above three pebbles, and
 what three rays hit: the chest from in front, nothing straight through the bore, and the bore's wall
