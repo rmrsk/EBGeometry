@@ -43,7 +43,7 @@ folder measures it. The full description is the *Performance testing* page of th
 | `RayCrossing/` | `firstCrossing()`, the first crossing without its normal, against `firstHit()`: a mesh, a CSG tape, and tapes holding a mesh (drilled, traced; smoothly joined to a ball, marched) |
 | `MeshClosestPoint/` | The mesh SDFs' `closestPoint()` and `gradient()` (TriMeshSDF, MeshSDF), against `signedDistance()` |
 | `ClosestPrimitive/` | A tape's `closestLeaf()`, the deciding leaf (CSG, a scene of fused parts, a drilled mesh) |
-| `ClosestSurface/` | A tape's `closestSurface()`, drilled into a cloud of spheres (a `SphereCloudBVH`, a `BVHUnion`), against `closestLeaf()` |
+| `ClosestSurface/` | A tape's `closestSurface()` at a cloud of spheres: the sphere as a `SphereCloudBVH`'s part or as a `BVHUnion`'s member, against `closestLeaf()` |
 | `SurfaceParts/` | A tape's surfaces with their parts and labels: `closestSurface()` on a union of boxes and on a mesh labeled by face groups, and `firstSurface()` at that mesh, against `closestLeaf()` and `firstHit()` |
 | `Regions/`    | A tape's regions: `region()`, every region's function in one pass (`regionDistances()`, against asking region by region) and a domain's label functions, for a matrix holding 32 two-layer particles; rays at a one-region assembly, `firstRegionChange()` against `firstHit()` |
 | `Weld/`       | A tape that welds its regions (`TapeFeature::Weld`): `region()` and `regionDistances()` at random points of the Regions probe's particles (the feature's cost where it does nothing), and `region()`, `closestSurface()` and the region changes along rays through a stack of blocks with hair-thin gaps (where every query reaches a weld) |

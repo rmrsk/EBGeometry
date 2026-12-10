@@ -4012,7 +4012,8 @@ private:
    * model lists it in its types.
    * @param[in] a_call The call.
    * @param[in] a_args The arguments.
-   * @return The cloud, a plain shape with no parts: a label names it as a whole.
+   * @return The cloud, a plain shape with one surface, which a label names as a whole; its parts are its spheres,
+   * numbered by cloud index and not named in the language.
    */
   V
   spheres(const Node& a_call, const std::vector<Arg>& a_args)

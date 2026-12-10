@@ -2232,7 +2232,7 @@ TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a fi
   const auto                       cloud = Language::read<T>((folder / "alone.ebg").string(), pool);
   const Tape<T, SphereCloudBVH<T>> alone(pool, cloud.object());
 
-  // No parts: a label names the whole cloud. The cloud holds a surface per sphere, as it does in any tape.
+  // One surface, which a label names as a whole: its parts, the spheres, are numbered and have no names.
   size_t calls = 0;
 
   for (const auto& site : model.shapes()) {
@@ -2244,7 +2244,8 @@ TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a fi
   }
 
   CHECK(calls == 2U);
-  CHECK(cloud.index().getNumSurfaces() == spheres.size());
+  CHECK(cloud.index().getNumSurfaces() == 1U);
+  CHECK(cloud.index().getNumPartsOfLeaf(0) == spheres.size());
 
   for (int i = -4; i <= 4; i++) {
     const Vec3T<T> p(T(0.6) * T(i), T(0.25), T(0.4));
@@ -2256,6 +2257,9 @@ TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a fi
     }
 
     CHECK_THAT(alone.signedDistance(p), withinAbsT<T>(nearest, looseMargin<T>()));
+    CHECK_THAT((p - spheres[alone.closestSurface(p).m_part].m_center).length() -
+                 spheres[alone.closestSurface(p).m_part].m_radius,
+               withinAbsT<T>(nearest, looseMargin<T>()));
     CHECK(tape.region(p) == (nearest < T(0) ? 2U : 1U));
   }
 

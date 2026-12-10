@@ -930,8 +930,8 @@ SurfaceLabel(const A& a_operand, std::string a_name);
  * file's `g` and `o` groups, or an ASCII STL file's named solids, so that a mesh's patches (inlet, outlet, wall)
  * become labels. The names are numbered with every other label's (see SurfaceLabel()), in the order they first appear.
  * The operand must be one shape, not a composition (label it before translating or combining it) nor a collection
- * (a BVH union, a sphere cloud, a tape), with as many parts as the groups have faces; anything else aborts with a
- * message, in every build. A Tape reports the label in
+ * (a BVH union, a tape), with as many parts as the groups have faces (a sphere cloud's: one per sphere it has room
+ * for, getNumParts()); anything else aborts with a message, in every build. A Tape reports the label in
  * SurfaceRef::m_surfaceLabel, from closestSurface() and firstSurface(), on the host and on a device.
  * @tparam A Shape or Expr type.
  * @param[in] a_operand A shape with parts (a mesh SDF, a box, ...).
@@ -1045,7 +1045,7 @@ RegionName(const A& a_operand, std::string a_name);
  * a shared subexpression counted; the leaves (the shapes) are numbered the same way, as a Tape compiled from
  * the expression numbers them. So the leaves below a node are a contiguous range, [m_firstLeaf,
  * m_firstLeaf + m_numLeaves), and so are its surfaces, [m_firstSurface, m_firstSurface + m_numSurfaces): one
- * per leaf, or all of a container leaf's (a sphere cloud's spheres, a BVH union's members). A group of surfaces
+ * per leaf, or all of a container leaf's (a BVH union's members, a nested tape's surfaces). A group of surfaces
  * can be handed to a device as two numbers. The nodes
  * The labels are numbered in the order their names first appear, depth first, a leaf's face groups (SurfaceLabel(shape,
  * FaceGroups)) after the leaf's own label. The nodes
@@ -1269,7 +1269,8 @@ public:
 
   /**
    * @brief How many parts a leaf's shape has (see hasParts): one for a shape without parts, a mesh's faces, a box's
-   * six; 0 for a collection (a cloud, a BVH union, a tape), whose surfaces are its members, each with its own parts.
+   * six, a sphere cloud's spheres (getNumParts()); 0 for a collection (a BVH union, a tape), whose surfaces are its
+   * members, each with its own parts.
    * @param[in] a_leaf Leaf number (below getNumLeaves()).
    * @return The count, or 0.
    */
