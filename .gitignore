@@ -40,3 +40,4 @@ Studio/*.o
 Studio/.build-flags
 Studio/_deps/
 ebgeometry-view-*.ppm
+.*.ebg.backup
