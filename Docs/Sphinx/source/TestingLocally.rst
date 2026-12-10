@@ -545,7 +545,8 @@ Test coverage
        again. The table of built-ins: one entry per name, and the signature the reader quotes from it.
    * - ``TestStudioWriter``
      - ebgstudio's writer of the viewer's edits: a clicked surface named and written by its label, a renamed group
-       keeping its comment and properties, a new domain appended, undo and redo, and no write over a file changed
+       keeping its comment and properties, a new domain appended (under a name asked for, or given beforehand and kept
+       apart from the model's names), undo and redo, and no write over a file changed
        on disk.
    * - ``TestFused``, ``TestFusedDevice``
      - The fused operations (``Fused::``): every one a trivially copyable shape, and a pool handle
@@ -600,8 +601,9 @@ Test coverage
        them exactly, as in every other file.
    * - ``TestRender``
      - The renderer: ``Camera::fit`` and ``Camera::lookAt`` placing the eye; a sphere covering the
-       pixels whose rays meet it (against the closed form); a hole seen from inside tinted and the
-       camera reported inside; coloring by primitive telling two leaves apart; the section plane
+       pixels whose rays meet it (against the closed form); a hole seen from inside drawn grayer and
+       darker and the camera reported inside, an open mesh seen through its opening tinted red, the floor under a
+       box given for it; coloring by primitive telling two leaves apart; the section plane
        removing one side and showing the cut face; a ray-traced mesh cube cut by the plane drawn as the
        closed-form box is; a canceled render stopping before any row;
        faces lying on the bounding box seen from outside; an orthographic camera showing a sphere as a disc of its radius; the near clip, and the viewer's steps of it;

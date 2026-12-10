@@ -397,11 +397,16 @@ struct Build
     AddValue,    // m_value, a call, added as a part (a value the object does not use) named m_name.
     Combine, // m_nodes and the parts m_parts combined by operation m_name, with m_arguments after them; named m_param.
     AddBody, // m_value, a call, added as a value named m_name, and the value added to the scene as a body.
-    AddToScene,  // The value m_name added to the scene as a body.
-    AddMaterial, // A material m_name with the properties m_arguments.
-    SetMaterial, // The region m_name given the material m_value ("" for none).
-    SetProperty, // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
-    LabelShape   // The shape value m_name's surfaces labeled m_value: a label statement after its definition.
+    AddToScene,   // The value m_name added to the scene as a body.
+    AddMaterial,  // A material m_name with the properties m_arguments.
+    SetMaterial,  // The region m_name given the material m_value ("" for none).
+    SetProperty,  // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
+    AddSubdomain, // A subdomain m_name of the region m_value in the domain m_group (made, when the model has none).
+    RemoveSubdomain, // The subdomain m_name of the domain m_group taken out.
+    AddDomain,       // An empty domain m_name, at the end of the main file.
+    ResetDomain,     // The domain m_group's surface groups taken out, and its subdomains too when m_value is "all".
+    LabelSurface,    // The shape site m_index's surface (or its part m_param) labeled m_value ("" takes the label out).
+    AddLabelSelector // The surface group m_name of the domain m_group given the surfaces labeled m_value.
   };
 
   enum class Renamed
@@ -444,6 +449,10 @@ struct Build
 struct Session
 {
   Document m_document;
+
+  // The name a model with no domain gives the one its first surface group is written in, chosen in the Domain mode
+  // (the writer asks for one when it is empty).
+  std::string m_newDomain = "domain1";
 
   // The params' values and the names' colors (display RGB in [0, 1]) shown while dragged, before they are written; a
   // number that changes with them.

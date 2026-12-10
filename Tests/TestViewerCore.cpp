@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <vector>
@@ -276,6 +277,56 @@ TEMPLATE_TEST_CASE("Viewer: M steps through the views, the depth view after the 
   CHECK(viewer.settings().m_viewMode == Render::ViewMode::Depth);
 }
 
+TEMPLATE_TEST_CASE("Viewer: B steps through the looks from the one the settings have, given or set in the panel",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  // Settings given with the dark grid look, as a front end's theme gives them.
+  Render::Settings<T> given = smallFrame<T>();
+
+  Render::setLook(given, Render::Look::DarkGrid);
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), given);
+
+  Render::Modifiers none;
+  Render::Modifiers shift;
+
+  shift.m_shift = true;
+
+  // The look B gives a copy of the settings, to compare the viewer's with.
+  const auto looksAs = [&](const Render::Look a_look) {
+    Render::Settings<T> expected = viewer.settings();
+
+    Render::setLook(expected, a_look);
+
+    return Render::toCode(Render::Camera<T>(), expected) == Render::toCode(Render::Camera<T>(), viewer.settings());
+  };
+
+  // Shift and B go back from the dark grid to the mirror, B forward to the blueprint.
+  viewer.key(Render::Key::B, shift);
+
+  CHECK(looksAs(Render::Look::Mirror));
+
+  viewer.key(Render::Key::B, none);
+  viewer.key(Render::Key::B, none);
+
+  CHECK(looksAs(Render::Look::Blueprint));
+
+  // A look set from outside (a panel's widgets) is where the next step starts.
+  Render::Settings<T> panel = viewer.settings();
+
+  Render::setLook(panel, Render::Look::Studio);
+
+  viewer.setSettings(panel);
+  viewer.key(Render::Key::B, none);
+
+  CHECK(looksAs(Render::Look::Mirror));
+}
+
 TEMPLATE_TEST_CASE("Viewer: project() draws a point where ray() looks, and sectionPlane() is the plane drawn",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)
@@ -485,6 +536,128 @@ TEMPLATE_TEST_CASE("Viewer: a click picks the surface under it, Shift and two cl
   CHECK(said(viewer.takeMessages(), "probe at "));
 }
 
+TEMPLATE_TEST_CASE("Viewer: the list of pieces gives each as its surface, the regions it is between and its coverage",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool, cable<T>());
+  const View regions(tape);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  (void)viewer.update();
+
+  viewer.act(Render::PanelAction::ListPieces);
+
+  (void)viewer.update();
+
+  // Under the heading, each piece's row reads "    <surface>, between <region> and <region>: <coverage>", the regions
+  // as the names give them without their numbers: programs read the rows so (ebgstudio's domain steps).
+  const RegionNames& names = viewer.names();
+
+  bool   heading = false;
+  size_t pieces  = 0;
+
+  for (const Render::PanelRow& row : viewer.panel()) {
+    if (!row.m_text.empty() && row.m_text.front() != ' ') {
+      heading = row.m_text.rfind("Pieces of surface", 0) == 0;
+
+      continue;
+    }
+
+    const size_t between = row.m_text.find(", between ");
+    const size_t colon   = row.m_text.rfind(": ");
+
+    if (!heading || row.m_text.rfind("    ", 0) != 0 || between == std::string::npos) {
+      continue;
+    }
+
+    REQUIRE(colon != std::string::npos);
+    REQUIRE(colon > between);
+
+    const std::string pair = row.m_text.substr(between + 10U, colon - between - 10U);
+
+    bool named = false;
+
+    for (uint32_t a = 0; a < regions.getNumRegions(); a++) {
+      for (uint32_t b = 0; b < regions.getNumRegions(); b++) {
+        named = named || (a != b && names.region(a, false) + " and " + names.region(b, false) == pair);
+      }
+    }
+
+    INFO(row.m_text);
+    CHECK(named);
+    CHECK(row.m_text.substr(colon + 2U).rfind("none", 0) == 0);
+
+    pieces++;
+  }
+
+  CHECK(pieces >= 2U);
+}
+
+TEMPLATE_TEST_CASE("Viewer: a long list of pieces ends with how many more there are",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+  using Vec3 = Vec3T<T>;
+
+  Pool pool(hostMemoryResource());
+
+  // Thirty unit boxes in a row, each a region touching the next: their outer surfaces and contacts are far more pieces
+  // than the list shows.
+  std::vector<Expr<T>> boxes;
+
+  for (int i = 0; i < 30; i++) {
+    boxes.push_back(Expr<T>(BoxSDF<T>(Vec3(T(i), T(0), T(0)), Vec3(T(i + 1), T(1), T(1)))));
+  }
+
+  const Tape tape(pool, Overlay(boxes));
+  const View regions(tape);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  (void)viewer.update();
+
+  viewer.act(Render::PanelAction::ListPieces);
+
+  (void)viewer.update();
+
+  // The rows of pieces, and the last: "    And <n> more", which programs read so (ebgstudio's domain steps).
+  bool        heading = false;
+  size_t      listed  = 0;
+  std::string more;
+
+  for (const Render::PanelRow& row : viewer.panel()) {
+    if (!row.m_text.empty() && row.m_text.front() != ' ') {
+      heading = row.m_text.rfind("Pieces of surface", 0) == 0;
+
+      continue;
+    }
+
+    if (heading && row.m_text.find(", between ") != std::string::npos) {
+      listed++;
+    }
+    else if (heading && row.m_text.rfind("    And ", 0) == 0) {
+      more = row.m_text;
+    }
+  }
+
+  INFO(more);
+  REQUIRE(listed > 0U);
+  REQUIRE(more.size() > 13U);
+  CHECK(more.compare(more.size() - 5U, 5U, " more") == 0);
+  CHECK(std::strtoul(more.c_str() + 8, nullptr, 10) > 0U);
+}
+
 TEMPLATE_TEST_CASE("Viewer: the panel of a view of regions shows, hides and names",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)
@@ -572,6 +745,96 @@ TEMPLATE_TEST_CASE("Viewer: the panel of a view of regions shows, hides and name
 
   viewer.key(Render::Key::V, ctrl);
   CHECK(viewer.settings().m_regions.isVisible(2U, 3U));
+}
+
+TEMPLATE_TEST_CASE("Viewer: PickNode picks an expression node's surfaces, as stepping out to it would",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Tape = Tape<T>;
+  using View = RegionView<Tape>;
+
+  // Two spheres, one moved (a node covering the same surface as the sphere inside it), in one material, over a box.
+  const Expr<T> pair =
+    MaterialLabel(Union(Translate(SphereSDF<T>(Vec3T<T>::zeros(), T(0.5)), Vec3T<T>(T(-1), T(0), T(0))),
+                        SphereSDF<T>(Vec3T<T>(T(1), T(0), T(0)), T(0.5))),
+                  "a");
+  const Expr<T> expr =
+    Overlay(pair, MaterialLabel(BoxSDF<T>(Vec3T<T>(T(-2), T(-1), T(-1)), Vec3T<T>(T(2), T(1), T(1))), "b"));
+
+  Pool pool(hostMemoryResource());
+
+  const Tape         tape(pool, expr);
+  const View         regions(tape);
+  const ExprIndex<T> index(expr);
+  const RegionNames  names(index);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>(), names);
+
+  // A node is its own level unless its parent covers the same surfaces (then the parent's level is the node's).
+  const auto ownLevel = [&](const uint32_t a_node) {
+    const auto&    node   = index.getNode(a_node);
+    const uint32_t parent = node.m_parent;
+
+    return parent == SurfaceLevel::None || index.getNode(parent).m_firstSurface != node.m_firstSurface ||
+           index.getNode(parent).m_numSurfaces != node.m_numSurfaces;
+  };
+
+  uint32_t picked = 0;
+
+  for (uint32_t n = 0; n < index.getNumNodes(); n++) {
+    const auto& node = index.getNode(n);
+
+    viewer.act(Render::PanelAction::PickNode, n);
+
+    const auto selection = viewer.selection();
+
+    INFO("node " << n);
+
+    if (ownLevel(n) && node.m_numSurfaces > 0U) {
+      REQUIRE(selection.m_pieces.size() == 1U);
+      CHECK(selection.m_pieces[0].m_node == n);
+      CHECK(selection.m_pieces[0].m_selector.m_surface == node.m_firstSurface);
+      CHECK(selection.m_pieces[0].m_selector.m_numSurfaces == node.m_numSurfaces);
+      CHECK(viewer.settings().m_regions.m_numSelected == 1U);
+
+      picked++;
+    }
+    else {
+      CHECK(selection.m_pieces.empty());
+    }
+  }
+
+  // The moved sphere is deduplicated into the Translate; the union, the box, the overlay and the moved and plain
+  // spheres are levels.
+  CHECK(picked >= 4U);
+
+  // An index no node has picks nothing.
+  viewer.act(Render::PanelAction::PickNode, index.getNumNodes());
+
+  CHECK(viewer.selection().m_pieces.empty());
+  CHECK(viewer.settings().m_regions.m_numSelected == 0U);
+
+  // From the plain sphere, ] steps out to the union holding it.
+  uint32_t sphere = SurfaceLevel::None;
+
+  for (uint32_t n = 0; n < index.getNumNodes(); n++) {
+    const auto& node = index.getNode(n);
+
+    sphere = (node.m_numSurfaces == 1U && ownLevel(n) && node.m_parent != SurfaceLevel::None &&
+              index.getNode(node.m_parent).m_numSurfaces == 2U)
+               ? n
+               : sphere;
+  }
+
+  REQUIRE(sphere != SurfaceLevel::None);
+
+  viewer.act(Render::PanelAction::PickNode, sphere);
+  viewer.key(Render::Key::BracketRight, Render::Modifiers());
+
+  REQUIRE(viewer.selection().m_pieces.size() == 1U);
+  CHECK(viewer.selection().m_pieces[0].m_selector.m_numSurfaces == 2U);
 }
 
 TEMPLATE_TEST_CASE("Viewer: replace() keeps the camera, the section plane and the hidden regions, and drops the pick",

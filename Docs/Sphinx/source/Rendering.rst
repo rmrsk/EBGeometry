@@ -22,9 +22,12 @@ complement of a ball, say) is solid everywhere but in the ball, so a camera outs
 the solid, and what it sees first is where its rays leave the solid on the ball's near side. A mesh
 whose faces are wound the wrong way is, to the signed distance, inside out, and looks like that too.
 
-The renderer therefore lights a surface seen from inside from the eye's side and tints it red, and
-reports how many such hits there were and whether the eye itself is in the solid. An inside-out object
-cannot then pass for an outside.
+The renderer therefore lights a surface seen from inside from the eye's side and draws it apart from an
+outside, and reports how many such hits there were and whether the eye itself is in the solid. While the eye
+is in the solid (the air around a part, a room, the hole above, a mesh wound the wrong way throughout), such a
+surface is drawn grayer and darker, keeping a little of its color, so that the region it belongs to still
+shows. While the eye is outside, such a surface is a defect (a mesh with some faces wound the wrong way, or
+open, seen through its opening), and it is tinted red. An inside-out object cannot then pass for an outside.
 
 Section planes
 --------------

@@ -162,9 +162,9 @@ public:
     SDL_Quit();
   }
 
-  // The user's choices of how to render, given to settings: the last run's, else one ray per pixel, with shadows and
-  // ambient occlusion. The library's defaults are for a finished picture; a model being edited is better served by a
-  // frame that is ready at once.
+  // The user's choices of how to render, given to settings: this run's, starting from one ray per pixel, with shadows
+  // and ambient occlusion. The library's defaults are for a finished picture; a model being edited is better served by
+  // a frame that is ready at once. They are not kept between runs: every run starts from these.
   template <class T>
   void
   renderChoices(EBGeometry::Render::Settings<T>& a_settings) const
@@ -445,7 +445,7 @@ public:
     m_picked = NoNode;
     m_anchor = NoNode;
 
-    // A shape just dropped into the frame: selected, so that the inspector shows its arguments to fine-tune.
+    // A shape just dropped into the frame: selected, so that the Tree mode shows its arguments to fine-tune.
     if (!m_selectNamed.empty()) {
       for (uint32_t n = 0; n < a_model.m_tree.size(); n++) {
         if ((", " + a_model.m_tree[n].m_names + ",").find(", " + m_selectNamed + ",") != std::string::npos) {
@@ -516,10 +516,10 @@ public:
                                                        : Render::Button::Right;
           const ImVec2         at     = inFrame(float(event.button.x), float(event.button.y));
 
-          // In Create, a right click picks the body there and opens its menu; a right drag is still the viewer's
-          // zoom: the press waits until the pointer moves or is released.
-          if (which == 2 && event.type == SDL_MOUSEBUTTONDOWN && m_overFrame && m_mode == Mode::Create &&
-              !a_viewer.wantsText()) {
+          // A right click opens the frame's menu (what to pick there; in Create, first the body there is picked, and
+          // the menu is its); a right drag is still the viewer's zoom: the press waits until the pointer moves or is
+          // released.
+          if (which == 2 && event.type == SDL_MOUSEBUTTONDOWN && m_overFrame && !a_viewer.wantsText()) {
             m_rightHeld = true;
             m_rightAt   = at;
             m_rightFrom = ImVec2(float(event.button.x), float(event.button.y));
@@ -529,11 +529,17 @@ public:
           if (which == 2 && event.type == SDL_MOUSEBUTTONUP && m_rightHeld) {
             m_rightHeld = false;
 
-            a_viewer.pointerDown(at.x, at.y, Render::Button::Left, Render::Modifiers());
-            a_viewer.pointerUp(at.x, at.y, Render::Button::Left, Render::Modifiers(), 1);
+            // In Create and Tree the body is picked first, as a click (with Ctrl, added) would; the menu's pick of
+            // the same kind then does not pick again (a second Ctrl pick would take it back out).
+            m_frameMenuPicked = m_mode == Mode::Create || m_mode == Mode::Tree;
 
-            m_frameMenu   = true;
-            m_frameMenuAt = at;
+            if (m_frameMenuPicked) {
+              this->pickAt(a_viewer, at, mods);
+            }
+
+            m_frameMenu     = true;
+            m_frameMenuAt   = at;
+            m_frameMenuMods = mods;
 
             break;
           }
@@ -544,9 +550,15 @@ public:
             pressed[which] = true;
           }
           else if (event.type == SDL_MOUSEBUTTONUP && pressed[which]) {
+            const auto before = a_viewer.selection().m_pieces;
+
             a_viewer.pointerUp(at.x, at.y, button, mods, event.button.clicks);
 
             pressed[which] = false;
+
+            if (which == 0) {
+              this->wholeSurface(a_viewer, before);
+            }
           }
 
           break;
@@ -654,7 +666,7 @@ public:
 
       (void)a_viewer.update();
 
-      // The choices of how to render, kept for the next run.
+      // The choices of how to render, kept for the models opened later in this run.
       m_shadows     = a_viewer.settings().m_shadows;
       m_occlusion   = a_viewer.settings().m_occlusion;
       m_raysPerSide = a_viewer.settings().m_supersampling;
@@ -700,24 +712,29 @@ public:
         }
       }
 
+      // A node clicked in the tree is picked in the frame, its surfaces highlighted: the level it is, the outermost
+      // node covering the same surfaces (a moved shape's move). The pick's node is then the one already selected, so
+      // the tree does not follow it below.
+      if (m_treeClicked < a_model.m_tree.size() && (m_mode == Mode::Create || m_mode == Mode::Tree)) {
+        uint32_t level = m_treeClicked;
+
+        while (a_model.m_tree[level].m_parent < a_model.m_tree.size() &&
+               a_model.m_tree[a_model.m_tree[level].m_parent].m_numSurfaces == a_model.m_tree[level].m_numSurfaces) {
+          level = a_model.m_tree[level].m_parent;
+        }
+
+        a_viewer.act(EBGeometry::Render::PanelAction::PickNode, level);
+
+        const auto shown = a_viewer.selection();
+
+        m_picked = shown.m_pieces.empty() ? NoNode : shown.m_pieces.back().m_node;
+      }
+
+      m_treeClicked = NoNode;
+
       // A new pick selects its level's node in the tree and in the text.
       const auto selection = a_viewer.selection();
       uint32_t   picked    = selection.m_pieces.empty() ? NoNode : selection.m_pieces.back().m_node;
-
-      // The shapes picked (each piece's level node, else its shape's, from its leaf): what Pick's tiles change.
-      m_pickedNodes.clear();
-
-      for (const auto& piece : selection.m_pieces) {
-        uint32_t node = piece.m_node;
-
-        if (node >= a_model.m_tree.size()) {
-          node = piece.m_piece.m_leaf < a_model.m_leafNodes.size() ? a_model.m_leafNodes[piece.m_piece.m_leaf] : NoNode;
-        }
-        if (node < a_model.m_tree.size() &&
-            std::find(m_pickedNodes.begin(), m_pickedNodes.end(), node) == m_pickedNodes.end()) {
-          m_pickedNodes.push_back(node);
-        }
-      }
 
       // The part clicked has no level node: its shape's node, from its leaf.
       if (!selection.m_pieces.empty() && picked >= a_model.m_tree.size()) {
@@ -729,9 +746,9 @@ public:
       if (picked != m_picked) {
         m_picked = picked;
 
-        // In the creator a click picks a whole body (Ctrl + click marks several, to combine); in Pick, the shape
-        // clicked.
-        if (picked < a_model.m_tree.size() && m_mode != Mode::Surfaces) {
+        // In the creator and the tree a click picks a whole body (Ctrl + click marks several, to combine); in Pick,
+        // the shape clicked.
+        if (picked < a_model.m_tree.size() && m_mode != Mode::Labels && m_mode != Mode::Domain) {
           const uint32_t body = this->bodyOf(a_model, picked);
 
           if (io.KeyCtrl) {
@@ -807,6 +824,30 @@ public:
         ImGui::End();
       }
 
+      if (m_showGlossary) {
+        ImGui::SetNextWindowSize(ImVec2(36.0F * ImGui::GetFontSize(), 32.0F * ImGui::GetFontSize()),
+                                 ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5F, 0.5F));
+
+        if (ImGui::Begin("Glossary", &m_showGlossary)) {
+          glossaryPane();
+        }
+
+        ImGui::End();
+      }
+
+      // The viewer's picking, from Model > Picking: the pieces picked, the probe, how a click picks.
+      if (m_showPicking) {
+        ImGui::SetNextWindowSize(ImVec2(30.0F * ImGui::GetFontSize(), 24.0F * ImGui::GetFontSize()),
+                                 ImGuiCond_FirstUseEver);
+
+        if (ImGui::Begin("Picking", &m_showPicking)) {
+          pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
+        }
+
+        ImGui::End();
+      }
+
       ImGui::Render();
 
       // The viewer renders at the size of the space the panes leave the frame.
@@ -872,8 +913,9 @@ private:
     return {};
   }
 
-  // Read the user's choices (the theme, the text's scale, the panes shown and their sizes); a missing or unreadable
-  // file leaves the defaults.
+  // Read the user's choices (the theme, the text's scale, the panes shown and their sizes, the grid lines); a missing
+  // or unreadable file leaves the defaults. How to render is not among them, and keys the file no longer holds are
+  // ignored.
   void
   loadSettings()
   {
@@ -903,9 +945,6 @@ private:
       else if (key == "upper_height") {
         m_upper = value;
       }
-      else if (key == "mode") {
-        m_mode = Mode(std::clamp(int(value), 0, int(Mode::Count) - 1));
-      }
       else if (key == "outliner") {
         m_showOutliner = value != 0.0F;
       }
@@ -925,15 +964,6 @@ private:
       }
       else if (key == "grid_width") {
         m_grid.m_width = std::clamp(value, 0.5F, 4.0F);
-      }
-      else if (key == "shadows") {
-        m_shadows = value != 0.0F;
-      }
-      else if (key == "ambient_occlusion") {
-        m_occlusion = value != 0.0F;
-      }
-      else if (key == "rays_per_side" && value >= 1.0F && value <= 64.0F) {
-        m_raysPerSide = uint32_t(value);
       }
     }
   }
@@ -960,7 +990,6 @@ private:
         << "inspector_width = " << m_right / m_dpi << "\n"
         << "source_height = " << m_bottom / m_dpi << "\n"
         << "upper_height = " << m_upper / m_dpi << "\n"
-        << "mode = " << int(m_mode) << "\n"
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
         << "source = " << int(m_showSource) << "\n"
@@ -969,10 +998,7 @@ private:
         << "grid_green = " << m_grid.m_color[1] << "\n"
         << "grid_blue = " << m_grid.m_color[2] << "\n"
         << "grid_opacity = " << m_grid.m_color[3] << "\n"
-        << "grid_width = " << m_grid.m_width << "\n"
-        << "shadows = " << int(m_shadows) << "\n"
-        << "ambient_occlusion = " << int(m_occlusion) << "\n"
-        << "rays_per_side = " << m_raysPerSide << "\n";
+        << "grid_width = " << m_grid.m_width << "\n";
   }
 
   // A point of the window (screen units) in the frame's pixels.
@@ -1169,9 +1195,9 @@ private:
     }
   }
 
-  // Where new shapes go and how big they are made: the middle of the scene's box and a quarter of its largest side
-  // (the origin and 1 for no box, or one too large to be the scene's); for a shape dropped into the frame, where it
-  // was dropped and the size chosen there.
+  // Where new shapes go and how big they are made: the middle of the scene's box (the origin for no box, or one too
+  // large to be the scene's) and size 1, the same for every new shape whatever the scene holds; for a shape dropped
+  // into the frame, where it was dropped and the size chosen there.
   void
   sceneScale(double a_center[3], double& a_size) const
   {
@@ -1209,137 +1235,18 @@ private:
     for (int k = 0; k < 3; k++) {
       a_center[k] = 0.5 * (m_panes->m_boxLow[k] + m_panes->m_boxHigh[k]);
     }
-
-    a_size = 0.25 * largest;
   }
 
-  // A number as a field shows it: short.
-  static std::string
-  numberText(const double a_value)
-  {
-    char text[32];
-
-    std::snprintf(text, sizeof(text), "%.3g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
-
-    return text;
-  }
-
-  // A vector as the language writes it.
-  static std::string
-  vectorText(const double a_x, const double a_y, const double a_z)
-  {
-    return "(" + numberText(a_x) + ", " + numberText(a_y) + ", " + numberText(a_z) + ")";
-  }
-
-  // An argument's value in a new call, sized to the scene: points at its middle (two ends apart along z), lengths a
-  // fraction of its size, angles and counts that make a plain shape. "" leaves an optional argument out.
+  // An argument's value in a new call (defaultArgument()), at the scene's middle or where a shape was dropped.
   std::string
-  defaultValue(const EBGeometry::Language::ArgSpec& a_arg) const
+  defaultValue(const EBGeometry::Language::BuiltinSpec& a_spec, const EBGeometry::Language::ArgSpec& a_arg) const
   {
-    using EBGeometry::Language::ArgKind;
-
-    const std::string name(a_arg.m_name);
-
     double c[3];
     double s = 1.0;
 
     this->sceneScale(c, s);
 
-    if (a_arg.m_optional) {
-      return "";
-    }
-
-    const auto has = [&](const char* a_part) { return name.find(a_part) != std::string::npos; };
-
-    switch (a_arg.m_kind) {
-    case ArgKind::Vector: {
-      if (name == "lo_corner" || name == "repeat_lo") {
-        return name == "repeat_lo" ? "(-1, -1, -1)" : vectorText(c[0] - s, c[1] - s, c[2] - s);
-      }
-      if (name == "hi_corner" || name == "repeat_hi") {
-        return name == "repeat_hi" ? "(1, 1, 1)" : vectorText(c[0] + s, c[1] + s, c[2] + s);
-      }
-      if (name == "center1" || name == "tip1" || name == "base_center") {
-        return vectorText(c[0], c[1], c[2] - s);
-      }
-      if (name == "center2" || name == "tip2" || name == "apex") {
-        return vectorText(c[0], c[1], c[2] + s);
-      }
-      if (has("direction") || name == "normal") {
-        return name == "normal" ? "(0, 0, 1)" : "(1, 0, 0)";
-      }
-      if (name == "size" || name == "radii" || name == "cell_size") {
-        return vectorText(s, s, s);
-      }
-      if (name == "period") {
-        return vectorText(3.0 * s, 3.0 * s, 3.0 * s);
-      }
-      if (name == "noise_frequency") {
-        return "(1, 1, 1)";
-      }
-      if (name == "shift" || name == "elongation") {
-        return vectorText(s, 0.0, 0.0);
-      }
-
-      return vectorText(c[0], c[1], c[2]);
-    }
-    case ArgKind::Number: {
-      if (name == "angle") {
-        return "30";
-      }
-      if (name == "degrees") {
-        return "45";
-      }
-      if (name == "turns") {
-        return "3";
-      }
-      if (has("exponent")) {
-        return "2";
-      }
-      if (name == "factor") {
-        return "2";
-      }
-      if (name == "noise_amplitude" || name == "noise_persistence") {
-        return "0.5";
-      }
-      if (name == "height") {
-        return numberText(2.0 * s);
-      }
-      if (name == "minor_radius" || name == "tube_radius" || name == "inner_radius" || name == "radius2" ||
-          name == "waist" || name == "tip_distance" || name == "tip_radius") {
-        return numberText(0.5 * s);
-      }
-      if (name == "thickness" || name == "smooth" || name == "curvature" || name == "offset" || name == "delta" ||
-          name == "blur" || name == "dist") {
-        return numberText(0.1 * s);
-      }
-
-      return numberText(s);
-    }
-    case ArgKind::Count: {
-      return name == "sides" ? "6" : (name == "samples" ? "2" : "4");
-    }
-    case ArgKind::Axis:
-    case ArgKind::AxisOrVector: {
-      return "\"z\"";
-    }
-    case ArgKind::String: {
-      return name == "kind" ? "\"gyroid\"" : "\"\"";
-    }
-    case ArgKind::Bool: {
-      return "false";
-    }
-    case ArgKind::Profile: {
-      return "profile((0, 0), (" + numberText(s) + ", 0), (" + numberText(s) + ", " + numberText(2.0 * s) + "), (0, " +
-             numberText(2.0 * s) + "))";
-    }
-    case ArgKind::Shape:
-    case ArgKind::Shapes: {
-      return "";
-    }
-    }
-
-    return "";
+    return defaultArgument(a_spec, a_arg, c, s);
   }
 
   // A name for a new shape that nothing in the model is named: its built-in's name with the first free number. A name
@@ -1388,7 +1295,7 @@ private:
     m_form.m_open = true;
 
     for (const EBGeometry::Language::ArgSpec& arg : a_spec.m_args) {
-      m_form.m_values.push_back(this->defaultValue(arg));
+      m_form.m_values.push_back(this->defaultValue(a_spec, arg));
     }
   }
 
@@ -1440,7 +1347,7 @@ private:
   }
 
   // The Create menu: shapes by family (each a new body in the scene), a mesh from a file, a param. Combining and the
-  // operations on a node are in the creator and in the tree's menu (a right click).
+  // operations on a node are in the creator, the Node menu and the tree's menu (a right click).
   void
   createMenu()
   {
@@ -1577,15 +1484,81 @@ private:
     m_anchor = NoNode;
   }
 
-  // The Delete key: in Create, what the node menu's Delete takes out; in Surfaces, the surface group added to.
+  // What a click picks in a mode: a region in Regions, a whole surface in Labels, else the part of a surface clicked
+  // (in Create, the body it belongs to is selected from it).
+  static PickWhat
+  pickOf(const Mode a_mode)
+  {
+    return (a_mode == Mode::Regions) ? PickWhat::Region : (a_mode == Mode::Labels) ? PickWhat::Surface : PickWhat::Part;
+  }
+
+  // Set what a click picks: the viewer picks a part of a surface or a region; a whole surface is the part stepped out
+  // to its surface once picked (wholeSurface()).
+  template <class S>
+  void
+  setPick(EBGeometry::Render::Viewer<S>& a_viewer, const PickWhat a_what)
+  {
+    m_pickWhat = a_what;
+
+    if constexpr (EBGeometry::hasRegionVisibility<S>) {
+      a_viewer.act(EBGeometry::Render::PanelAction::PickMode, a_what == PickWhat::Region ? 1U : 0U);
+    }
+  }
+
+  // A click at a point of the frame, as the viewer takes one (Ctrl: added to what is picked), and stepped out to the
+  // whole surface when that is what is picked.
+  template <class S>
+  void
+  pickAt(EBGeometry::Render::Viewer<S>& a_viewer, const ImVec2 a_at, const EBGeometry::Render::Modifiers a_mods)
+  {
+    const auto before = a_viewer.selection().m_pieces;
+
+    a_viewer.pointerDown(a_at.x, a_at.y, EBGeometry::Render::Button::Left, a_mods);
+    a_viewer.pointerUp(a_at.x, a_at.y, EBGeometry::Render::Button::Left, a_mods, 1);
+
+    this->wholeSurface(a_viewer, before);
+  }
+
+  // After a click: when whole surfaces are picked and the click picked a new part, step it out to its surface (the
+  // viewer's ]). A click that picked nothing new (a drag of the camera) leaves the pick as it was.
+  template <class S>
+  void
+  wholeSurface(EBGeometry::Render::Viewer<S>&                                                     a_viewer,
+               const std::vector<EBGeometry::Render::PickedPiece<EBGeometry::ShapePrecision<S>>>& a_before)
+  {
+    using namespace EBGeometry;
+
+    if (m_pickWhat != PickWhat::Surface) {
+      return;
+    }
+
+    const auto after = a_viewer.selection().m_pieces;
+
+    // A Ctrl click that took a piece out leaves fewer: none was picked, and the last one left is not the click's.
+    if (after.empty() || after.back().m_level != 0U || after.size() < a_before.size()) {
+      return;
+    }
+
+    const auto& was  = a_before.empty() ? after.back().m_piece : a_before.back().m_piece;
+    const auto& now  = after.back().m_piece;
+    const bool  same = !a_before.empty() && a_before.size() == after.size() && a_before.back().m_level == 0U &&
+                      was.m_surface == now.m_surface && was.m_part == now.m_part &&
+                      was.m_ownerRegion == now.m_ownerRegion && was.m_neighborRegion == now.m_neighborRegion;
+
+    if (!same) {
+      a_viewer.key(Render::Key::BracketRight, Render::Modifiers());
+    }
+  }
+
+  // The Delete key: in Create and Tree, what the node menu's Delete takes out; in Domain, the surface group added to.
   template <class S>
   void
   deleteKey(EBGeometry::Render::Viewer<S>& a_viewer)
   {
-    if (m_mode == Mode::Create) {
+    if (m_mode == Mode::Create || m_mode == Mode::Tree) {
       this->deleteNodes();
     }
-    else if (m_mode == Mode::Surfaces) {
+    else if (m_mode == Mode::Domain) {
       const uint32_t group = a_viewer.selection().m_currentGroup;
 
       if (group < a_viewer.setup().getNumSurfaceGroups()) {
@@ -2202,10 +2175,7 @@ private:
       const bool        node  = m_panes != nullptr && m_form.m_into < m_panes->m_tree.size();
       const std::string label = node ? this->nodeLabel(m_form.m_into) : std::string();
 
-      if (m_form.m_wrap && m_mode == Mode::Surfaces && m_pickedNodes.size() > 1U) {
-        ImGui::TextDisabled("wraps each of the %zu shapes picked", m_pickedNodes.size());
-      }
-      else if (m_form.m_wrap) {
+      if (m_form.m_wrap) {
         ImGui::TextDisabled("%s", node ? ("wraps: " + label).c_str() : "select a node to wrap");
       }
       else if (m_panes != nullptr && m_panes->m_empty) {
@@ -2318,12 +2288,6 @@ private:
           build.m_action    = Build::Action::Wrap;
           build.m_name      = spec.m_name;
           build.m_arguments = *arguments;
-
-          // In Surfaces, each shape picked when several are (as the form says); one, the node selected (the level
-          // chosen of it).
-          if (m_form.m_inline && m_mode == Mode::Surfaces && m_pickedNodes.size() > 1U) {
-            build.m_nodes = m_pickedNodes;
-          }
         }
         else {
           build.m_action = Build::Action::AddBody;
@@ -2499,8 +2463,14 @@ private:
       if constexpr (hasRegionVisibility<S>) {
         PanelsDetail::heading("Surface groups");
 
-        if (ImGui::MenuItem("Surface group...")) {
-          PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
+        if (ImGui::MenuItem("Surface group")) {
+          m_mode         = Mode::Domain;
+          m_showOutliner = true;
+
+          const uint32_t made =
+            newGroup(a_viewer, "condition" + std::to_string(a_viewer.setup().getNumSurfaceGroups() + 1U));
+
+          m_domainView.choose(DomainView::Kind::Group, a_viewer.names().surfaceGroup(made, false));
         }
 
         PanelsDetail::heading("Into the current surface group");
@@ -2520,6 +2490,34 @@ private:
         if (ImGui::MenuItem("The surfaces in no group")) {
           a_viewer.act(Render::PanelAction::AddRest);
         }
+      }
+
+      ImGui::EndMenu();
+    }
+
+    // The selected node's menu, as a right click on it in the tree or the frame gives, and where to see it.
+    if (ImGui::BeginMenu("Node")) {
+      const bool selected = m_panes != nullptr && m_node < m_panes->m_tree.size();
+
+      if (!selected) {
+        ImGui::TextDisabled("Select a node in the tree or a body in the frame");
+      }
+
+      this->operationMenus(selected);
+
+      ImGui::Separator();
+
+      if (ImGui::MenuItem("Edit in the tree", "Ctrl+3", false, selected)) {
+        m_mode         = Mode::Tree;
+        m_showOutliner = true;
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("The Tree mode, with the node's arguments in the details");
+      }
+
+      if (ImGui::MenuItem("Show in the text", nullptr, false, selected && m_panes->m_tree[m_node].m_line > 0U)) {
+        select(m_panes->m_tree, m_node);
       }
 
       ImGui::EndMenu();
@@ -2556,12 +2554,19 @@ private:
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Pick surfaces")) {
-          a_viewer.act(Render::PanelAction::PickMode, 0U);
+        // What a click picks, until another mode is chosen (as the frame's right-click menu sets it).
+        const char* const picks[3] = {"Pick parts of surfaces", "Pick whole surfaces", "Pick regions"};
+
+        for (int i = 0; i < 3; i++) {
+          if (ImGui::MenuItem(picks[i], nullptr, int(m_pickWhat) == i)) {
+            this->setPick(a_viewer, PickWhat(i));
+          }
         }
 
-        if (ImGui::MenuItem("Pick regions")) {
-          a_viewer.act(Render::PanelAction::PickMode, 1U);
+        ImGui::MenuItem("Picking...", nullptr, &m_showPicking);
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("The viewer's picking: the pieces picked, the probe, and how a click picks");
         }
 
         if (ImGui::MenuItem("Pick the next piece in no group")) {
@@ -2587,6 +2592,7 @@ private:
     }
 
     if (ImGui::BeginMenu("Help")) {
+      ImGui::MenuItem("Glossary", nullptr, &m_showGlossary);
       ImGui::MenuItem("Keys", nullptr, &m_showKeys);
       ImGui::EndMenu();
     }
@@ -2675,18 +2681,23 @@ private:
     return 2.4F * ImGui::GetFontSize();
   }
 
-  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 5). Choosing the mode shown hides the panel;
+  // The activity bar: a button for each mode of the left panel (Ctrl + 1 to 8). Choosing the mode shown hides the panel;
   // choosing any mode shows it.
   void
   activityBar(const float a_height)
   {
-    static const char* const titles[] = {"Create (Ctrl+1): shapes, combinations and operations, over the CSG tree",
-                                         "Materials (Ctrl+2): the bulk, the regions and their materials, over the CSG "
-                                         "tree",
-                                         "Surfaces (Ctrl+3): a click picks a shape and its surface; every surface with "
-                                         "its label; the surface groups",
-                                         "Parameters (Ctrl+4)",
-                                         "View (Ctrl+5): render settings and the section plane"};
+    static const char* const titles[] = {
+      "Parameters (Ctrl+1): the model's parameters",
+      "Create (Ctrl+2): new shapes and combinations, and operations applied to the selected node; a click picks a body",
+      "Tree (Ctrl+3): the CSG tree, and the selected node's arguments and operations, where a shape is edited; a click "
+      "picks a body",
+      "Regions (Ctrl+4): the regions and their materials, over the CSG tree; a click picks a region",
+      "Domain (Ctrl+5): the subdomains, the surface groups and the couplings, and what is not covered yet; a click picks "
+      "a part of a surface",
+      "Labels (Ctrl+6): names for surfaces and their faces (an inlet), which conditions select; a click picks a "
+      "surface to label",
+      "View (Ctrl+7): how the frame is rendered (the look, the light, the camera) and the exploded view",
+      "Analyze (Ctrl+8): the section plane and the field on it, the grid lines and rulers, and the probe"};
 
     const float side = activityWidth();
 
@@ -2745,7 +2756,8 @@ private:
     ImGui::EndChild();
   }
 
-  // The left panel, by the mode chosen: the creator or the regions over the CSG tree, the params, the view's settings.
+  // The left panel, by the mode chosen: the creator, the CSG tree, the regions over the CSG tree, the params, the view's
+  // settings.
   template <class S>
   void
   leftPanel(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
@@ -2760,15 +2772,33 @@ private:
     m_upper = std::clamp(
       m_upper, 4.0F * ImGui::GetFontSize(), std::max(4.0F * ImGui::GetFontSize(), total - 6.0F * ImGui::GetFontSize()));
 
+    // The Domain mode's highlights and fading are its own: another mode gets the frame back as it was.
+    if constexpr (hasRegionVisibility<S>) {
+      if (m_mode != Mode::Domain) {
+        domainLook(a_viewer, m_domainView, DomainLook{});
+      }
+    }
+
     switch (m_mode) {
-    case Mode::Create:
-    case Mode::Materials: {
+    case Mode::Create: {
+      ImGui::BeginChild("creator");
+      this->creatorPane();
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Tree: {
+      PanelsDetail::heading("CSG tree");
+      ImGui::BeginChild("tree");
+      this->treeTab(a_model);
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Regions: {
       ImGui::BeginChild("upper", ImVec2(0.0F, m_upper));
 
-      if (m_mode == Mode::Create) {
-        this->creatorPane();
-      }
-      else if constexpr (hasRegionVisibility<S>) {
+      if constexpr (hasRegionVisibility<S>) {
         // The regions, each with its material chosen in its row; then the materials and their properties.
         regionsPane(a_viewer, a_model.m_numRegions, *m_session, m_fileNote, [&](const uint32_t a_region) {
           if (a_model.m_overlay && a_region >= 1U && a_region <= a_model.m_regions.size()) {
@@ -2791,33 +2821,28 @@ private:
 
       break;
     }
-    case Mode::Surfaces: {
-      if (ImGui::BeginTabBar("surfaces tabs")) {
-        if (ImGui::BeginTabItem("Picked")) {
-          ImGui::BeginChild("pick");
-          this->pickPane(a_viewer, a_model);
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
+    case Mode::Domain: {
+      ImGui::BeginChild("domain");
 
-        if (ImGui::BeginTabItem("All surfaces")) {
-          ImGui::BeginChild("surfaces");
-          this->surfacesPane(a_model);
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
-
-        if constexpr (hasRegionVisibility<S>) {
-          if (ImGui::BeginTabItem("Surface groups")) {
-            ImGui::BeginChild("groups");
-            surfaceGroupsPane(a_viewer, a_model.m_numRegions);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-          }
-        }
-
-        ImGui::EndTabBar();
+      if constexpr (hasRegionVisibility<S>) {
+        domainPane(a_viewer, a_model, *m_session, m_domainView, [this](const Build& a_build) { this->build(a_build); });
       }
+      else {
+        ImGui::TextDisabled("This model has no regions, so no domain");
+      }
+
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Labels: {
+      ImGui::BeginChild("labels");
+
+      if constexpr (hasRegionVisibility<S>) {
+        this->labelsPane(a_viewer, a_model);
+      }
+
+      ImGui::EndChild();
 
       break;
     }
@@ -2847,17 +2872,50 @@ private:
     }
     case Mode::View:
     default: {
-      // The render settings, then the section plane and the exploded view under them.
+      // The render settings, and the exploded view under them.
       ImGui::BeginChild("view");
       ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
       PanelsDetail::heading("Render");
       renderPane(a_viewer);
-      PanelsDetail::heading("Section plane");
-      sectionPane(a_viewer, m_grid);
 
       if constexpr (hasRegionVisibility<S>) {
         PanelsDetail::heading("Exploded view");
         explodePane(a_viewer);
+      }
+
+      ImGui::PopItemWidth();
+      ImGui::EndChild();
+
+      break;
+    }
+    case Mode::Analyze: {
+      // The section plane and the field on it, the grid lines and rulers, and the probe's readout.
+      ImGui::BeginChild("analyze");
+      ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
+      PanelsDetail::heading("Section plane");
+      sectionPane(a_viewer);
+      PanelsDetail::heading("Measure");
+      gridPane(m_grid);
+      ImGui::Spacing();
+
+      if constexpr (hasRegionVisibility<S>) {
+        bool probed = false;
+
+        for (const EBGeometry::Render::PanelRow& row : a_viewer.panel()) {
+          probed = probed || row.m_text.rfind("Probe", 0) == 0;
+        }
+
+        if (probed) {
+          pickingPane(a_viewer, {}, {"Probe"});
+        }
+        else {
+          PanelsDetail::hint("Probe: right click a point of the frame, then Probe here, for where it is, its region, "
+                             "and the domain's functions there. Shift + click measures between two points.");
+        }
+      }
+      else {
+        PanelsDetail::hint("Probe: right click a point of the frame, then Probe here. Shift + click measures between "
+                           "two points.");
       }
 
       ImGui::PopItemWidth();
@@ -2878,6 +2936,13 @@ private:
     if (action.m_menu != NoNode) {
       select(a_model.m_tree, action.m_menu);
       ImGui::OpenPopup("node menu");
+
+      m_treeClicked = action.m_menu;
+    }
+
+    // A node clicked, however (marked or not), is the one the frame highlights.
+    if (action.m_clicked != NoNode) {
+      m_treeClicked = action.m_clicked;
     }
 
     if (ImGui::BeginPopup("node menu")) {
@@ -3077,95 +3142,46 @@ private:
     return k < a_model.m_regions.size() ? a_model.m_regions[k].first : "";
   }
 
-  // The Pick panel: what a click in the model picks (the levels of the shape picked, from the body down to the part
-  // clicked, each selecting its node), and the viewer's picking: how a click picks, the pieces, the probe.
-  template <class S>
+  // The levels of the shape clicked last, from its body down to it: a click on one selects it, so that the details edit
+  // the level wanted (the union holding a sphere, not the sphere). Shown when the shape clicked is inside its body.
   void
-  pickPane(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  levels(const ModelPanes& a_model)
   {
-    ImGui::TextWrapped("Click the model to pick a shape: the inspector shows it, its surface and its region.");
-
-    PanelsDetail::heading("Levels");
-
-    if (m_node >= a_model.m_tree.size()) {
-      ImGui::TextDisabled("Nothing picked");
+    if (m_picked >= a_model.m_tree.size() || m_picked == this->bodyOf(a_model, m_picked)) {
+      return;
     }
-    else {
-      std::vector<uint32_t> path;
 
-      for (uint32_t n = m_node; n < a_model.m_tree.size(); n = a_model.m_tree[n].m_parent) {
-        path.insert(path.begin(), n);
+    PanelsDetail::heading("Levels of the shape clicked");
 
-        if (n == 0U) {
-          break;
-        }
-      }
+    std::vector<uint32_t> path;
 
-      for (size_t i = 0; i < path.size(); i++) {
-        const uint32_t n = path[i];
+    for (uint32_t n = m_picked; n < a_model.m_tree.size(); n = a_model.m_tree[n].m_parent) {
+      path.insert(path.begin(), n);
 
-        if (a_model.m_scene && n == 0U) {
-          continue;
-        }
-
-        ImGui::PushID(static_cast<int>(n));
-        ImGui::Indent(0.8F * ImGui::GetFontSize() * float(i));
-
-        if (ImGui::Selectable(this->nodeLabel(n).c_str(), n == m_node)) {
-          select(a_model.m_tree, n);
-        }
-
-        ImGui::Unindent(0.8F * ImGui::GetFontSize() * float(i));
-        ImGui::PopID();
+      if (n == 0U) {
+        break;
       }
     }
 
-    // The shapes picked moved or changed: each wrapped in the operation (a named one where it is defined).
-    PanelsDetail::heading(m_pickedNodes.size() > 1U ? "Move or change the shapes picked" : "Move or change it");
+    float depth = 0.0F;
 
-    const float side  = 3.6F * ImGui::GetFontSize();
-    const float space = ImGui::GetStyle().ItemSpacing.x;
-    const int   row   = std::max(1, int((ImGui::GetContentRegionAvail().x + space) / (side + space)));
-    int         drawn = 0;
-
-    for (const Family& family : families()) {
-      for (const char* name : family.m_names) {
-        const EBGeometry::Language::BuiltinSpec* spec = EBGeometry::Language::builtin(name);
-        const bool wraps = spec != nullptr && (spec->m_kind == EBGeometry::Language::BuiltinKind::Transform ||
-                                               spec->m_kind == EBGeometry::Language::BuiltinKind::Modifier);
-
-        if (!wraps) {
-          continue;
-        }
-        if (drawn++ % row != 0) {
-          ImGui::SameLine(0.0F, space);
-        }
-        if (tile(name, m_node < a_model.m_tree.size(), side)) {
-          this->startForm(*spec, true);
-
-          m_form.m_inline = true;
-          m_combine       = CombineForm();
-        }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
-          ImGui::SetTooltip("%s\n%s",
-                            signature(*spec).c_str(),
-                            m_node < a_model.m_tree.size() ? "Wraps the shape picked (Ctrl + click picks several)"
-                                                           : "Click a shape in the model first");
-        }
+    for (const uint32_t n : path) {
+      if (a_model.m_scene && n == 0U) {
+        continue;
       }
-    }
 
-    if (m_form.m_open && m_form.m_inline && m_form.m_wrap) {
-      ImGui::Separator();
+      ImGui::PushID(static_cast<int>(n));
+      ImGui::Indent(0.8F * ImGui::GetFontSize() * depth + 1.0F);
 
-      if (this->createBody()) {
-        m_form = Form();
+      if (ImGui::Selectable(this->nodeLabel(n).c_str(), n == m_node)) {
+        select(a_model.m_tree, n);
       }
-    }
 
-    PanelsDetail::heading("Picking");
-    pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
+      ImGui::Unindent(0.8F * ImGui::GetFontSize() * depth + 1.0F);
+      ImGui::PopID();
+
+      depth += 1.0F;
+    }
   }
 
   // A built-in's call as a tooltip shows it: its name and its arguments, the optional ones in brackets.
@@ -3279,11 +3295,11 @@ private:
 
         if (combine && marked < 2) {
           enabled = false;
-          why     = "Ctrl + click two or more bodies, in the model or the tree, to combine them";
+          why     = "Ctrl + click two or more bodies, in the frame or the Tree mode, to combine them";
         }
         else if (wraps && !selected) {
           enabled = false;
-          why     = "Select a node in the tree to " + std::string(spec.m_name) + " it";
+          why     = "Select a body in the frame, or a node in the Tree mode, to " + std::string(spec.m_name) + " it";
         }
 
         if (i % size_t(perRow) != 0) {
@@ -3315,7 +3331,7 @@ private:
             const BuiltinSpec& chosen = *specs[static_cast<size_t>(m_combine.m_operation)];
 
             for (size_t k = 0; k < chosen.m_args.size(); k++) {
-              m_combine.m_values[k] = this->defaultValue(chosen.m_args[k]);
+              m_combine.m_values[k] = this->defaultValue(chosen, chosen.m_args[k]);
             }
 
             m_combine.m_name   = this->freeName(chosen.m_name);
@@ -3482,6 +3498,13 @@ private:
         const ModelPanes&              a_model)
   {
     using namespace EBGeometry;
+
+    // A mode chosen sets what a click picks.
+    if (m_pickFor != m_mode) {
+      m_pickFor = m_mode;
+
+      this->setPick(a_viewer, pickOf(m_mode));
+    }
 
     const ImGuiWindowFlags flags =
       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground;
@@ -3691,7 +3714,9 @@ private:
 
       if (ImGui::BeginPopup("section plane")) {
         ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-        sectionPane(a_viewer, m_grid);
+        sectionPane(a_viewer);
+        ImGui::Separator();
+        gridPane(m_grid);
         ImGui::PopItemWidth();
         ImGui::EndPopup();
       }
@@ -3750,6 +3775,61 @@ private:
     const float buttonsEnd = (rows == 1) ? ImGui::GetCursorPosX() : firstEnd;
 
     ImGui::NewLine();
+
+    // Where the camera is, when it is inside the object: which region, under the buttons. Inside a bounded region (a
+    // part zoomed into) the view is seldom meant, so it says so in amber, with a way out; inside an unbounded one (the
+    // air around a part, a complement) it is the usual view of it.
+    if (m_session->m_unread.empty() && a_model.m_regionAt && a_viewer.stats().m_cameraInside) {
+      using T = ShapePrecision<S>;
+
+      const Vec3T<T>    eye   = a_viewer.camera().eye();
+      const PointRegion where = a_model.m_regionAt(Vec3T<double>(double(eye[0]), double(eye[1]), double(eye[2])));
+
+      if (where.m_region != 0U) {
+        const float  rowHigh = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
+        const ImVec2 at(rowStart, margin.y + ImGui::GetStyle().ItemSpacing.y + float(rows) * rowHigh);
+
+        ImGui::SetCursorPos(at);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+
+        if (ImGui::BeginChild("inside",
+                              ImVec2(0.0F, 0.0F),
+                              ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY |
+                                ImGuiChildFlags_AlwaysUseWindowPadding)) {
+          const std::string text = "Inside " + where.m_name;
+
+          ImGui::AlignTextToFramePadding();
+
+          if (where.m_bounded) {
+            ImGui::TextColored(ImVec4(0.95F, 0.6F, 0.2F, 1.0F), "%s", text.c_str());
+          }
+          else {
+            ImGui::TextUnformatted(text.c_str());
+          }
+
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("The camera is inside %s: the surfaces in view are seen from inside it",
+                              where.m_name.c_str());
+          }
+
+          if (where.m_bounded) {
+            ImGui::SameLine();
+
+            if (ImGui::SmallButton("Step outside")) {
+              this->stepOutside(a_viewer, a_model, where.m_region);
+            }
+
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+              ImGui::SetTooltip("Backs the camera away along its line of sight until it is out of %s",
+                                where.m_name.c_str());
+            }
+          }
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+      }
+    }
 
     // Text that does not read: why, and the ways on (the builder waits meanwhile).
     if (!m_session->m_unread.empty()) {
@@ -3860,27 +3940,10 @@ private:
           a_viewer.setSettings(settings);
         }
       }
-
-      // What a click picks, while surfaces are picked for surface groups.
-      if constexpr (hasRegionVisibility<S>) {
-        if (m_mode == Mode::Surfaces) {
-          int pick = a_viewer.selection().m_pickRegions ? 1 : 0;
-
-          place(ImGui::CalcTextSize("Pick: Surface part").x + pad);
-
-          if (PanelsDetail::combo("##pick", pick, {"Surface part", "Region"}, "Pick: ")) {
-            a_viewer.act(Render::PanelAction::PickMode, uint32_t(pick));
-          }
-
-          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-            ImGui::SetTooltip("What a click on the model picks: the part of a surface clicked, or the region there");
-          }
-        }
-      }
     }
 
-    // The marked bodies, combined into one: in the creator, along the frame's foot.
-    if (m_mode == Mode::Create && m_marked.size() + m_ticked.size() >= 2U) {
+    // The marked bodies, combined into one: in the creator and the tree, along the frame's foot.
+    if ((m_mode == Mode::Create || m_mode == Mode::Tree) && m_marked.size() + m_ticked.size() >= 2U) {
       const std::string count     = std::to_string(m_marked.size() + m_ticked.size()) + " bodies:";
       const char*       ops[3][2] = {{"Union", "union"}, {"Subtract", "difference"}, {"Intersect", "intersection"}};
       const float       spacing   = ImGui::GetStyle().ItemSpacing.x;
@@ -3929,16 +3992,46 @@ private:
       }
     }
 
-    // A right click in Create: the menu of the body it picked, and the viewer's probe at that point.
+    // A right click: in Create and Tree, the menu of the body it picked; in every mode, what to pick at that point (and from
+    // then on, until the mode changes), and the viewer's probe there.
     if (m_frameMenu) {
       m_frameMenu = false;
 
-      ImGui::OpenPopup("frame node menu");
+      ImGui::OpenPopup("frame menu");
     }
 
-    if (ImGui::BeginPopup("frame node menu")) {
-      if (!a_viewer.selection().m_pieces.empty()) {
+    if (ImGui::BeginPopup("frame menu")) {
+      if ((m_mode == Mode::Create || m_mode == Mode::Tree) && !a_viewer.selection().m_pieces.empty()) {
         this->operationMenus(m_node < a_model.m_tree.size());
+        ImGui::Separator();
+      }
+
+      if constexpr (hasRegionVisibility<S>) {
+        const char* const picks[3][2] = {{"Pick the part of the surface", "the part of a surface clicked"},
+                                         {"Pick the surface", "the whole surface clicked"},
+                                         {"Pick the region", "the region clicked"}};
+        const bool        adding      = m_frameMenuMods.m_ctrl;
+
+        for (int i = 0; i < 3; i++) {
+          const std::string label = std::string(picks[i][0]) + (adding ? ", adding it" : "");
+
+          if (ImGui::MenuItem(label.c_str(), nullptr, int(m_pickWhat) == i)) {
+            const bool picked = m_frameMenuPicked && int(m_pickWhat) == i;
+
+            this->setPick(a_viewer, PickWhat(i));
+
+            if (!picked) {
+              this->pickAt(a_viewer, m_frameMenuAt, m_frameMenuMods);
+            }
+          }
+
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("Pick %s here, and with every click after, until another mode is chosen%s",
+                              picks[i][1],
+                              adding ? " (Ctrl held: added to what is picked)" : "");
+          }
+        }
+
         ImGui::Separator();
       }
 
@@ -4056,7 +4149,7 @@ private:
     std::vector<std::pair<std::string, std::string>> arguments;
 
     for (const Language::ArgSpec& arg : spec->m_args) {
-      const std::string value = this->defaultValue(arg);
+      const std::string value = this->defaultValue(*spec, arg);
 
       if (!value.empty()) {
         arguments.emplace_back(arg.m_name, value);
@@ -4708,7 +4801,7 @@ private:
   {
     using namespace EBGeometry;
 
-    this->selectedNode(a_model);
+    this->selectedNode(a_model, false);
 
     PanelsDetail::heading("Picked");
 
@@ -4739,12 +4832,100 @@ private:
   bool
   detailsShown() const
   {
-    return m_showInspector && m_mode != Mode::View;
+    return m_showInspector && m_mode != Mode::View && m_mode != Mode::Analyze;
   }
 
-  // The selected node: what it does, its names, where it is written, its call's arguments, and its operations.
+  // What can be done to the selected node, in the Tree mode's details: a tile for each move and modifier, which opens
+  // its form there to wrap the node, its removal and the operation's. Combining needs several bodies marked: it is in
+  // the node's menus and the creator.
   void
-  selectedNode(const ModelPanes& a_model)
+  operationTiles()
+  {
+    using namespace EBGeometry::Language;
+
+    const float side  = 3.8F * ImGui::GetFontSize();
+    const float space = ImGui::GetStyle().ItemSpacing.x;
+    const int   row   = std::max(1, int((ImGui::GetContentRegionAvail().x + space) / (side + space)));
+
+    for (const Family& family : families()) {
+      if (!family.m_operation || std::string(family.m_title) == "Combine") {
+        continue;
+      }
+
+      PanelsDetail::heading(family.m_title);
+
+      int shown = 0;
+
+      for (const char* name : family.m_names) {
+        const BuiltinSpec* spec = builtin(name);
+
+        if (spec == nullptr) {
+          continue;
+        }
+        if (shown++ % row != 0) {
+          ImGui::SameLine(0.0F, space);
+        }
+        if (tile(spec->m_name, true, side)) {
+          this->startForm(*spec, true);
+
+          m_form.m_inline = true;
+          m_combine       = CombineForm();
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("%s\nWraps the selected node", signature(*spec).c_str());
+        }
+      }
+    }
+
+    ImGui::Spacing();
+
+    // Only an operation is removed: a node with a node under it.
+    bool operation = false;
+
+    if (m_panes != nullptr) {
+      for (const TreeNode& node : m_panes->m_tree) {
+        operation = operation || node.m_parent == m_node;
+      }
+    }
+
+    ImGui::BeginDisabled(!operation);
+
+    if (ImGui::Button("Remove operation")) {
+      Build build;
+
+      build.m_action = Build::Action::Unwrap;
+      build.m_node   = m_node;
+
+      this->build(build);
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip(
+        "Keeps its shapes: a move or a modifier gives way to its shape; a combination's shapes take its "
+        "place");
+    }
+
+    ImGui::EndDisabled();
+
+    const std::vector<uint32_t> deleted = this->toDelete();
+    const std::string           label =
+      deleted.size() > 1U ? "Delete the " + std::to_string(deleted.size()) + " marked" : std::string("Delete");
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(deleted.empty());
+
+    if (ImGui::Button(label.c_str())) {
+      this->deleteNodes();
+    }
+
+    ImGui::EndDisabled();
+  }
+
+  // The selected node: what it does, its names, where it is written, and with a_edit (the Tree mode, where shapes are
+  // edited), its call's arguments and its operations.
+  void
+  selectedNode(const ModelPanes& a_model, const bool a_edit = true)
   {
     PanelsDetail::heading("Selected node");
 
@@ -4768,45 +4949,72 @@ private:
         }
       }
 
+      if (!a_edit) {
+        return;
+      }
+
       this->arguments(node);
-
-      // What can be done to it: the operations it can be wrapped in, its removal.
-      if (ImGui::Button("Operation...")) {
-        ImGui::OpenPopup("operations");
-      }
-
-      if (ImGui::BeginPopup("operations")) {
-        this->operationMenus(true);
-
-        ImGui::EndPopup();
-      }
+      this->operationTiles();
     }
     else {
       ImGui::TextDisabled("Click a node of the tree, a line of the text, or the model");
     }
   }
 
-  // The details panel: what is selected in the mode shown. Create, the tile's form and the selected node; Materials, the
-  // material or the region chosen; Surfaces, the selected node and what is picked; Parameters, the param's form.
+  // The details panel: what is selected in the mode shown. Create, the tile's form; Tree, the selected node, edited;
+  // Regions, the
+  // material or the region chosen; Domain and Labels, the selected node and what is picked; Parameters, the param's
+  // form.
   template <class S>
   void
   detailsPanel(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
   {
     switch (m_mode) {
     case Mode::Create: {
+      // Only what the tile clicked makes or applies: the selected node's own arguments are edited in the Tree mode, so
+      // that a value is changed in one place only. With no form open, what an operation would wrap.
+      const bool form = (m_form.m_open && m_form.m_inline) || (m_combine.m_open && m_combine.m_inline);
+
       PanelsDetail::heading("Make");
       this->creatorForm();
-      this->selectedNode(a_model);
+
+      if (!form) {
+        this->selectedNode(a_model, false);
+      }
 
       break;
     }
-    case Mode::Materials: {
+    case Mode::Tree: {
+      // An operation's tile clicked: its form alone, in place of the node's arguments until it is applied or closed.
+      if (m_form.m_open && m_form.m_inline && m_form.m_wrap) {
+        PanelsDetail::heading("Apply");
+        this->creatorForm();
+      }
+      else {
+        this->selectedNode(a_model);
+        this->levels(a_model);
+      }
+
+      break;
+    }
+    case Mode::Regions: {
       this->materialDetails(a_viewer, a_model);
 
       break;
     }
-    case Mode::Surfaces: {
+    case Mode::Domain: {
+      if constexpr (hasRegionVisibility<S>) {
+        this->domainDetails(a_viewer, a_model);
+      }
+
       this->inspector(a_viewer, a_model);
+
+      break;
+    }
+    case Mode::Labels: {
+      if constexpr (hasRegionVisibility<S>) {
+        this->labelDetails(a_viewer, a_model);
+      }
 
       break;
     }
@@ -4828,6 +5036,279 @@ private:
     default: {
       break;
     }
+    }
+  }
+
+  // The Domain mode's details: what is chosen in its steps. A subdomain: its regions and its properties (its own, over
+  // its regions' materials'), and taking it out. A condition (surface group): its name, how it shows in the frame, the
+  // surfaces it holds (each taken out), its values. A boundary: its two regions, and the condition on it, or a new or
+  // existing one to give it.
+  template <class S>
+  void
+  domainDetails(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    DomainView&        view   = m_domainView;
+    const RegionNames& names  = a_viewer.names();
+    const DomainSetup& setup  = a_viewer.setup();
+    const uint32_t     active = names.getActiveDomain();
+    const std::string  domain = active < names.getNumDomains() ? names.domainName(active) : std::string();
+
+    const auto group = [&names](const uint32_t a_group) { return names.surfaceGroup(a_group, false); };
+
+    if (view.m_kind == DomainView::Kind::None) {
+      PanelsDetail::heading("Domain");
+      ImGui::TextWrapped("Click a region's subdomain, a boundary or a condition in the steps for its details: its "
+                         "name, what it holds and its values.");
+
+      return;
+    }
+
+    const DomainPanes* written = nullptr;
+
+    for (const DomainPanes& d : a_model.m_domains) {
+      written = (d.m_name == domain) ? &d : written;
+    }
+
+    // A boundary: its regions, and its condition.
+    if (view.m_kind == DomainView::Kind::Boundary) {
+      PanelsDetail::heading(("Boundary: " + view.m_name).c_str());
+      ImGui::TextWrapped("The surfaces between %s and %s",
+                         names.region(view.m_first, false).c_str(),
+                         names.region(view.m_second, false).c_str());
+      ImGui::TextDisabled("Its condition is chosen in step 2, beside it");
+
+      return;
+    }
+
+    // A subdomain: its regions, its properties, and taking it out.
+    if (view.m_kind == DomainView::Kind::Subdomain) {
+      PanelsDetail::heading(("Subdomain " + view.m_name).c_str());
+
+      uint32_t index = Subdomains::None;
+
+      for (uint32_t d = 0; d < setup.getNumSubdomains(); d++) {
+        index = names.subdomain(d, false) == view.m_name ? d : index;
+      }
+
+      if (index != Subdomains::None) {
+        std::string list;
+
+        for (const uint32_t k : setup.getRegions(index)) {
+          list += (list.empty() ? "" : ", ") + names.region(k, false);
+        }
+
+        ImGui::TextWrapped("Computes in: %s", list.c_str());
+      }
+
+      const PropertyOwner* owner = written != nullptr ? DomainPanes::find(written->m_subdomains, view.m_name) : nullptr;
+
+      if (owner != nullptr) {
+        PanelsDetail::heading("Values");
+        ImGui::TextDisabled("Its own, over its regions' materials'");
+
+        this->propertiesEditor(domain + "/subdomain/" + owner->m_name,
+                               &owner->m_own,
+                               owner->m_inherited,
+                               [&](const std::string& a_key, const std::string& a_value) {
+                                 Build build;
+
+                                 build.m_action = Build::Action::SetProperty;
+                                 build.m_of     = Build::Of::Subdomain;
+                                 build.m_group  = domain;
+                                 build.m_name   = owner->m_name;
+                                 build.m_param  = a_key;
+                                 build.m_value  = a_value;
+
+                                 this->build(build);
+                               });
+
+        ImGui::Spacing();
+
+        if (ImGui::Button("Stop computing here")) {
+          Build build;
+
+          build.m_action = Build::Action::RemoveSubdomain;
+          build.m_group  = domain;
+          build.m_name   = owner->m_name;
+
+          this->build(build);
+          view.choose(DomainView::Kind::None, "");
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+          ImGui::SetTooltip("Take the subdomain out of the domain");
+        }
+      }
+
+      return;
+    }
+
+    // A condition (surface group).
+    uint32_t g = setup.getNumSurfaceGroups();
+
+    for (uint32_t i = 0; i < setup.getNumSurfaceGroups(); i++) {
+      g = (group(i) == view.m_name || validName(group(i)) == view.m_name) ? i : g;
+    }
+
+    PanelsDetail::heading(("Condition " + view.m_name).c_str());
+
+    if (g == setup.getNumSurfaceGroups()) {
+      ImGui::TextDisabled("Not in the domain any more");
+
+      return;
+    }
+
+    // Its name, renamed by typing a new one.
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Name");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0F);
+
+    if (const auto renamed = this->editField("condition name/" + std::to_string(g), group(g))) {
+      if (!renamed->empty() && *renamed != group(g)) {
+        a_viewer.act(Render::PanelAction::RenameGroup, g);
+        a_viewer.text(*renamed);
+        a_viewer.key(Render::Key::Enter, Render::Modifiers());
+
+        // The name the condition has now: the new one, or the old one when the viewer refused it (a name taken).
+        view.m_name = validName(group(g));
+      }
+    }
+
+    // How it shows in the frame.
+    const RegionSettings& regions = a_viewer.settings().m_regions;
+
+    int shown = regions.isSurfaceGroupHidden(g) ? 2 : regions.isSurfaceGroupSeenThrough(g) ? 1 : 0;
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("In the frame");
+    ImGui::SameLine();
+
+    if (ImGui::RadioButton("shown", shown == 0) && shown != 0) {
+      for (int step = shown; step % 3 != 0; step++) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
+      }
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::RadioButton("faded", shown == 1) && shown != 1) {
+      for (int step = shown; step % 3 != 1; step++) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
+      }
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::RadioButton("hidden", shown == 2) && shown != 2) {
+      for (int step = shown; step % 3 != 2; step++) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
+      }
+    }
+
+    // The surfaces it holds; one taken out once they are drawn.
+    PanelsDetail::heading("Holds");
+
+    uint32_t remove = SurfaceSelector::Any;
+    bool     holds  = false;
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      if (setup.getSurfaceGroupOfSelector(i) != g) {
+        continue;
+      }
+
+      holds = true;
+
+      ImGui::PushID(int(i));
+
+      if (ImGui::SmallButton("x")) {
+        remove = i;
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Take these surfaces out of the condition");
+      }
+
+      ImGui::SameLine();
+      ImGui::TextWrapped("%s", selectorText(setup.getSelector(i), names).c_str());
+      ImGui::PopID();
+    }
+
+    if (!holds) {
+      ImGui::TextDisabled("Nothing yet: give a boundary this condition in step 2, or add labeled surfaces");
+    }
+
+    if (remove != SurfaceSelector::Any) {
+      a_viewer.act(Render::PanelAction::RemoveSelector, remove);
+    }
+
+    // The surfaces of a label (an inlet named in the Labels mode), added: label("inlet") written into it.
+    if (!a_model.m_labelNames.empty() && !domain.empty()) {
+      ImGui::SetNextItemWidth(-1.0F);
+
+      if (ImGui::BeginCombo("##add label", "Add the surfaces labeled ...")) {
+        for (const std::string& label : a_model.m_labelNames) {
+          if (ImGui::Selectable(label.c_str())) {
+            Build build;
+
+            build.m_action = Build::Action::AddLabelSelector;
+            build.m_group  = domain;
+            build.m_name   = validName(view.m_name);
+            build.m_value  = label;
+
+            this->build(build);
+          }
+        }
+
+        ImGui::EndCombo();
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Every surface with this label, wherever it is: label(\"inlet\") in the condition's line");
+      }
+    }
+
+    // Its values.
+    PanelsDetail::heading("Values");
+
+    const PropertyOwner* owner = written != nullptr ? DomainPanes::find(written->m_groups, view.m_name) : nullptr;
+
+    if (owner == nullptr) {
+      ImGui::TextWrapped("Not written yet: a condition is written once it holds a surface, and given values then.");
+    }
+    else {
+      ImGui::TextDisabled("What a solver reads on its surfaces, a key and a value each");
+
+      this->propertiesEditor(domain + "/group/" + owner->m_name,
+                             &owner->m_own,
+                             owner->m_inherited,
+                             [&](const std::string& a_key, const std::string& a_value) {
+                               Build build;
+
+                               build.m_action = Build::Action::SetProperty;
+                               build.m_of     = Build::Of::SurfaceGroup;
+                               build.m_group  = domain;
+                               build.m_name   = owner->m_name;
+                               build.m_param  = a_key;
+                               build.m_value  = a_value;
+
+                               this->build(build);
+                             });
+    }
+
+    ImGui::Spacing();
+
+    if (ImGui::Button("Copy")) {
+      a_viewer.act(Render::PanelAction::CopyGroup, g);
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Delete")) {
+      a_viewer.act(Render::PanelAction::DeleteGroup, g);
+      view.choose(DomainView::Kind::None, "");
     }
   }
 
@@ -4959,7 +5440,10 @@ private:
                              : a_piece.m_surfaceLabel.isNone()          ? SurfaceSelector::Any
                                                                         : a_piece.m_surfaceLabel.value();
 
-    if (labelId != SurfaceSelector::Any) {
+    if (labelId != SurfaceSelector::Any && m_mode != Mode::Labels) {
+      ImGui::Text("Label: %s", a_viewer.names().surfaceLabel(labelId, false).c_str());
+    }
+    else if (labelId != SurfaceSelector::Any) {
       const std::string label = a_viewer.names().surfaceLabel(labelId, false);
 
       ImGui::AlignTextToFramePadding();
@@ -4982,22 +5466,11 @@ private:
       ImGui::TextDisabled("No label");
     }
 
-    ImGui::TextDisabled("Surfaces > Surface groups adds it to a group, labeling it first if needed");
-
     // The region and its material.
     PanelsDetail::heading("Region");
 
     if (!a_model.m_overlay) {
-      ImGui::TextWrapped("The object has no regions, so no materials: make the scene's bodies regions to give them "
-                         "materials.");
-
-      if (ImGui::Button("Make regions")) {
-        Build build;
-
-        build.m_action = Build::Action::MakeRegions;
-
-        this->build(build);
-      }
+      ImGui::TextDisabled("The object has no regions: the Regions mode makes them");
 
       return;
     }
@@ -5015,10 +5488,28 @@ private:
       return;
     }
 
-    ImGui::Text("Region: %s", region.c_str());
+    // Shown, not edited: a region and its material are edited in the Regions mode only.
+    const std::string material = this->materialOfRegion(a_model, region);
 
-    this->materialChoice(a_model, region);
-    this->materialEditor(a_model, this->materialOfRegion(a_model, region));
+    ImGui::Text("Region: %s", region.c_str());
+    ImGui::Text("Material: %s", material.empty() ? "none" : material.c_str());
+
+    if (ImGui::SmallButton("Edit in Regions")) {
+      m_mode         = Mode::Regions;
+      m_showOutliner = true;
+
+      // The region shown in the Regions mode's details, as a click on its name there shows it.
+      for (uint32_t k = 1; k <= a_model.m_regions.size() && k < 64U; k++) {
+        if (a_model.m_regions[k - 1U].first == region &&
+            a_viewer.settings().m_regions.m_highlightRegions != (uint64_t(1) << k)) {
+          a_viewer.act(EBGeometry::Render::PanelAction::HighlightRegion, k);
+        }
+      }
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("The Regions mode is where a region's name, material and values are edited");
+    }
   }
 
   // A region's material ("" for none), as the object's overlay gives it.
@@ -5193,14 +5684,26 @@ private:
       this->build(build);
     };
 
-    ImGui::PushID(a_material.c_str());
+    this->propertiesEditor(a_material, item != nullptr ? &item->m_properties : nullptr, {}, setProperty);
+  }
 
-    if (item != nullptr && ImGui::BeginTable("properties", 3, ImGuiTableFlags_SizingStretchProp)) {
+  // An owner's properties (a material's, a subdomain's, a surface group's), known by a_id: each of its own changed in
+  // place or taken out (x), those it takes from elsewhere shown, and one added by its name and value. a_set sets a key
+  // ("" takes it out).
+  void
+  propertiesEditor(const std::string&                                                 a_id,
+                   const std::vector<std::pair<std::string, std::string>>*            a_own,
+                   const std::vector<std::pair<std::string, std::string>>&            a_inherited,
+                   const std::function<void(const std::string&, const std::string&)>& a_set)
+  {
+    ImGui::PushID(a_id.c_str());
+
+    if (a_own != nullptr && ImGui::BeginTable("properties", 3, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthFixed);
       ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
       ImGui::TableSetupColumn("out", ImGuiTableColumnFlags_WidthFixed);
 
-      for (const auto& [key, value] : item->m_properties) {
+      for (const auto& [key, value] : *a_own) {
         ImGui::PushID(key.c_str());
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -5209,16 +5712,16 @@ private:
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1.0F);
 
-        if (const auto edited = this->editField("property/" + a_material + "/" + key, value)) {
+        if (const auto edited = this->editField("property/" + a_id + "/" + key, value)) {
           if (edited->find_first_not_of(" \t") != std::string::npos) {
-            setProperty(key, *edited);
+            a_set(key, *edited);
           }
         }
 
         ImGui::TableNextColumn();
 
         if (ImGui::SmallButton("x")) {
-          setProperty(key, "");
+          a_set(key, "");
         }
 
         if (ImGui::IsItemHovered()) {
@@ -5231,9 +5734,15 @@ private:
       ImGui::EndTable();
     }
 
-    // A property added: its name and value (the fields kept per material).
-    std::string& key   = m_newKeys[a_material];
-    std::string& value = m_newValues[a_material];
+    // What the owner takes from elsewhere (a subdomain's regions' materials): shown, and set as its own by typing
+    // it in below.
+    for (const auto& [key, value] : a_inherited) {
+      ImGui::TextDisabled("%s = %s (from its material)", key.c_str(), value.c_str());
+    }
+
+    // A property added: its name and value (the fields kept per owner).
+    std::string& key   = m_newKeys[a_id];
+    std::string& value = m_newValues[a_id];
 
     const float half = 0.5F * (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x);
 
@@ -5261,7 +5770,7 @@ private:
     }
 
     if ((ImGui::SmallButton("+ Add property") || entered) && !key.empty() && !value.empty()) {
-      setProperty(key, value);
+      a_set(key, value);
 
       key.clear();
       value.clear();
@@ -5270,55 +5779,94 @@ private:
     ImGui::PopID();
   }
 
-  // Every surface of the object, by label: each label renamed in place, with the shapes that carry it (a click selects
-  // one); then the shapes with no label, each labeled here when it is a named value (Label...).
-  void
-  surfacesPane(const ModelPanes& a_model)
+  // A shape of the text in words: the value naming it, if any, and its call, with where it is written ("duct: box,
+  // model.ebg:2").
+  std::string
+  shapeWords(const ModelPanes& a_model, const ModelPanes::ShapeItem& a_shape) const
   {
-    if (a_model.m_leafNodes.empty()) {
-      ImGui::TextDisabled("No surfaces: the model is empty");
+    const std::string names = a_shape.m_node < a_model.m_tree.size() ? a_model.m_tree[a_shape.m_node].m_names : "";
+    const std::string value = names.substr(0, names.find(','));
+
+    return (value.empty() ? std::string() : value + ": ") + a_shape.m_shape + ", " + a_shape.m_file + ":" +
+           std::to_string(a_shape.m_line);
+  }
+
+  // A label written on a shape, or on one of its parts ("" for the whole surface), and a change of it: made a_label,
+  // "" taking it out.
+  void
+  labelShape(const uint32_t a_shape, const std::string& a_part, const std::string& a_label)
+  {
+    Build build;
+
+    build.m_action = Build::Action::LabelSurface;
+    build.m_index  = a_shape;
+    build.m_param  = a_part;
+    build.m_value  = a_label;
+
+    this->build(build);
+  }
+
+  // The Labels mode: what a label is for; the frame colored by label, or not; each label with its swatch (the color
+  // the frame draws it in), renamed in place, and the surfaces and parts it is on, each taken off with x or selected
+  // with a click; and how many shapes have no label. A surface is labeled from the details, once clicked.
+  template <class S>
+  void
+  labelsPane(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    PanelsDetail::hint("A label names a surface, or one face of it (an inlet, an outlet), so that a condition can "
+                       "select it in the Domain mode. Click a surface in the frame to label it, or the face "
+                       "clicked.");
+
+    if (a_model.m_shapes.empty()) {
+      ImGui::TextDisabled("No shapes to label: the model is empty");
 
       return;
     }
 
-    // The labels, in the order first met, and the leaves of each ("" for none).
-    std::vector<std::string>                     labels;
-    std::map<std::string, std::vector<uint32_t>> leaves;
+    // The frame colored by label, or back to its coloring.
+    if (ImGui::Checkbox("Show in frame", &m_labelsShown)) {
+      Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
 
-    for (uint32_t leaf = 0; leaf < a_model.m_leafNodes.size(); leaf++) {
-      const std::string label = leaf < a_model.m_leafLabels.size() ? a_model.m_leafLabels[leaf] : std::string();
-
-      if (leaves.count(label) == 0U) {
-        labels.push_back(label);
+      if (m_labelsShown) {
+        m_labelsBefore = settings.m_regions.m_coloring;
       }
 
-      leaves[label].push_back(leaf);
+      settings.m_regions.m_coloring = m_labelsShown ? RegionColoring::SurfaceLabel : m_labelsBefore;
+
+      a_viewer.setSettings(settings);
     }
 
-    const auto shapeRow = [&](const uint32_t a_leaf) {
-      const uint32_t node = a_model.m_leafNodes[a_leaf];
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ImGui::SetTooltip("Color the frame by label, each in its swatch's color");
+    }
 
-      ImGui::PushID(static_cast<int>(a_leaf));
+    PanelsDetail::heading("Labels");
 
-      if (ImGui::Selectable(this->nodeLabel(node).c_str(), node == m_node)) {
-        select(a_model.m_tree, node);
+    uint32_t unlabeled = 0;
+
+    for (const ModelPanes::ShapeItem& shape : a_model.m_shapes) {
+      bool any = !shape.m_label.empty();
+
+      for (const std::string& label : shape.m_partLabels) {
+        any = any || !label.empty();
       }
 
-      ImGui::PopID();
-    };
+      unlabeled += any ? 0U : 1U;
+    }
 
-    PanelsDetail::heading("Labeled");
+    if (a_model.m_labelNames.empty()) {
+      ImGui::TextDisabled("None yet");
+    }
 
-    bool any = false;
+    for (uint32_t l = 0; l < a_model.m_labelNames.size(); l++) {
+      const std::string& label = a_model.m_labelNames[l];
 
-    for (const std::string& label : labels) {
-      if (label.empty()) {
-        continue;
-      }
+      ImGui::PushID(static_cast<int>(l));
 
-      any = true;
-
-      ImGui::PushID(label.c_str());
+      swatch("##swatch", keyColor(a_viewer, RegionColoring::SurfaceLabel, l));
+      ImGui::SameLine();
       ImGui::SetNextItemWidth(-1.0F);
 
       if (const auto renamed = this->editField("surface label/" + label, label)) {
@@ -5336,82 +5884,138 @@ private:
         ImGui::SetTooltip("The label: type a new one to rename it wherever the model's files use it");
       }
 
+      // Where it is: each shape whose surface it labels, and each part it labels.
       ImGui::Indent();
 
-      for (const uint32_t leaf : leaves[label]) {
-        shapeRow(leaf);
+      for (uint32_t s = 0; s < a_model.m_shapes.size(); s++) {
+        const ModelPanes::ShapeItem& shape = a_model.m_shapes[s];
+
+        const auto row = [&](const std::string& a_part) {
+          ImGui::PushID(static_cast<int>(s));
+          ImGui::PushID(a_part.c_str());
+
+          if (ImGui::SmallButton("x")) {
+            this->labelShape(s, a_part, "");
+          }
+
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("Take the label off");
+          }
+
+          ImGui::SameLine();
+
+          const std::string words = (a_part.empty() ? "" : a_part + " of ") + this->shapeWords(a_model, shape);
+
+          if (ImGui::Selectable(words.c_str(), shape.m_node == m_node) && shape.m_node < a_model.m_tree.size()) {
+            select(a_model.m_tree, shape.m_node);
+          }
+
+          ImGui::PopID();
+          ImGui::PopID();
+        };
+
+        if (shape.m_label == label) {
+          row("");
+        }
+
+        for (size_t p = 0; p < shape.m_parts.size() && p < shape.m_partLabels.size(); p++) {
+          if (shape.m_partLabels[p] == label) {
+            row(shape.m_parts[p]);
+          }
+        }
       }
 
       ImGui::Unindent();
       ImGui::PopID();
     }
 
-    if (!any) {
-      ImGui::TextDisabled("None yet");
+    if (unlabeled > 0U) {
+      ImGui::Spacing();
+      ImGui::TextDisabled("%u shape%s without a label", unlabeled, unlabeled == 1U ? "" : "s");
     }
+  }
 
-    if (leaves.count("") == 0U) {
+  // The Labels mode's details: the surface picked, its shape, and its labels, typed to set or change: the whole
+  // surface's, and the face's clicked, each taken off with x. A mesh's faces are labeled by
+  // its face parts instead.
+  template <class S>
+  void
+  labelDetails(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model)
+  {
+    using namespace EBGeometry;
+
+    PanelsDetail::heading("Label");
+
+    const auto selection = a_viewer.selection();
+
+    if (selection.m_pieces.empty()) {
+      ImGui::TextDisabled("Click a surface in the frame to label it, or the face clicked");
+
       return;
     }
 
-    PanelsDetail::heading("Without a label");
+    const auto&    piece = selection.m_pieces.back().m_piece;
+    const uint32_t leaf  = piece.m_leaf;
+    const uint32_t index = leaf < a_model.m_leafShapes.size() ? a_model.m_leafShapes[leaf] : NoNode;
 
-    for (const uint32_t leaf : leaves[""]) {
-      const uint32_t    node  = a_model.m_leafNodes[leaf];
-      const std::string value = a_model.m_tree[node].m_names.substr(0, a_model.m_tree[node].m_names.find(','));
+    if (index >= a_model.m_shapes.size()) {
+      ImGui::TextWrapped("This surface is not built by a call the text writes, so it cannot be labeled here.");
 
-      ImGui::PushID(static_cast<int>(leaf));
-      ImGui::BeginDisabled(value.empty());
+      return;
+    }
 
-      if (ImGui::SmallButton("Label...")) {
-        m_labelValue = value;
-        m_labelText  = value;
-        ImGui::OpenPopup("label shape");
-      }
+    const ModelPanes::ShapeItem& shape = a_model.m_shapes[index];
 
-      ImGui::EndDisabled();
+    ImGui::TextWrapped("%s", this->shapeWords(a_model, shape).c_str());
 
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip("%s",
-                          value.empty() ? "A shape no value names: adding it to a surface group (Surface groups) "
-                                          "names and labels it"
-                                        : "Give its surfaces a label, written as a label statement");
-      }
-
+    // A label field: the label given, typed to change it (or set it), with x taking it off.
+    const auto field = [&](const char* a_title, const std::string& a_part, const std::string& a_label) {
+      ImGui::PushID(a_part.c_str());
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(a_title);
       ImGui::SameLine();
-      shapeRow(leaf);
+      ImGui::SetNextItemWidth(a_label.empty() ? -1.0F : -(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x));
 
-      if (ImGui::BeginPopup("label shape")) {
-        ImGui::Text("A label for %s", m_labelValue.c_str());
-        ImGui::SetNextItemWidth(14.0F * ImGui::GetFontSize());
+      if (const auto typed = this->editField("label/" + std::to_string(index) + "/" + a_part, a_label)) {
+        this->labelShape(index, a_part, *typed);
+      }
 
-        if (ImGui::IsWindowAppearing()) {
-          ImGui::SetKeyboardFocusHere();
-        }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Type a label and press Enter: it is written on the shape, wherever the shape is used");
+      }
 
-        const bool entered = PanelsDetail::inputString("##label", m_labelText, ImGuiInputTextFlags_EnterReturnsTrue);
-
-        if ((ImGui::Button("Label") || entered) && !m_labelText.empty()) {
-          Build build;
-
-          build.m_action = Build::Action::LabelShape;
-          build.m_name   = m_labelValue;
-          build.m_value  = m_labelText;
-
-          this->build(build);
-          ImGui::CloseCurrentPopup();
-        }
-
+      if (!a_label.empty()) {
         ImGui::SameLine();
 
-        if (ImGui::Button("Cancel")) {
-          ImGui::CloseCurrentPopup();
+        if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0.0F))) {
+          this->labelShape(index, a_part, "");
         }
-
-        ImGui::EndPopup();
       }
 
       ImGui::PopID();
+    };
+
+    field("Whole surface", "", shape.m_label);
+
+    if (shape.m_mesh) {
+      PanelsDetail::hint("A mesh's faces are labeled by its face parts: Ctrl+F in the frame fills a part.");
+    }
+    else if (piece.m_part < shape.m_parts.size()) {
+      const std::string& part  = shape.m_parts[piece.m_part];
+      const std::string  title = "Its " + part + " face";
+      const std::string  label = piece.m_part < shape.m_partLabels.size() ? shape.m_partLabels[piece.m_part] : "";
+
+      field(title.c_str(), part, label);
+    }
+
+    if (!shape.m_parts.empty() && !shape.m_mesh) {
+      PanelsDetail::hint("A face's label is over the whole surface's there.");
+    }
+
+    ImGui::Spacing();
+
+    if (ImGui::SmallButton("Pick nothing")) {
+      a_viewer.act(Render::PanelAction::UnpickAll);
     }
   }
 
@@ -5933,6 +6537,41 @@ private:
     ImGui::EndPopup();
   }
 
+  // The camera backed away along its line of sight, its target and direction kept, out of a region, and as far again
+  // and half that, so that the region is seen rather than its face up close; left where it is when forty steps (each
+  // a quarter farther) do not get it out.
+  template <class S>
+  void
+  stepOutside(EBGeometry::Render::Viewer<S>& a_viewer, const ModelPanes& a_model, const uint32_t a_region)
+  {
+    using T = EBGeometry::ShapePrecision<S>;
+
+    EBGeometry::Render::Camera<T> camera = a_viewer.camera();
+
+    if (!(camera.m_distance > T(0)) || !std::isfinite(double(camera.m_distance))) {
+      this->note("the camera stays: it has no distance from its target to back away along");
+
+      return;
+    }
+
+    for (int k = 0; k < 40; k++) {
+      camera.m_distance *= T(1.25);
+
+      const EBGeometry::Vec3T<T> eye = camera.eye();
+
+      if (a_model.m_regionAt(EBGeometry::Vec3T<double>(double(eye[0]), double(eye[1]), double(eye[2]))).m_region !=
+          a_region) {
+        camera.m_distance *= T(2.5);
+
+        a_viewer.setCamera(camera);
+
+        return;
+      }
+    }
+
+    this->note("the camera stays: backing away did not leave the region");
+  }
+
   // The status bar: the viewer's status (or the question it asks), and the messages' count.
   template <class S>
   void
@@ -6040,6 +6679,8 @@ private:
   bool  m_showInspector = true;
   bool  m_showSource    = true;
   bool  m_showKeys      = false;
+  bool  m_showGlossary  = false;
+  bool  m_showPicking   = false;
   float m_left          = 300.0F;
   float m_right         = 360.0F;
   float m_bottom        = 220.0F;
@@ -6047,18 +6688,19 @@ private:
 
   // A material being made (its name, the region given it, and whether its popup opens this frame), and the property
   // being added to each material (its name and value).
-  std::string                        m_newMaterial;
-  std::string                        m_newMaterialRegion;
-  bool                               m_newMaterialOpen = false;
+  std::string m_newMaterial;
+  std::string m_newMaterialRegion;
+  bool        m_newMaterialOpen = false;
+  // What the Domain mode has chosen, which the details show, and what it shows in the frame.
+  DomainView m_domainView;
+
   std::map<std::string, std::string> m_newKeys;
   std::map<std::string, std::string> m_newValues;
 
   // A shape being labeled from All surfaces: its value, and the label typed.
-  std::string m_labelValue;
-  std::string m_labelText;
-
-  // The nodes of the shapes picked in the model, in the order picked.
-  std::vector<uint32_t> m_pickedNodes;
+  // The frame colored by label from the Labels mode, and the coloring to go back to.
+  bool                       m_labelsShown  = false;
+  EBGeometry::RegionColoring m_labelsBefore = EBGeometry::RegionColoring::Material;
 
   // The left panel's mode, and the creator's search.
   Mode        m_mode = Mode::Create;
@@ -6140,15 +6782,28 @@ private:
   // The node a Shift + click in the tree marks the rows from: the last one clicked.
   uint32_t m_anchor = NoNode;
 
-  // A right press over the frame in Create, held back from the viewer until it moves (a drag, the viewer's zoom) or
-  // is released (a click, the node menu): where, in the frame's pixels and on the screen.
+  // The node last clicked in the tree, not yet shown in the frame (see treeTab()); NoNode for none.
+  uint32_t m_treeClicked = NoNode;
+
+  // A right press over the frame, held back from the viewer until it moves (a drag, the viewer's zoom) or is released
+  // (a click, the frame's menu): where, in the frame's pixels and on the screen.
   bool   m_rightHeld = false;
   ImVec2 m_rightAt   = ImVec2(0.0F, 0.0F);
   ImVec2 m_rightFrom = ImVec2(0.0F, 0.0F);
 
-  // The node menu to open over the frame next frame, and the point it was asked at (for Probe here).
-  bool   m_frameMenu   = false;
-  ImVec2 m_frameMenuAt = ImVec2(0.0F, 0.0F);
+  // The frame's menu to open next frame, the point it was asked at (to pick or probe there), and the modifiers held
+  // (Ctrl: a pick there adds to what is picked).
+  bool                          m_frameMenu   = false;
+  ImVec2                        m_frameMenuAt = ImVec2(0.0F, 0.0F);
+  EBGeometry::Render::Modifiers m_frameMenuMods;
+
+  // Whether the right click that opened the frame's menu picked already (in Create and Tree).
+  bool m_frameMenuPicked = false;
+
+  // What a click in the frame picks, and the mode it was set for: a mode chosen sets its own (pickOf()), and the
+  // frame's menu another until the mode changes.
+  PickWhat m_pickWhat = PickWhat::Part;
+  Mode     m_pickFor  = Mode::Count;
 
   // A shape dropped from the palette: where new shapes go and how big (instead of the scene's middle and size) while
   // its call is made, and its name, to select once the model is read with it.

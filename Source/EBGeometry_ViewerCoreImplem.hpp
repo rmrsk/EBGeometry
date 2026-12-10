@@ -1642,12 +1642,13 @@ public:
     }
     case Key::B: {
       // A floor turned off with F stays off; a look without one (gradient) says nothing of what F wants.
-      const bool floorWanted = m_settings.m_floor || m_look == uint8_t(Look::Gradient);
+      const uint8_t from        = currentLook();
+      const bool    floorWanted = m_settings.m_floor || from == uint8_t(Look::Gradient);
 
-      // B steps forward through the looks, Shift and B back.
+      // B steps forward through the looks, Shift and B back, from the look the settings have now.
       const unsigned step = (a_mods.m_shift) ? NumLooks - 1U : 1U;
 
-      m_look = uint8_t((m_look + step) % NumLooks);
+      m_look = uint8_t((from + step) % NumLooks);
 
       setLook(m_settings, Look(m_look));
 
@@ -2529,6 +2530,43 @@ public:
         m_picked = false;
 
         clearSelection();
+
+        break;
+      }
+      case PanelAction::PickNode: {
+        // The node's level, found from the first of its surfaces whose levels hold it; the piece picked is that
+        // surface, so that [ and ] step from the node as from a click on it. Nodes covering the same surfaces as
+        // the node outside them are that node's level.
+        const SurfaceInventory& surfaces = m_names.getInventory();
+
+        std::vector<Picked> picked;
+
+        for (uint32_t surface = 0; surface < surfaces.getNumSurfaces() && picked.empty(); surface++) {
+          SurfaceRef<T> piece;
+
+          piece.m_surface = surface;
+          piece.m_leaf    = surfaces.getLeaf(surface);
+          piece.m_part    = 0U;
+
+          const std::vector<Level> levels = levelsOf(piece);
+
+          for (uint32_t level = 1; level < levels.size() && picked.empty(); level++) {
+            if (levels[level].m_level.m_node == a_index) {
+              picked.push_back(Picked{piece, levels[level].m_selector, level, a_index});
+            }
+          }
+        }
+
+        // No point was clicked, so there is none to find the pick at again (rekeyPick()): the selection is what
+        // is highlighted.
+        m_picked    = false;
+        m_selection = picked;
+
+        if (!picked.empty()) {
+          say("picked " + levelWords(picked.back()));
+        }
+
+        showHighlight();
 
         break;
       }
@@ -3671,7 +3709,7 @@ private:
        const std::vector<std::uint8_t>* a_outline)
   {
     if (a_stats.m_cameraInside && !m_warned) {
-      say("the camera is inside the solid, so what it sees is seen from inside (tinted red).");
+      say("the camera is inside the solid, so what it sees is seen from inside (drawn grayer and darker).");
 
       m_warned = true;
     }
@@ -3707,13 +3745,16 @@ private:
 
     m_frameNumber++;
 
-    m_titleStatus = std::string("EBGeometry: ") + viewName() + ", " + (m_onDevice ? "GPU" : "CPU") + ", " + a_what +
-                    " " + std::to_string(a_image.m_width) + "x" + std::to_string(a_image.m_height) + " in " +
-                    std::to_string(int(1000.0 * a_seconds)) + " ms" +
-                    // A few grazing rays can seem to leave the solid; say so only when more than one hit in a
-                    // thousand does.
-                    ((a_stats.m_insideHits * 1000U > a_stats.m_hits) ? ", red: seen from inside the solid" : "") +
-                    ((a_stats.m_unresolved > 0U) ? ", some rays unresolved" : "");
+    m_titleStatus =
+      std::string("EBGeometry: ") + viewName() + ", " + (m_onDevice ? "GPU" : "CPU") + ", " + a_what + " " +
+      std::to_string(a_image.m_width) + "x" + std::to_string(a_image.m_height) + " in " +
+      std::to_string(int(1000.0 * a_seconds)) + " ms" +
+      // A few grazing rays can seem to leave the solid; say so only when more than one hit in a
+      // thousand does.
+      ((a_stats.m_insideHits * 1000U > a_stats.m_hits)
+         ? (a_stats.m_cameraInside ? ", grayed: seen from inside the solid" : ", red: seen from inside the solid")
+         : "") +
+      ((a_stats.m_unresolved > 0U) ? ", some rays unresolved" : "");
 
     m_titleNote.clear();
 
@@ -4756,6 +4797,29 @@ private:
     }
   }
 
+  // The look the settings have, the floor being on or off aside: the one setLook() gives them, found by comparing
+  // what a copy given each look writes; the look B last set when none matches (the backdrop or the floor was changed
+  // by hand). Settings that a front end gave (a theme's look, a model's view) are read as the look they are.
+  uint8_t
+  currentLook() const
+  {
+    const std::string current = toCode(Camera<T>(), m_settings);
+
+    for (uint8_t k = 0; k < NumLooks; k++) {
+      Settings<T> look = m_settings;
+
+      setLook(look, Look(k));
+
+      look.m_floor = m_settings.m_floor;
+
+      if (toCode(Camera<T>(), look) == current) {
+        return k;
+      }
+    }
+
+    return m_look;
+  }
+
   // The face tool in words, for the title.
   auto
   faceToolText()
@@ -5698,7 +5762,7 @@ private:
           fixed(double(m_settings.m_shininess), 0)}},
       {{view + ", on the " + (m_onDevice ? "GPU" : "CPU"),
         std::string("Shadows ") + onOff(m_settings.m_shadows) + ", ambient occlusion " + onOff(m_settings.m_occlusion) +
-          ", floor " + onOff(m_settings.m_floor) + ", look " + lookName(Look(m_look))},
+          ", floor " + onOff(m_settings.m_floor) + ", look " + lookName(Look(currentLook()))},
        {std::string(coloring) + (exploding() ? ", exploded by " + fixed(double(m_explode), 2) : std::string()),
         std::to_string(m_settings.m_supersampling * m_settings.m_supersampling) + " rays per pixel (" +
           std::to_string(m_settings.m_supersampling) + " x " + std::to_string(m_settings.m_supersampling) + ")"}},
@@ -5868,7 +5932,8 @@ private:
       states[3].m_now.front() = (m_selection.size() > 1U)
                                   ? "Picked: " + std::to_string(m_selection.size()) + " together"
                                 : m_picked ? "Picked: " + pieceWords(m_shape.pieceAt(m_pick.m_point, m_pick.m_normal))
-                                           : std::string("Nothing picked");
+                                : !m_selection.empty() ? std::string("Picked") // a node (PickNode): its level follows
+                                                       : std::string("Nothing picked");
 
       // The last pick's level, when it is above the part clicked.
       if (!m_selection.empty() && m_selection.back().m_level > 0U) {
@@ -6715,7 +6780,7 @@ private:
   T m_givenFill = T(0);
 
   /**
-   * @brief The look B last set (see setLook()); the settings start as they are given, counted as the first look.
+   * @brief The look B last set (see setLook()), for settings whose backdrop or floor no look gives (currentLook()).
    */
   uint8_t m_look = 0;
 

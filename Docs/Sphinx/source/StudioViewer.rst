@@ -11,36 +11,53 @@ current camera as a ``view`` block to paste into the model, so that it opens the
 
 The panes stand side by side around the frame:
 
-* **The activity bar**, at the far left: a button for each mode of the left panel (Ctrl + 1 to 5). Choosing the mode
-  shown hides the panel; choosing any mode shows it.
+* **The activity bar**, at the far left: a button for each mode of the left panel, in the order a model is made (Ctrl +
+  1 to 8). Choosing the mode shown hides the panel; choosing any mode shows it. The window opens in Create. The mode
+  also says what a click in the frame picks: a body in Create and Tree, a region in Regions, a piece of surface in Domain, a
+  whole surface in Labels (a right click in the frame picks something else there, see below).
 
-  * *Create*: the creator over the CSG tree (see `Building a model`_).
-  * *Materials*, the bulk: the active domain, and each region shown, hidden or translucent, with its color (click the
+  * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
+    written into the text when it is let go.
+  * *Create*: the creator, which makes new shapes and applies operations to the selected node (see `Building a
+    model`_).
+  * *Tree*: the CSG tree, where a node is selected and edited: its arguments are in the details.
+  * *Regions*, the bulk: the active domain, and each region shown, hidden or translucent, with its color (click the
     swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the ``view`` block,
     and *Back to its material's color* takes it out again) and its material, chosen in its row from the model's
     materials or made new; under them, each material with its name and properties, changed, taken out or added, and
     *+ New material*. An object with no regions offers *Make regions* first. The CSG tree is under it all.
-  * *Surfaces*: *Picked* (what a click in the model picks, each level of it from the body down to the shape clicked,
-    the tiles moving or changing it, and the viewer's picking: the pieces of surface, the probe), *All surfaces*
-    (every label with the shapes carrying it, each label renamed in place, and the shapes with no label, each labeled
-    with *Label...* when a value names it) and *Surface groups*: *+ New surface group*, then the groups in a list
-    (each shown, faded or hidden in the frame, and what it holds; a click makes one current and highlights its
-    surfaces, a double-click renames it, a right click copies or deletes it; *Of* shows only the groups with a
-    selector naming a region), then the current group (what it holds, each entry with a button taking it out, what is
-    picked, and *Add* with a choice of what to add of it), then how many pieces of surface are in no group (see
-    below). What a click picks, a part of a surface or a whole region, is chosen in the frame's corner.
-  * *Parameters*: each param of the model, dragged or typed: the model follows while it is dragged, and the value is
-    written into the text when it is let go.
+  * *Domain*: the active domain, chosen in the combo at the top (a stub, *domain1 (not written yet)*, while the model
+    has none), with *+* beside it to make another, made in four numbered steps, each with its state (done, to do, or waiting for an earlier one): (1) *Where it
+    computes*, each region with its subdomain, or *+ Compute here* to make one; (2) *Its boundaries*, each pair of
+    regions with surfaces between them that the domain touches, in words (*metal's outer surface*, *contact: metal
+    and insulation*), with its condition, or *+ New condition* or *Add to ...* to give it one; (3) *Its conditions*,
+    the surface groups, each with its values, and, folded under them, adding surfaces by picking them in the frame;
+    *Reset...* takes out the domain's conditions, or everything in it, after a warning (Ctrl+Z brings them back);
+    (4) *Check*, what is left to do. A click on a row shows it in the details and in the frame: a subdomain's or a
+    condition's surfaces highlighted, every other surface faded, and a boundary shown alone; a second click lets go
+    of it. A step's *Show in frame* shows the whole step: the regions it computes in highlighted, or its boundaries or
+    conditions each in its row's swatch color, the surfaces of the other regions faded. Another mode gives the frame
+    back as it was.
+  * *Labels*: the model's surface labels, each with its swatch, renamed in place, and the surfaces and faces it is on
+    (each taken off with *x*, or selected with a click); *Show in frame* colors the frame by label. A surface is
+    labeled from the details once clicked (see `Labeling surfaces`_).
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
     and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU), and
-    under them the section plane and, for a model with regions, the exploded view (on or off, and how far the
-    regions move apart; *Put together* turns it off). Many settings (the light's, the floor's reflection, the field of
-    view and near clip, the section plane's look, the grid lines') have a small reset button after them while they
-    differ from the default, which puts it back; *Reset the light* and *Reset the section's colors and opacities* do
-    it for the whole group.
+    under them, for a model with regions, the exploded view (on or off, and how far the regions move apart; *Put
+    together* turns it off).
+  * *Analyze*: looking into the model and measuring it. The section plane: the slice view, where the plane cuts, the
+    side it removes and how, the lines of equal distance, the field the sheet shows, and folded under *Section
+    style* its opacities, fills and colors (see `The section plane`_). Under *Measure*, the grid lines and rulers (folded under
+    *Grid style*, their look), and the readout of the point probed (right click, *Probe here*): where it is, its region, the active
+    domain's subdomain and functions there, and the nearest surface with its surface group.
 
-* **The CSG tree**, under the creator and the regions: the scene's bodies, each with the nodes it is made of, what
-  each does and the names the text gives it. Clicking a node selects it and shows its line in the text; Ctrl + click
+  Many settings (the light's, the floor's reflection, the field of view and near clip, the section plane's look, the
+  grid lines') have a small reset button after them while they differ from the default, which puts it back; *Reset
+  the light* and *Reset the section style* do it for the whole group.
+
+* **The CSG tree**, in the Tree mode and under the regions: the scene's bodies, each with the nodes it is made of, what
+  each does and the names the text gives it. Clicking a node selects it, shows its line in the text and picks its surfaces
+  in the frame, where they are highlighted as a click there highlights them (in the Create and Tree modes); Ctrl + click
   marks several, Shift + click marks the rows shown from the last one clicked (Ctrl + Shift adds them to the marks); a
   right click opens its menu (move, change or combine it, or delete it). Drag a node onto a combination or an overlay to move it
   into it, or onto another node to move it before that one. Under the tree, *Unused*: the values that are shapes the
@@ -49,35 +66,54 @@ The panes stand side by side around the frame:
   *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame,
   *Explode* (for a model with regions, lit while exploded), which drops down the exploded view's, and in its upper
   right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others, and beside it what
-  the shaded view is colored by and, in the Surfaces mode, what a click picks (on a row below when the frame is
-  narrow).
+  the shaded view is colored by (on a row below when the frame is narrow). A right click in the frame opens its menu,
+  in every mode: *Pick the part of the surface*, *Pick the surface* or *Pick the region* there (with Ctrl held, added
+  to what is picked), which picks that way until another mode is chosen, and *Probe here*; in Create and Tree, it
+  first picks the body there, and the menu is the body's. When the camera is inside the object, a badge under the
+  buttons names the region it is in: plainly for one without bounds (the air around a part, a complement), in amber
+  for a bounded one, with *Step outside*, which backs the camera away along its line of sight until the region is in
+  view from outside. Surfaces seen from inside are drawn grayer and darker. A model with no bounds of its own (a
+  complement, a plane) is framed, and has its floor, under its bounded regions.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):
 
-  * *Create*: the form of the tile clicked (*Make*), and the selected node (what it does, its names, where it is
-    written, the arguments of its call).
-  * *Materials*: the material clicked in the list (its name and properties), else the region whose name was clicked
+  * *Create*: the form of the tile clicked (*Make*), and only it while it is open. With no form open, the selected
+    node, which an operation's tile wraps, shown but not edited.
+  * *Tree*: the selected node (what it does, its names, where it is written, the arguments of its call), a tile for
+    each move and modifier, *Remove operation* and *Delete*, and, when the shape clicked is inside its body, its
+    levels from the body down to it (a click on one selects it). This is the one place a shape's arguments are
+    changed. A move's or a modifier's tile opens its form there, alone, until it is applied or closed.
+  * *Regions*: the material clicked in the list (its name and properties), else the region whose name was clicked
     (its material, chosen or made, and the material's properties).
-  * *Surfaces*: the selected node and what is picked: its surface's label and its region, with the region's material
-    and the material's properties (see `Picking a shape`_).
+  * *Domain*: what is clicked in the steps. A subdomain: its regions, its values (its own, over those its regions'
+    materials give it), and *Stop computing here*. A condition: its name (typed to rename it), shown, faded or hidden
+    in the frame, the surfaces it holds (each taken out with *x*), its values (each changed, taken out, or added with
+    *+ Add property*), *Copy* and *Delete*. A boundary: its two regions. Under it, what is picked, shown but not
+    edited: the selected node (what it is and where it is written, not its arguments), its surface's label, and its
+    region with its material, with *Edit in Regions*.
+  * *Labels*: the surface clicked: its shape, its label and the label of the face clicked, each typed to set or
+    change it (see `Labeling surfaces`_).
   * *Parameters*: the parameter double-clicked, or the new one, in a form: its name, value, group and description,
     and where it is read. (Elsewhere, *Create > Parameter* and *Make a parameter* open the same form as a dialog.)
-  * *View*: none; the frame takes the room.
+  * *View* and *Analyze*: none; the frame takes the room.
 
 The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print
 the view, Quit or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and
-the text size, the views), Create (a shape by family, a mesh from a file, a parameter, surface groups), Model (making
-regions, tidying the parameters, what a click picks, showing regions) and Help (the keys). The studio's own dark and
-light themes and Dear ImGui's three are under View > Theme. The window opens with shadows and ambient occlusion, at
-one ray per pixel; the theme, the text size, the panes' sizes and the render choices are kept between runs in
+the text size, the views), Create (a shape by family, a mesh from a file, a parameter, surface groups), Node (the selected node's menu, as a
+right click on it gives, *Edit in the tree* and *Show in the text*), Model (making
+regions, tidying the parameters, what a click picks, showing regions) and Help (a glossary of the words the studio
+uses, the user guide's :ref:`Chap:Glossary` in short, and the keys). The studio's own dark and
+light themes and Dear ImGui's three are under View > Theme. Every run opens with shadows and ambient occlusion, at
+one ray per pixel (choices made in a run hold for the models opened in it); the theme, the text size, the panes' sizes
+and the grid lines are kept between runs in
 ``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
 asks (a name to give, say) opens a dialog.
 
 The section plane
 -----------------
 
-The section plane (the frame's *Section* button, or under the render settings in the View mode) cuts the model with a
+The section plane (the frame's *Section* button, or the Analyze mode) cuts the model with a
 plane: across x, y or z, or at any angle (its two angles, or its normal
 and a point typed in), through the point last picked, along the picked surface's normal, or facing the camera. The
 cut's face, the sheet the plane is drawn on and the lines of equal distance to the surface each take a color; the
@@ -139,9 +175,9 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   name, to add another. The first shape of an empty model becomes its object. The mesh tile asks for a file first.
 * **A primitive's tile dragged into the frame** adds the shape there at once, as a body: under the pointer, on the
   level plane through the point the camera looks at, sized to what the view shows there (an eighth of its height,
-  rounded). It is selected, so the details show its arguments to fine-tune.
+  rounded). It is selected, so the Tree mode's details show its arguments to fine-tune.
   **Create > Shape** lists the same shapes by family, and opens the same form as a dialog.
-* **Combining bodies**: a click in the model selects the body clicked; Ctrl + click (in the model or the tree) marks
+* **Combining bodies**: a click in the model selects the body clicked; Ctrl + click (in the model or the Tree mode) marks
   several. With two or more marked, a bar along the frame's foot offers *Union*, *Subtract* (the others taken from the
   first body marked) and *Intersect*, as the combination tiles do. The bodies become one, a value named after the
   operation (``union1 = union(ball, lid)``). A body that is already a union takes the others into its list instead, so
@@ -149,21 +185,22 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   combinations open a form for their radius. Shapes a combination reads that are defined further down the file move
   up with it, so the model still reads.
 * **Move and modify**: with a node selected, a move or modifier tile (or the node's menu, a right click in the tree or
-  on a body in the frame, or the details' *Operation* button) wraps it in the operation: ``translate(node, shift)``,
+  on a body in the frame, the Node menu, or the tiles in the Tree mode's details) wraps it in the operation: ``translate(node, shift)``,
   ``offset(node, distance)``. A node of a named value is changed where the value is defined, so every use of it
-  changes. In the Create mode a right click in the frame picks the body there and opens its menu, with *Probe here*
-  for the viewer's probe; a right drag still zooms to the rectangle drawn.
+  changes. In the Create and Tree modes a right click in the frame picks the body there and opens its menu, with what to pick
+  there and *Probe here* for the viewer's probe; a right drag still zooms to the rectangle drawn.
 * **Delete** (the Delete key, or the node's menu) takes the selected node out of what holds it, with everything under
   it, or, when the selected node is marked, every node marked, as one change that Ctrl + Z takes back. A combination
   whose operands all go goes too, and one left with a single operand becomes that operand; deleting the whole object
   leaves the model empty. When one of them cannot be taken out (the shape a difference subtracts from), nothing is,
-  and Messages says why. In the Surfaces mode, the Delete key deletes the surface group being added to.
+  and Messages says why. In the Domain mode, the Delete key deletes the surface group being added to.
   **Remove operation (keep its shapes)** takes only the operation away: a move or a modifier gives way to its shape,
   and a combination's shapes take its place (a union of bodies comes apart into the bodies again).
 * **Model > Make regions** makes the scene's bodies regions, an overlay with a region for each, named after it, for a
   model of several materials or a domain's subdomains.
-* **The details** show the arguments of the call making the selected node, each in a field: type a new value and
-  leave the field, and it is written into the text. Right-click a field to *Make a parameter* of its value: a param
+* **The details** show the arguments of the call making the selected node (in the Tree mode), each in a field: type a new value and leave the field, and it is written into the text. A shape is edited
+  there only: select it in the tree, in the text or in the frame. In the Create mode, an operation's form shows the operation's own
+  arguments, never those of the node it wraps. Right-click a field to *Make a parameter* of its value: a param
   holding it, which the argument then reads.
 * **Params**: *Create > Parameter* (or *+ New parameter* in the Parameters mode) adds one, in a group. The Parameters
   mode lists the params under their groups, each with its value, its description and where it is read. Double-click
@@ -173,28 +210,25 @@ overlay; an object of one body is the scene of that body. It is not a node of it
   would put a param after a line reading it is refused, with the reason in Messages. A param nothing reads can be
   removed. A group is the comment heading the param's block of lines in the text, a description the comment ending
   its line (see :ref:`Chap:LanguageModels`).
-* **Rename** a region by double-clicking its name in the Materials mode, or a material by typing a new name in its
+* **Rename** a region by double-clicking its name in the Regions mode, or a material by typing a new name in its
   *name* field: everywhere the model's own files use it as that (the region's overlay, subdomains and selectors; the
   material's statement and regions), not in a file that includes the model. A name is one word of letters, digits and
   underscores: spaces typed in it become underscores (``outer nozzle`` is written ``outer_nozzle``).
 
-Picking a shape
----------------
+Labeling surfaces
+-----------------
 
-In the Surfaces mode, a click in the model picks the shape clicked, not its whole body: its *Picked* tab lists its
-levels, from its body down to it (a click on one selects it), and the details show what it is.
+A label names a surface, or one face of it, so that a condition can select it by name: the inlet and the outlet of a
+duct whose walls are one surface in the Domain mode's step 2. A click in the frame, in the Labels mode, picks the
+surface there, and the details show its shape and two fields: *Whole surface*, its label, and *Its xmax face* (the face
+clicked, by the name the shape gives it: a box's ``xmin`` to ``zmax``, a cylinder's ``side``, ``cap1`` and ``cap2``).
+Type a label and press Enter: it is written on the shape's call, ``box(...).label(xmax = "outlet")``, so that it
+labels the shape wherever it is used, and a face's label is over the whole surface's there. A label typed over another
+changes it in place, and *x* takes it off. A mesh's faces are labeled by its face parts instead (Ctrl + F, see
+below). Renaming a label in the list renames it everywhere the model's files use it.
 
-* **Its arguments**, as for any selected node: typed, and written into the text.
-* **Moved or changed**: the *Picked* tab's move and modifier tiles wrap the shape picked (``translate(ball, shift)``,
-  ``scale(ball, factor)``), or each shape picked when Ctrl + click picked several, with a form for the operation's
-  arguments.
-* **Its surface's label**, renamed in place: everywhere the model's files use it (the label statements, the
-  ``label()`` selectors). A surface with no label gets one with *Label...* in the *All surfaces* tab (a shape a value
-  names), or when it is added to a surface group.
-* **Its region**: the region's material, chosen from the materials the model declares or names, or a new one made
-  for it (*New material...*), or none. The material's properties are listed below it: type a value to change it, *x*
-  takes it out, and a property is added by its name and value. An object with no regions offers *Make regions*
-  first. The Materials mode does the same for every region and material at once.
+In the Domain mode, a condition's details add the surfaces of a label with *Add the surfaces labeled ...*:
+``group inflow = label("inlet")``.
 
 A change that makes the model wrong (a value that is not a number, a param that is not defined) is taken back, with the
 reason in the messages. While the text typed in the source pane does not read, the model shown is the one it last read,
@@ -203,22 +237,39 @@ and the builder changes nothing until the error in the text is fixed.
 Making surface groups
 ---------------------
 
-A domain's surface groups say what a program computes on each piece of surface (an inlet, a wall, a held potential).
-They can be written in the setup file, or made in the window by pointing at surfaces:
+A domain is what one computation runs on: its subdomains, the regions it computes in, and its surface groups, the
+surfaces it gives conditions (an inlet, a wall, a held potential), each with the values of its condition. They can be
+written in the setup file, or made in the Domain mode's four steps, in order:
 
-1. Choose the active domain in the Materials mode: its surfaces are tinted, and the Surface groups
-   tab (the Surfaces mode) lists its surface groups.
-2. Click a surface group in the Surface groups tab to make it current, or *+ New surface group* to start one (its name
-   asked in a dialog).
-3. Click a surface: the part clicked is picked (a cylinder's cap, a box's face; on a mesh, the face group clicked, or
-   the whole mesh when it has none); Ctrl + click picks more. *Pick: Region* in the frame's corner picks whole regions
-   instead.
-   ``]`` steps the last pick out to the levels above it (the whole surface, the shape, each composition holding it up
-   to the whole object), ``[`` back in; the status line names the level by the value that makes it.
-4. Add what is picked to the current surface group: Enter, or the tab's *Add*, whose choice also adds all the picked
-   pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions (and
-   Create > Into the current surface group does the same). Backspace removes them; the current group's entries are
-   listed under the groups, each with a button to take it out.
+1. **Where it computes.** A model with no domain shows a stub at the top, *domain1*, written with its first
+   subdomain; *+* names a domain and writes it empty instead. Each region the computation runs in gets a subdomain:
+   *+ Compute here* beside it writes one, named after it. A subdomain's values (its own, over its regions'
+   materials') are in the details when it is clicked, and the frame highlights its regions.
+2. **Its boundaries.** The surfaces of the regions it computes in, each pair of regions listed once: a region's outer
+   surface (between it and the outside) or the contact between two regions, even where it is hidden inside the
+   object. *+ New condition* gives a boundary a condition of its own (a surface group of every surface between the
+   two regions, ``interface(a, b)``, named after them); *Add to ...* gives it an existing one. *Show in frame*
+   colors the boundaries, each in its swatch's color; a click on one shows it alone, a contact inside the object
+   included.
+3. **Its conditions.** Click one: the details show its name (typed to rename it), the surfaces it holds, and its
+   values, a key and a value each (``temperature`` and ``400``), written into its line:
+   ``group metal_outer = interface(metal, outside) { temperature = 400 }``, and the frame highlights its
+   surfaces. *Show in frame* colors the frame by condition. For a condition that is not one boundary, *Add surfaces by picking them in the frame* picks surfaces
+   by clicking them (Ctrl + click picks more; a right click picks the whole surface or the region there; ``]`` and
+   ``[`` step the last pick out to the levels above it and back) and adds them with *Add*, whose choice also adds the
+   picked pieces' parts, their whole surfaces, their regions' surfaces, or every surface between their two regions.
+   *Add the surfaces labeled ...* in its details adds every surface of a label (see `Labeling surfaces`_).
+4. **Check.** Complete once every boundary has a condition; File > Save writes the model, and
+   ``ebgstudio check --domain`` confirms it.
+
+A model can have several domains, one per computation on it (electrostatics and flow, say), each with its own
+subdomains, surface groups and values; the same region can be in several, under the same name or not. *+* beside the
+domain's name makes another (written empty at the end of the file opened), and the combo there switches between
+them: the four steps are always those of the domain shown.
+
+For two overlapping spheres of different materials in an overlay, regions ``metal`` and ``insulation``: *+ Compute
+here* beside each; *+ New condition* on each of the three boundaries (the metal's outer surface, the insulation's,
+and their contact inside them); then the values of each condition in the details.
 
 Splitting a mesh into parts
 ---------------------------
@@ -240,9 +291,10 @@ The part is then a surface like any other: click it to add it to a surface group
 was picked on; a new version of the mesh with other faces makes reading the model an error that names the parts
 file, and the faces are picked again.
 
-Model > Pick the next piece in no group (or *Next unassigned* in the tab) turns the camera to the next piece of surface
+Model > Pick the next piece in no group turns the camera to the next piece of surface
 that is in no surface group, and *Add every surface in no group* puts every such piece into the current group: a domain is complete when there are none
-(``ebgstudio check --domain``).
+(``ebgstudio check --domain``). Model > Picking shows the viewer's picking: the pieces picked, the probe, and how a
+click picks.
 
 What it writes
 --------------

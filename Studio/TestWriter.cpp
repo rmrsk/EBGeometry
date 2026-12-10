@@ -7,10 +7,13 @@
 
 #include "Writer.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <unistd.h>
 
@@ -238,6 +241,334 @@ TEST_CASE("Writer: surface groups without a domain make a new one, named when as
   const auto again = Language::read<T>(folder + "/setup.ebg", pool);
 
   CHECK(again.getNumDomains() == 2U);
+}
+
+TEST_CASE("Writer: a new domain takes the name given beforehand, kept apart from the model's names", "[Studio]")
+{
+  const std::string folder = copyOfWire("named-domain");
+
+  Pool pool(hostMemoryResource());
+
+  const auto model = Language::read<T>(folder + "/setup.ebg", pool);
+
+  Studio::Writer<T> writer(folder + "/setup.ebg");
+
+  writer.attach(model);
+
+  RegionNames names(model.index());
+  DomainSetup setup;
+
+  const uint32_t group = setup.addSurfaceGroup();
+
+  setup.add(group, SurfaceSelector::region(1));
+  names.setSurfaceGroup(group, "gas walls");
+
+  // "air" is a value and a material of the model already: the domain is written as air_2, with no question.
+  writer.newDomainName("air");
+
+  CHECK(writer.edited(names, setup).empty());
+  CHECK_THAT(text(folder + "/setup.ebg"),
+             Catch::Matchers::EndsWith("}\n\ndomain air_2 {\n  group gas_walls = region(gas)\n}\n"));
+
+  const auto again = Language::read<T>(folder + "/setup.ebg", pool);
+
+  CHECK(again.getNumDomains() == 2U);
+  CHECK(again.domain(1).name() == "air_2");
+}
+
+TEST_CASE("Writer: a subdomain is added after the domain's last, and a model without the domain gets it", "[Studio]")
+{
+  const std::string folder = copyOfWire("subdomain");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+
+  // Into the domain flow, after its subdomain fluid's line.
+  const auto into = Studio::subdomainEdit(model, "flow", "core", "core", setupFile);
+
+  REQUIRE(into.has_value());
+
+  std::string text = Studio::readFile(setupFile).value_or("");
+
+  text.replace(into->m_begin, into->m_end - into->m_begin, into->m_text);
+
+  CHECK(text.find("  subdomain fluid = gas\n  subdomain core = core\n") != std::string::npos);
+
+  // A domain the model does not have: added, holding the subdomain, at the end of the file named.
+  const auto added = Studio::subdomainEdit(model, "heat", "solid", "core", setupFile);
+
+  REQUIRE(added.has_value());
+  CHECK(added->m_text == "\ndomain heat {\n  subdomain solid = core\n}\n");
+  CHECK(added->m_begin == Studio::readFile(setupFile).value_or("").size());
+
+  // Nor a domain, nor a file the model reads: nothing.
+  CHECK_FALSE(Studio::subdomainEdit(model, "heat", "solid", "core", folder + "/other.ebg").has_value());
+
+  // The edited text reads, with the subdomain in the domain.
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, text}}, {{setupFile, Studio::readFile(setupFile)}}));
+
+  const auto again = Language::read<T>(setupFile, pool);
+
+  CHECK(again.domain("flow").getNumSubdomains() == 2U);
+  CHECK(again.domain("flow").subdomainName(1) == "core");
+}
+
+TEST_CASE("Writer: a second domain is added empty at the end of the main file, and reads", "[Studio]")
+{
+  const std::string folder = copyOfWire("domain-add");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+
+  // A domain of a name the model has: nothing. Nor into a file the model does not read.
+  CHECK_FALSE(Studio::domainAddition(model, "flow", setupFile).has_value());
+  CHECK_FALSE(Studio::domainAddition(model, "heat", folder + "/other.ebg").has_value());
+
+  const auto added = Studio::domainAddition(model, "heat", setupFile);
+
+  REQUIRE(added.has_value());
+  CHECK(added->m_text == "\ndomain heat {\n}\n");
+
+  std::string text = Studio::readFile(setupFile).value_or("");
+
+  CHECK(added->m_begin == text.size());
+
+  text.replace(added->m_begin, added->m_end - added->m_begin, added->m_text);
+
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, text}}, {{setupFile, Studio::readFile(setupFile)}}));
+
+  // Both domains read; the new one is empty, and the first keeps its subdomains.
+  const auto again = Language::read<T>(setupFile, pool);
+
+  CHECK(again.getNumDomains() == model.getNumDomains() + 1U);
+  CHECK(again.domain("heat").getNumSubdomains() == 0U);
+  CHECK(again.domain("flow").getNumSubdomains() == model.domain("flow").getNumSubdomains());
+}
+
+TEST_CASE("Writer: a domain reset takes out its conditions, or everything in it, and reads", "[Studio]")
+{
+  const std::string folder = copyOfWire("domain-reset");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+  const std::string original  = Studio::readFile(setupFile).value_or("");
+
+  // Applied back to front, so that each edit's offsets still index the text.
+  const auto applied = [&original](std::vector<Language::TextEdit> a_edits) {
+    std::sort(a_edits.begin(), a_edits.end(), [](const auto& a, const auto& b) { return a.m_begin > b.m_begin; });
+
+    std::string text = original;
+
+    for (const Language::TextEdit& e : a_edits) {
+      text.replace(e.m_begin, e.m_end - e.m_begin, e.m_text);
+    }
+
+    return text;
+  };
+
+  // A domain the model does not have: nothing to take out.
+  CHECK(Studio::domainReset(model, "heat", false).empty());
+
+  // The conditions: the subdomains kept.
+  const std::string conditions = applied(Studio::domainReset(model, "flow", false));
+
+  CHECK(conditions.find("group") == std::string::npos);
+  CHECK(conditions.find("velocity") == std::string::npos);
+  CHECK(conditions.find("subdomain fluid = gas") != std::string::npos);
+
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, conditions}}, {{setupFile, original}}));
+
+  const auto kept = Language::read<T>(setupFile, pool);
+
+  CHECK(kept.domain("flow").getNumSubdomains() == model.domain("flow").getNumSubdomains());
+  CHECK(kept.domain("flow").setup().getNumSurfaceGroups() == 0U);
+
+  // Everything: the domain left empty, and still read.
+  const std::string all = applied(Studio::domainReset(model, "flow", true));
+
+  CHECK(all.find("subdomain") == std::string::npos);
+
+  REQUIRE(Studio::Writer<T>::writeFiles({{setupFile, all}}, {{setupFile, conditions}}));
+
+  const auto empty = Language::read<T>(setupFile, pool);
+
+  CHECK(empty.domain("flow").getNumSubdomains() == 0U);
+}
+
+namespace {
+
+// A model of a labeled duct and an unlabeled post, written to a folder of its own.
+std::string
+labeledModel(const std::string& a_name)
+{
+  namespace fs = std::filesystem;
+
+  const fs::path folder = fs::temp_directory_path() / ("ebgstudio-writer-" + a_name);
+
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+
+  std::ofstream(folder / "model.ebg")
+    << "ebg 1\n"
+       "duct = box((0, 0, 0), (4, 1, 1)).label(\"wall\")\n"
+       "post = cylinder((1, 0.5, 0), (1, 0.5, 1), 0.2).label(\"pin\", cap1 = \"top\")\n"
+       "object overlay {\n"
+       "  region air = duct\n"
+       "  region solid = post\n"
+       "}\n"
+       "duct.label(xmax = \"outlet\")\n"
+       "domain flow {\n"
+       "  subdomain air = air\n"
+       "  group walls = label(\"wall\") { velocity = 0 }\n"
+       "}\n";
+
+  return (folder / "model.ebg").string();
+}
+
+// The text with the edits made, back to front so that each one's offsets still index it.
+std::string
+applied(std::string a_text, std::vector<Language::TextEdit> a_edits)
+{
+  std::sort(a_edits.begin(), a_edits.end(), [](const auto& a, const auto& b) { return a.m_begin > b.m_begin; });
+
+  for (const Language::TextEdit& e : a_edits) {
+    a_text.replace(e.m_begin, e.m_end - e.m_begin, e.m_text);
+  }
+
+  return a_text;
+}
+
+// The index among the model's shapes of the one built by a call of a_shape.
+template <class M>
+uint32_t
+siteOf(const M& a_model, const std::string& a_shape)
+{
+  for (uint32_t s = 0; s < a_model.shapes().size(); s++) {
+    if (a_model.shapes()[s].m_shape == a_shape) {
+      return s;
+    }
+  }
+
+  return 0xFFFFFFFFU;
+}
+
+} // namespace
+
+TEST_CASE("Writer: a surface or one of its parts is labeled, relabeled and unlabeled where the text labels it",
+          "[Studio]")
+{
+  const std::string file = labeledModel("labels");
+  const std::string text = Studio::readFile(file).value_or("");
+
+  Pool pool(hostMemoryResource());
+
+  const auto     model = Language::read<T>(file, pool);
+  const uint32_t duct  = siteOf(model, "box");
+  const uint32_t post  = siteOf(model, "cylinder");
+
+  REQUIRE(duct < model.shapes().size());
+  REQUIRE(post < model.shapes().size());
+
+  // A part not labeled yet: a label chained after the call's own.
+  const std::string inlet = applied(text, Studio::surfaceLabelEdit(model, duct, "xmin", "inlet"));
+
+  CHECK(inlet.find("box((0, 0, 0), (4, 1, 1)).label(\"wall\").label(xmin = \"inlet\")\n") != std::string::npos);
+
+  // A part labeled already, by a statement of its own: changed in place, and taken out with its line.
+  const std::string exit = applied(text, Studio::surfaceLabelEdit(model, duct, "xmax", "exit"));
+
+  CHECK(exit.find("duct.label(xmax = \"exit\")\n") != std::string::npos);
+  CHECK(applied(text, Studio::surfaceLabelEdit(model, duct, "xmax", "")).find("duct.label") == std::string::npos);
+
+  // The whole surface: changed in place; its only argument taken out with its call.
+  CHECK(applied(text, Studio::surfaceLabelEdit(model, duct, "", "skin")).find(".label(\"skin\")") != std::string::npos);
+  CHECK(applied(text, Studio::surfaceLabelEdit(model, duct, "", "")).find("(4, 1, 1))\n") != std::string::npos);
+
+  // One argument of several: the other kept.
+  CHECK(applied(text, Studio::surfaceLabelEdit(model, post, "cap1", "")).find("0.2).label(\"pin\")\n") !=
+        std::string::npos);
+  CHECK(applied(text, Studio::surfaceLabelEdit(model, post, "", "")).find("0.2).label(cap1 = \"top\")\n") !=
+        std::string::npos);
+
+  // Nothing to take out, a label no label can be, or no such shape: no edits.
+  CHECK(Studio::surfaceLabelEdit(model, post, "cap2", "").empty());
+  CHECK(Studio::surfaceLabelEdit(model, post, "cap2", "a \"quoted\" label").empty());
+  CHECK(Studio::surfaceLabelEdit(model, 1000U, "", "x").empty());
+
+  // The new label reads, on the part.
+  REQUIRE(Studio::Writer<T>::writeFiles({{file, inlet}}, {{file, text}}));
+
+  const auto  again = Language::read<T>(file, pool);
+  const auto& site  = again.shapes()[siteOf(again, "box")];
+  const auto  xmin  = std::find(site.m_parts.begin(), site.m_parts.end(), "xmin") - site.m_parts.begin();
+
+  REQUIRE(size_t(xmin) < site.m_partLabels.size());
+  CHECK(site.m_partLabels[size_t(xmin)] == "inlet");
+}
+
+TEST_CASE("Writer: a condition is given the surfaces of a label, written or not yet", "[Studio]")
+{
+  const std::string file = labeledModel("selectors");
+  const std::string text = Studio::readFile(file).value_or("");
+
+  Pool pool(hostMemoryResource());
+
+  const auto model = Language::read<T>(file, pool);
+
+  // A written group: after its selectors, before its values.
+  const auto added = Studio::selectorAddition(model, "flow", "walls", "outlet");
+
+  REQUIRE(added.has_value());
+  CHECK(applied(text, {*added}).find("group walls = label(\"wall\"), label(\"outlet\") { velocity = 0 }") !=
+        std::string::npos);
+
+  // A group not written yet: on a line of its own, after the domain's last item.
+  const auto made = Studio::selectorAddition(model, "flow", "outflow", "outlet");
+
+  REQUIRE(made.has_value());
+
+  const std::string written = applied(text, {*made});
+
+  CHECK(written.find("{ velocity = 0 }\n  group outflow = label(\"outlet\")\n}") != std::string::npos);
+
+  // No such domain: nothing.
+  CHECK_FALSE(Studio::selectorAddition(model, "heat", "walls", "outlet").has_value());
+
+  // Both read.
+  REQUIRE(Studio::Writer<T>::writeFiles({{file, written}}, {{file, text}}));
+  CHECK(Language::read<T>(file, pool).domain("flow").getNumSurfaceGroups() == 2U);
+}
+
+TEST_CASE("Writer: a subdomain is taken out with its line, and the rest of the domain kept", "[Studio]")
+{
+  const std::string folder = copyOfWire("subdomain-out");
+
+  Pool pool(hostMemoryResource());
+
+  const std::string setupFile = folder + "/setup.ebg";
+  const auto        model     = Language::read<T>(setupFile, pool);
+
+  const auto out = Studio::subdomainRemoval(model, "flow", "fluid");
+
+  REQUIRE(out.has_value());
+  CHECK(out->m_text.empty());
+
+  std::string text = Studio::readFile(setupFile).value_or("");
+
+  text.replace(out->m_begin, out->m_end - out->m_begin, out->m_text);
+
+  CHECK(text.find("subdomain") == std::string::npos);
+  CHECK(text.find("domain flow {\n  # where the air enters\n  group inflow") != std::string::npos);
+
+  // No such subdomain, or no such domain: nothing.
+  CHECK_FALSE(Studio::subdomainRemoval(model, "flow", "solid").has_value());
+  CHECK_FALSE(Studio::subdomainRemoval(model, "heat", "fluid").has_value());
 }
 
 TEST_CASE("Writer: a group the language cannot write is left out, and the note says so", "[Studio]")
@@ -882,4 +1213,60 @@ TEST_CASE("Writer: faces picked on a mesh are written as a part into its parts f
   writer.attach(ball);
 
   CHECK_THAT(writer.faceParts(0, {0}, "inlet"), Catch::Matchers::ContainsSubstring("parts of a mesh"));
+}
+
+TEST_CASE("Writer: every built-in shape and operation is made from the arguments a new call starts with, at any size",
+          "[Studio]")
+{
+  Pool pool(hostMemoryResource());
+
+  using Language::ArgKind;
+  using Language::BuiltinKind;
+
+  for (const Language::BuiltinSpec& spec : Language::builtins()) {
+    const bool operation = spec.m_kind == BuiltinKind::Combination || spec.m_kind == BuiltinKind::Transform ||
+                           spec.m_kind == BuiltinKind::Modifier;
+
+    if (spec.m_kind != BuiltinKind::Shape && !operation) {
+      continue;
+    }
+
+    for (const double size : {1.0, 0.37, 250.0}) {
+      const double center[3] = {0.5, -2.0, 10.0};
+
+      std::vector<std::pair<std::string, std::string>> arguments;
+
+      bool complete = true;
+      int  operands = 0;
+
+      for (const Language::ArgSpec& arg : spec.m_args) {
+        // An operation's operands, which the studio fills with the shapes it applies to: two spheres that overlap.
+        if (operation && (arg.m_kind == ArgKind::Shape || arg.m_kind == ArgKind::Shapes)) {
+          arguments.emplace_back("", arg.m_kind == ArgKind::Shapes ? "s1, s2" : (operands++ == 0 ? "s1" : "s2"));
+
+          continue;
+        }
+
+        const std::string value = Studio::defaultArgument(spec, arg, center, size);
+
+        if (value.empty()) {
+          complete = complete && arg.m_optional;
+        }
+        else {
+          arguments.emplace_back(arg.m_name, value);
+        }
+      }
+
+      // A shape made of others (a convex polyhedron of planes) has no call of its own to start with.
+      if (!complete) {
+        continue;
+      }
+
+      const std::string text = "ebg 1\ns1 = sphere((0, 0, 0), 1)\ns2 = sphere((0.5, 0, 0), 1)\nobject " +
+                               Language::callText(spec, arguments) + "\n";
+
+      INFO(text);
+      CHECK_NOTHROW(Language::parse<T>(text, "new.ebg", pool));
+    }
+  }
 }
