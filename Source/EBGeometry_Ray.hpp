@@ -564,7 +564,7 @@ struct SurfaceHitT
  * @brief A ray's first crossing of a shape's surface, and the surface it crossed: the ray counterpart of
  * closestSurface(), as firstHit() is of signedDistance().
  * @details firstHit(), then, for a hit only, closestSurface() at the crossing: a collection (a tape's leaf, a BVH
- * union, a sphere cloud) is drilled down to the member crossed, with its part and label. A miss costs what
+ * union) is drilled down to the member crossed, with its part (a mesh's face, a sphere of a cloud) and label. A miss costs what
  * firstHit() costs; a hit, one more evaluation at the crossing. Callable on a device.
  * @tparam T Floating-point precision.
  * @tparam S Shape type.

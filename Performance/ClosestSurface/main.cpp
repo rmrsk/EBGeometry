@@ -2,13 +2,13 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Performance cases for closestSurface(), the surface that decides a tape's value at a point, drilled into a
-// collection leaf: a box with a cloud of spheres cut out of it, the cloud a SphereCloudBVH or a BVHUnion of the
-// same spheres, in float and double, at random points in the box. Each composition also has a closestLeaf()
-// case, which stops at the cloud, and names the closestSurface() case (Case::relativeTo()), so that a
-// comparison notes what the drilling costs. A closestSurface() query returns the surface and the deciding
-// sphere's own distance at the local point (the box's value for the box), so that the checksum depends on both;
-// a closestLeaf() query the leaf alone. A host
+// Performance cases for closestSurface(), the surface that decides a tape's value at a point, drilled into the
+// deciding leaf: a box with a cloud of spheres cut out of it, the cloud a SphereCloudBVH (one surface, the sphere its
+// part) or a BVHUnion of the same spheres (a collection, the sphere its member), in float and double, at random
+// points in the box. Each composition also has a closestLeaf() case, which stops at the cloud, and names the
+// closestSurface() case (Case::relativeTo()), so that a comparison notes what the drilling costs. A
+// closestSurface() query returns the surface, its part and the deciding sphere's own distance at the local point
+// (the box's value for the box), so that the checksum depends on all three; a closestLeaf() query the leaf alone. A host
 // build runs the host cases; a CUDA or HIP build runs them as host/device pairs, which agree when they name
 // the same surface or two whose values tie. In a probe of its own, so that adding it changes no other probe's
 // translation unit (see Performance/Fused). See ../README.md and PerformanceTesting.rst.
@@ -51,17 +51,19 @@ using Members = EBGeometry::BVHUnion<T, K, EBGeometry::SphereSDF<T>>;
 template <class T>
 using Sphere = EBGeometry::SphereCloud::Sphere<T>;
 
-// A query's answer: the surface, and the deciding shape's own value.
+// A query's answer: the surface, its part, and the deciding shape's own value.
 template <class T>
 struct SurfaceHit
 {
   uint32_t m_surface;
+  uint32_t m_part;
   T        m_value;
 };
 
-// The surface that decides a tape's value at a point, with the deciding sphere's distance at the local point, read
-// from the cloud of the same spheres (the tape's value where the box decides); or the leaf alone, with
-// closestLeaf(), and no value, so that the two differ by the drilling only.
+// The surface that decides a tape's value at a point and its part, with the deciding sphere's distance at the local
+// point, read from the cloud of the same spheres (the tape's value where the box decides); or the leaf alone, with
+// closestLeaf(), and no value, so that the two differ by the drilling only. The sphere is the cloud's part, or the
+// union's member past the leaf's first surface: the other of the two is 0.
 template <class T, class TapeType, bool Drill>
 struct Query
 {
@@ -76,20 +78,20 @@ struct Query
       const EBGeometry::SurfaceRef<T> s = m_tape.closestSurface(a_point);
 
       if (s.m_leaf == 1U) {
-        const Sphere<T> sphere = m_cloud.sphere(s.m_surface - m_tape.getFirstSurface(1));
+        const Sphere<T> sphere = m_cloud.sphere(s.m_surface - m_tape.getFirstSurface(1) + s.m_part);
 
-        return SurfaceHit<T>{s.m_surface, (s.m_localPoint - sphere.m_center).length() - sphere.m_radius};
+        return SurfaceHit<T>{s.m_surface, s.m_part, (s.m_localPoint - sphere.m_center).length() - sphere.m_radius};
       }
 
-      return SurfaceHit<T>{s.m_surface, m_tape.signedDistance(a_point)};
+      return SurfaceHit<T>{s.m_surface, s.m_part, m_tape.signedDistance(a_point)};
     }
     else {
-      return SurfaceHit<T>{m_tape.closestLeaf(a_point).m_leaf, T(0)};
+      return SurfaceHit<T>{m_tape.closestLeaf(a_point).m_leaf, 0U, T(0)};
     }
   }
 };
 
-// The sum of the surfaces and the values.
+// The sum of the surfaces, the parts and the values.
 template <class T>
 double
 checksumOf(const std::vector<SurfaceHit<T>>& a_hits)
@@ -97,7 +99,7 @@ checksumOf(const std::vector<SurfaceHit<T>>& a_hits)
   double sum = 0.0;
 
   for (const auto& h : a_hits) {
-    sum += static_cast<double>(h.m_surface) + static_cast<double>(h.m_value);
+    sum += static_cast<double>(h.m_surface) + static_cast<double>(h.m_part) + static_cast<double>(h.m_value);
   }
 
   return sum;
@@ -211,7 +213,7 @@ template <class T>
 void
 addPrecision(Perf::Suite& a_suite)
 {
-  // The box with the cloud cut out of it, the cloud a SphereCloudBVH: one leaf drilled by closestSphere().
+  // The box with the cloud cut out of it, the cloud a SphereCloudBVH: one leaf, its part found by closestSphere().
   addComposition<T>(
     a_suite, "cloud", [](Perf::Case& c, EBGeometry::Pool& a_pool, const std::vector<Sphere<T>>& a_spheres) {
       const auto cloud = Cloud<T>::build(a_pool, a_spheres, TargetLeafSize);

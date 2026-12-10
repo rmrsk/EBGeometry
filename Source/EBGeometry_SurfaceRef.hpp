@@ -26,10 +26,10 @@ namespace EBGeometry {
 
 /**
  * @brief The surface that decides a shape's value at a point, as closestSurface() reports it.
- * @details A shape holding several surfaces (a container: a tape, a BVH union, a sphere cloud, or a user's
- * shape with getNumSurfaces() and closestSurface()) numbers them from 0 to getNumSurfaces() - 1, and names the
- * one that decides, at any depth: a sphere of a cloud inside a union inside a tape. Every other shape is one
- * surface, number 0. A tape numbers its surfaces across the whole scene: each leaf covers the range
+ * @details A shape holding several surfaces (a container: a tape, a BVH union, or a user's shape with
+ * getNumSurfaces() and closestSurface()) numbers them from 0 to getNumSurfaces() - 1, and names the one that
+ * decides, at any depth: a member of a union inside a tape. Every other shape is one surface, number 0, and names
+ * its part (a mesh's face, a sphere of a cloud) in m_part. A tape numbers its surfaces across the whole scene: each leaf covers the range
  * [Tape::getFirstSurface(leaf), + the leaf's getNumSurfaces()), in leaf order, so per-member data of a
  * container is an array indexed by m_surface minus its leaf's first surface.
  * @tparam T Floating-point precision.
@@ -60,7 +60,7 @@ struct SurfaceRef
 
   /**
    * @brief The part of the deepest shape reached, read from its own formula at the local point (see hasParts): a
-   * box's face, a cylinder's side or cap, a mesh's face; 0 for a shape with one part.
+   * box's face, a cylinder's side or cap, a mesh's face, a sphere of a cloud; 0 for a shape with one part.
    */
   uint32_t m_part = 0;
 
@@ -130,7 +130,7 @@ struct HasSurfaces<S,
 /**
  * @brief Whether a shape holds several surfaces: it has `uint32_t getNumSurfaces() const` (host) and
  * `SurfaceRef<T> closestSurface(const Vec3T<T>&) const` (host and device), which name its members.
- * @details Tape, BVHUnion, BVHSmoothUnion and SphereCloudBVH are containers. A user's shape becomes one by
+ * @details Tape, BVHUnion and BVHSmoothUnion are containers. A user's shape becomes one by
  * defining both; closestSurface() must then number its surfaces from 0 to getNumSurfaces() - 1, the same on
  * every call, and set SurfaceRef::m_surface and m_localPoint. Every other shape is one surface.
  * @tparam S Shape type.
@@ -173,7 +173,7 @@ struct HasParts<S,
  * @brief Whether a shape has several parts: it has `uint32_t getNumParts() const` (host) and
  * `uint32_t closestPart(const Vec3T<T>&) const` (host and device), which reads the part from its own formula at a
  * point in its frame: the term that decides the value there (a box's face, a cylinder's side or cap, a mesh's
- * face). A part belongs to the shape, never to a composition of it: a face a difference cuts into two pieces is
+ * face, a sphere of a cloud by its cloud index). A part belongs to the shape, never to a composition of it: a face a difference cuts into two pieces is
  * one part. A shape without them has one part, 0.
  * @tparam S Shape type.
  * @tparam T Floating-point precision.
@@ -264,7 +264,7 @@ closestSurfaceOf(const S& a_shape, const Vec3T<T>& a_point) noexcept
 
 /**
  * @brief The surface of any shape that decides its value at a point: a container's closestSurface() (a tape, a BVH
- * union, a sphere cloud), and for any other shape surface 0 with its part (see hasParts). For code templated on a
+ * union), and for any other shape surface 0 with its part (see hasParts; a sphere cloud's sphere). For code templated on a
  * shape. Callable on a device.
  * @tparam T Floating-point precision.
  * @tparam S Shape type.
