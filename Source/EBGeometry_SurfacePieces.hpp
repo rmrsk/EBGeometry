@@ -365,7 +365,7 @@ struct SurfaceLevel
 
   /**
    * @brief The node of the expression (ExprIndex numbering), the outermost of those covering the same surfaces; None for
-   * one member of a collection (a sphere of a cloud), which is no node of its own.
+   * one member of a collection (an object of a BVH union), which is no node of its own.
    */
   uint32_t m_node = None;
 
@@ -442,8 +442,8 @@ public:
   }
 
   /**
-   * @brief The levels a surface belongs to, innermost first: the surface (when it is one member of a collection, a
-   * sphere of a cloud), its shape, then each node up to the root, the whole object. Nested nodes covering the same
+   * @brief The levels a surface belongs to, innermost first: the surface (when it is one member of a collection, an
+   * object of a BVH union), its shape, then each node up to the root, the whole object. Nested nodes covering the same
    * surfaces (a translated box, a labeled union) are one level, the outermost node's. Each level covers a contiguous
    * range of surfaces, and contains the one before it.
    * @param[in] a_surface The surface (below getNumSurfaces()).

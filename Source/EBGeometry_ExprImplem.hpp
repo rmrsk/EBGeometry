@@ -1000,9 +1000,8 @@ SurfaceLabel(const A& a_operand, FaceGroups a_groups)
 
   // A collection's parts are its members' (closestSurface() reports the member's part), not the leaf's own, so its
   // parts cannot be labeled by one table.
-  EBGEOMETRY_REQUIRE(
-    leaf.m_numSurfaces == nullptr,
-    "SurfaceLabel: face groups label the parts of one shape, not of a collection (a union, a cloud, a tape)");
+  EBGEOMETRY_REQUIRE(leaf.m_numSurfaces == nullptr,
+                     "SurfaceLabel: face groups label the parts of one shape, not of a collection (a union, a tape)");
 
   const uint32_t parts = (leaf.m_numParts != nullptr) ? leaf.m_numParts(leaf.m_object.get()) : 1U;
 
@@ -1929,7 +1928,7 @@ ExprIndex<T>::getLeafOfSurface(const uint32_t a_surface) const
                      unsigned(a_surface),
                      unsigned(this->getNumSurfaces()));
 
-  // The last leaf starting at or before the surface: a leaf with no surfaces (an empty cloud) starts where the
+  // The last leaf starting at or before the surface: a leaf with no surfaces (an empty BVH union) starts where the
   // next one does, and is passed over.
   const auto next = std::upper_bound(m_leafSurfaces.begin(), m_leafSurfaces.end(), a_surface);
 

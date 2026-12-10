@@ -1459,13 +1459,14 @@ public:
 
   /**
    * @brief The surface that decides the value at a point: the deciding leaf (closestLeaf()), drilled into when
-   * it is a container (a sphere cloud, a BVH union, a nested tape; see hasSurfaces) down to the member that
-   * decides there, at any depth.
+   * it is a container (a BVH union, a nested tape; see hasSurfaces) down to the member that decides there, at any
+   * depth, with the part of the shape reached (see hasParts: a mesh's face, a sphere cloud's sphere by its cloud
+   * index).
    * @details The surfaces are numbered across the scene: each leaf covers [getFirstSurface(leaf),
    * getFirstSurface(leaf + 1)), one surface for a leaf that is not a container, and a container's are its own
-   * numbers (a cloud's cloud indices, a union's members in the order it was given them) after the leaf's first.
-   * A container costs one more query of that leaf (a second search of a cloud, say), paid only here; for a
-   * tape without one, the surface is the leaf. For a ray hit, closestSurface(hit.m_point) names the surface
+   * numbers (a union's members in the order it was given them) after the leaf's first. A container or a shape with
+   * parts costs one more query of that leaf (a second search of a cloud or a mesh, say), paid only here; for a
+   * tape with neither, the surface is the leaf. For a ray hit, closestSurface(hit.m_point) names the surface
    * crossed. Labels of a nested tape are its own, not reported here. Callable on a device.
    * @param[in] a_point Query point.
    * @return The surface, its leaf and label, and the point in the frame of the deepest shape reached.

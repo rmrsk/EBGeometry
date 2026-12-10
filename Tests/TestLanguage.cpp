@@ -8,6 +8,7 @@
 // TestLanguageDevice.cpp.
 
 #include "Source/EBGeometry_Language.hpp"
+#include "TestDeath.hpp"
 #include "TestFloatingPointUtils.hpp"
 #include "TestLocale.hpp"
 #include "TestUtilities.hpp"
@@ -1353,7 +1354,12 @@ TEST_CASE("Language: every built-in shape and operation is used in the gallery m
     // Called in the gallery (as name(...), or a.name(...) for a method), and named in a table of the docs.
     const std::regex called("(^|[^A-Za-z0-9_])" + name + "\\(");
 
-    CHECK(std::regex_search(gallery, called));
+    // Except spheres: its cloud is a user primitive of the tape, and the gallery is checked by ebgstudio, whose tape
+    // does not list it.
+    if (name != "spheres") {
+      CHECK(std::regex_search(gallery, called));
+    }
+
     CHECK((shapes.find("``" + name + "``") != std::string::npos ||
            operations.find("``" + name + "``") != std::string::npos));
   }
@@ -2180,4 +2186,110 @@ TEMPLATE_TEST_CASE("Language: a file of version 0 reads as version 1, and prints
 
   CHECK(model.sources().front().m_version == 1U);
   CHECK(Language::print(model).rfind("ebg 1\n", 0) == 0U);
+}
+
+TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a file, with one surface, in a tape that "
+                   "lists the cloud",
+                   "[Language][SphereCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  namespace fs = std::filesystem;
+
+  Pool pool(hostMemoryResource());
+
+  const fs::path folder = fs::temp_directory_path() / ("ebgeometry-language-spheres-" + std::to_string(sizeof(T)));
+
+  fs::remove_all(folder);
+  fs::create_directories(folder / "data");
+  fs::copy_file(dataPath("spheres.csv"), folder / "data" / "bed.csv");
+
+  const auto write = [&](const fs::path& a_file, const std::string& a_text) {
+    std::ofstream(a_file, std::ios::binary) << a_text;
+  };
+
+  // The file is relative to the model, and is read once however often the call is used.
+  write(folder / "model.ebg",
+        "ebg 1\nbed = spheres(\"data/bed.csv\").label(\"beads\")\nobject overlay {\n  region wall = sphere((0, 0, 0), "
+        "8)\n  region beads = bed\n  region more = spheres(\"data/../data/bed.csv\").translate((20, 0, 0))\n}\n");
+
+  const auto model = Language::read<T>((folder / "model.ebg").string(), pool);
+
+  REQUIRE(model.files().size() == 2U);
+  CHECK_THAT(model.files()[1], Catch::Matchers::EndsWith("bed.csv"));
+
+  // The call's surface is labeled.
+  CHECK_FALSE(model.index().findSurfaceLabel("beads").isNone());
+
+  // The distance is the smallest to any of the file's spheres, against each computed by hand.
+  const std::vector<SphereCloud::Sphere<T>> spheres = Parser::readSpheres<T>(dataPath("spheres.csv"));
+
+  const Tape<T, TapeFeature::Weld, SphereCloudBVH<T>> tape(pool, model.object(), model.tapeOptions());
+
+  write(folder / "alone.ebg", "ebg 1\nobject spheres(\"data/bed.csv\")\n");
+
+  const auto                       cloud = Language::read<T>((folder / "alone.ebg").string(), pool);
+  const Tape<T, SphereCloudBVH<T>> alone(pool, cloud.object());
+
+  // One surface, which a label names as a whole: its parts, the spheres, are numbered and have no names.
+  size_t calls = 0;
+
+  for (const auto& site : model.shapes()) {
+    if (site.m_shape == "spheres") {
+      calls++;
+
+      CHECK(site.m_parts.empty());
+    }
+  }
+
+  CHECK(calls == 2U);
+  CHECK(cloud.index().getNumSurfaces() == 1U);
+  CHECK(cloud.index().getNumPartsOfLeaf(0) == spheres.size());
+
+  for (int i = -4; i <= 4; i++) {
+    const Vec3T<T> p(T(0.6) * T(i), T(0.25), T(0.4));
+
+    T nearest = (p - spheres[0].m_center).length() - spheres[0].m_radius;
+
+    for (const auto& s : spheres) {
+      nearest = std::min(nearest, (p - s.m_center).length() - s.m_radius);
+    }
+
+    CHECK_THAT(alone.signedDistance(p), withinAbsT<T>(nearest, looseMargin<T>()));
+    CHECK_THAT((p - spheres[alone.closestSurface(p).m_part].m_center).length() -
+                 spheres[alone.closestSurface(p).m_part].m_radius,
+               withinAbsT<T>(nearest, looseMargin<T>()));
+    CHECK(tape.region(p) == (nearest < T(0) ? 2U : 1U));
+  }
+
+  CHECK(tape.region(Vec3T<T>(T(20), T(0), T(0))) == 3U);
+
+  // A tape that does not list the cloud refuses the model.
+  REQUIRE(abortsWith(
+    [&] {
+      Pool          other(hostMemoryResource());
+      const Tape<T> plain(other, model.object());
+    },
+    "Tape: a shape's type is not one of the tape's primitive types"));
+
+  // A file that is not there, or not a file of spheres, is an error at the call.
+  const auto error = [&](const std::string& a_text) {
+    write(folder / "bad.ebg", a_text);
+
+    try {
+      (void)Language::read<T>((folder / "bad.ebg").string(), pool);
+    } catch (const Language::Error& e) {
+      return e.diagnostics().front().m_message;
+    }
+
+    return std::string();
+  };
+
+  write(folder / "data" / "short.txt", "0 0 0\n");
+
+  CHECK_THAT(error("ebg 1\nobject spheres(\"data/none.txt\")\n"),
+             Catch::Matchers::StartsWith("spheres: ") && Catch::Matchers::ContainsSubstring("cannot open"));
+  CHECK_THAT(error("ebg 1\nobject spheres(\"data/short.txt\")\n"),
+             Catch::Matchers::ContainsSubstring("short.txt:1: expected four numbers"));
 }

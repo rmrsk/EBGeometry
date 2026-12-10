@@ -8,8 +8,9 @@ a second: which part of the object is that? A boundary condition depends on whet
 the outlet or the casing; a material on whether a surface is the machined bore or the cast body; a
 picture or a label on which object a pixel shows. A tape answers this with ``closestLeaf(p)``. It
 names the :term:`leaf` of the composition whose surface the value at ``p`` comes from: the :term:`deciding leaf`.
-When that leaf holds many things itself (a cloud of spheres, a BVH union of objects, another tape),
-``closestSurface(p)`` goes on into it and names the one that decides there (see :ref:`Sec:Surfaces`).
+When that leaf holds many things itself (a BVH union of objects, another tape), ``closestSurface(p)`` goes on
+into it and names the one that decides there (see :ref:`Sec:Surfaces`), and it names the part of the shape it
+reaches (a mesh's face, a sphere of a cloud; see :ref:`Sec:Parts`).
 
 The deciding leaf, not the nearest one
 --------------------------------------
@@ -110,41 +111,41 @@ deciding leaf at the local point.
 
 .. _Sec:Surfaces:
 
-Surfaces: inside a cloud, a union or a nested tape
---------------------------------------------------
+Surfaces: inside a union or a nested tape
+-----------------------------------------
 
-A leaf can hold many things: a ``SphereCloudBVH`` thousands of spheres, a ``BVHUnion`` many objects, a tape
-listed as a primitive its own leaves. ``closestLeaf(p)`` names the leaf; ``closestSurface(p)`` goes on into
-it and names the member whose surface decides the value there, at any depth (a sphere of a cloud inside a
-union inside a nested tape). It returns a
+A leaf can hold many things: a ``BVHUnion`` many objects, a tape listed as a primitive its own leaves.
+``closestLeaf(p)`` names the leaf; ``closestSurface(p)`` goes on into it and names the member whose surface
+decides the value there, at any depth (a member of a union inside a nested tape). It returns a
 `SurfaceRef <doxygen/html/structEBGeometry_1_1SurfaceRef.html>`__:
 
 * ``m_surface``: the surface, numbered across the whole scene. Each leaf covers a contiguous range of
   surface numbers, in leaf order: one surface for a leaf that is one shape, and for a collection one per
-  member, in the collection's own order (a cloud's cloud indices, a union's members in the order its
-  constructor was given them). ``getFirstSurface(leaf)`` is where a leaf's range starts, so data of your
-  own per member (per sphere, say) is an array indexed by ``m_surface - getFirstSurface(m_leaf)``: no
-  sphere needs a label.
+  member, in the collection's own order (a union's members in the order its constructor was given them).
+  ``getFirstSurface(leaf)`` is where a leaf's range starts, so data of your own per member is an array
+  indexed by ``m_surface - getFirstSurface(m_leaf)``: no member needs a label.
 * ``m_leaf`` and ``m_surfaceLabel``: the leaf, as ``closestLeaf()`` numbers it, and the surface's label (see below).
-* ``m_part``: the part of the deepest shape reached, a box's face or a mesh's face (see :ref:`Sec:Parts`).
+* ``m_part``: the part of the deepest shape reached, a box's face, a mesh's face or a sphere of a cloud (see
+  :ref:`Sec:Parts`).
 * ``m_localPoint``: the point in the frame of the deepest shape reached.
 
 .. code-block:: c++
 
-   const Tape<T, SphereCloudBVH<T>> tape(pool, Difference(SurfaceLabel(box, "wall"), SurfaceLabel(cloud, "particles")));
+   using Objects = BVHUnion<T, 4, BoxSDF<T>>;
+
+   const Tape<T, Objects> tape(pool, Difference(SurfaceLabel(room, "wall"), SurfaceLabel(objects, "furniture")));
 
    const SurfaceRef<T> s = tape.closestSurface(p);   // on a device too
 
-   restitution[s.m_surfaceLabel];                                     // per-label data
-   sphereData[s.m_surface - tape.getFirstSurface(s.m_leaf)];   // per-sphere data, in cloud order
+   restitution[s.m_surfaceLabel];                          // per-label data
+   objectData[s.m_surface - tape.getFirstSurface(s.m_leaf)];   // per-object data, in the union's order
 
-A collection costs one more query of the deciding leaf for each level drilled (a second search of the cloud,
+A collection costs one more query of the deciding leaf for each level drilled (a second search of the union,
 say), paid only by ``closestSurface()``; for a tape whose leaves are all single shapes, the surface is the
-leaf, and the tape stores nothing more. A cloud numbers as many surfaces as it has room for
-(``maxSpheres()``), so a rebuild with another number of spheres keeps the scene's numbering. A shape of your
-own becomes a collection by defining ``getNumSurfaces()`` and ``closestSurface()`` (see
-`hasSurfaces <doxygen/html/namespaceEBGeometry.html>`__). A nested tape's labels are its own, and the outer
-tape does not report them: label within one expression. A mesh is one surface; its faces are its parts.
+leaf, and the tape stores nothing more. A shape of your own becomes a collection by defining
+``getNumSurfaces()`` and ``closestSurface()`` (see `hasSurfaces <doxygen/html/namespaceEBGeometry.html>`__). A
+nested tape's labels are its own, and the outer tape does not report them: label within one expression. A mesh
+is one surface, its faces its parts; a sphere cloud is one surface, its spheres its parts.
 
 ``closestSurface(shape, p)`` is also a free function, for code templated on a shape: a collection answers as
 above, and any other shape with surface 0 and its part.
@@ -179,12 +180,17 @@ Shape                                                  Parts
 ``BoxFrameSDF``                                        12: the bars, four along x, then along y, then along z
 ``SolidAngleSDF``                                      2: the spherical cap, the cone's side
 the mesh distance fields                               one per face: the face's id, its position in the file
+``SphereCloudBVH``                                     one per sphere: its cloud index (as many as the cloud has
+                                                       room for, ``maxSpheres()``, so a rebuild keeps them)
 any other shape (a sphere, a torus, a fused part)      1: part 0
 =====================================================  ===========================================================
 
 A shape of your own gets parts by defining ``getNumParts()`` and ``closestPart(localPoint)`` (see
 `hasParts <doxygen/html/namespaceEBGeometry.html>`__). The part is computed only by ``closestSurface()`` and
-``firstSurface()``, once, for the deciding leaf; a mesh's costs one more closest-face search of that mesh.
+``firstSurface()``, once, for the deciding leaf; a mesh's costs one more closest-face search of that mesh, and a
+cloud's one more search of the cloud, except at a ray's crossing, which names the face or the sphere crossed.
+Per-sphere data of your own is an array indexed by ``m_part``, and ``SurfaceLabel(cloud, groups)`` labels spheres
+by group as it does a mesh's faces.
 
 Surface labels
 --------------

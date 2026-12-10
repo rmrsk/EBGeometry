@@ -186,4 +186,13 @@ The language writes what the C++ API builds:
 
 What the language does not express is the program's: a tape's features and user primitives (the reader builds
 the built-in shapes, and the program chooses the tape type it compiles the object into), and shapes of your
-own.
+own. One shape the language reads is a user primitive: the cloud ``spheres("file")`` makes is a ``SphereCloudBVH<T>``,
+so a program that reads such models lists it in its tape's types:
+
+.. code-block:: c++
+
+   const auto model = Language::read<T>("model.ebg", pool);
+
+   const Tape<T, TapeFeature::Weld, SphereCloudBVH<T>> tape(pool, model.object(), model.tapeOptions());
+
+A tape that does not list it aborts on a model with a cloud, with a message that names the missing type.

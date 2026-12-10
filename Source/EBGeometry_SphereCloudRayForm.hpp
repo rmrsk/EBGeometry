@@ -17,6 +17,7 @@
 // Std includes
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 // Our includes
 #include "EBGeometry_Ray.hpp"
@@ -230,6 +231,22 @@ RayForm<SphereCloudBVH<T, K, W>>::leafHit(const SphereCloudBVH<T, K, W>& a_shape
 
   return hit;
 }
+
+namespace RayDetail {
+
+/**
+ * @brief A SphereCloudBVH's crossing names its sphere, its part (see HitNamesPart): HitT::m_primitive is the cloud
+ * index. Where two spheres meet exactly, the crossed one can be the higher index, where closestPart() gives the lower.
+ * @tparam T Floating-point precision.
+ * @tparam K BVH branching factor.
+ * @tparam W Spheres per leaf group.
+ */
+template <class T, size_t K, size_t W>
+struct HitNamesPart<SphereCloudBVH<T, K, W>> : std::true_type
+{
+};
+
+} // namespace RayDetail
 
 } // namespace EBGeometry
 

@@ -61,7 +61,7 @@ What is in Performance/
      MeshCSG/main.cpp         a mesh in plain and smooth unions: rays and frames
      MeshClosestPoint/main.cpp  a mesh's closestPoint() and gradient()
      ClosestPrimitive/main.cpp  a tape's closestLeaf()
-     ClosestSurface/main.cpp  a tape's closestSurface(), drilled into a collection
+     ClosestSurface/main.cpp  a tape's closestSurface(), drilled into a cloud's parts or a union
      SurfaceParts/main.cpp    parts and labels of a tape's surfaces, and firstSurface()
      Regions/main.cpp         a tape's regions, their functions, and a domain's labels
      Weld/main.cpp            a tape that welds its regions, away from welds and at them
@@ -1047,10 +1047,11 @@ Family                                Build  Measures
                                              (262,144 for the drilled mesh)
 ====================================  =====  =====================================================
 
-**ClosestSurface** (``Performance/ClosestSurface``): a tape's ``closestSurface()`` (see :ref:`Sec:Surfaces`),
-for a box with 65,536 spheres cut out of it, the spheres a ``SphereCloudBVH`` (``cloud``) or a ``BVHUnion``
-of analytic spheres (``union``). Each query also reads the deciding sphere's distance at the local point, so
-that the checksum depends on both. Each input's ``closestLeaf`` case, which stops at the collection, names its
+**ClosestSurface** (``Performance/ClosestSurface``): a tape's ``closestSurface()`` (see :ref:`Sec:Surfaces` and
+:ref:`Sec:Parts`), for a box with 65,536 spheres cut out of it, the spheres a ``SphereCloudBVH`` (``cloud``, one
+surface whose parts are the spheres) or a ``BVHUnion`` of analytic spheres (``union``, a collection whose members
+are). Each query also reads the deciding sphere's distance at the local point, so that the checksum depends on the
+surface, the part and the value. Each input's ``closestLeaf`` case, which stops at the leaf, names its
 ``closestSurface`` case, and a comparison notes the ratio of their times (what the drilling costs).
 
 ====================================  =====  =====================================================

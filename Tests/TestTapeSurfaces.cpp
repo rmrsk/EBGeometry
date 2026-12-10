@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Robert Marskar <robert.marskar@sintef.no>
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Test suite for the surfaces of a shape (EBGeometry_SurfaceRef.hpp): closestSurface() of a sphere cloud, of BVH
-// unions of one type, of several and of containers, and of a tape, drilling into its container leaves and into a
-// nested tape; the members of a BVH union numbered in the order given; a tape's first surfaces and ExprIndex's
-// surface ranges, the levels a surface belongs to and the selectors of a range; and copies. Device evaluation is in
-// TestTapeSurfacesDevice.cpp.
+// Test suite for the surfaces of a shape (EBGeometry_SurfaceRef.hpp): the parts of a sphere cloud, closestSurface() of
+// BVH unions of one type, of several, of containers and of clouds, and of a tape, drilling into its container leaves,
+// into a cloud's parts and into a nested tape; the members of a BVH union numbered in the order given; a tape's first
+// surfaces and ExprIndex's surface ranges, the levels a surface belongs to and the selectors of a range; and copies.
+// Device evaluation is in TestTapeSurfacesDevice.cpp.
 
 #include "EBGeometry.hpp"
 #include "TestDeath.hpp"
@@ -39,9 +39,54 @@ asShapes(const std::vector<SphereCloud::Sphere<T>>& a_spheres)
   return shapes;
 }
 
+// A shape of the test's own holding two balls as two surfaces: a container (see hasSurfaces), for the unions.
+template <class T>
+struct TwoBalls
+{
+  SphereSDF<T> m_first;
+  SphereSDF<T> m_second;
+
+  EBGEOMETRY_HOST_DEVICE
+  T
+  signedDistance(const Vec3T<T>& a_point) const noexcept
+  {
+    return Math::min(m_first.signedDistance(a_point), m_second.signedDistance(a_point));
+  }
+
+  EBGEOMETRY_HOST_DEVICE
+  BoundingVolumes::AABBT<T>
+  computeBoundingVolume() const noexcept
+  {
+    const BoundingVolumes::AABBT<T> a = m_first.computeBoundingVolume();
+    const BoundingVolumes::AABBT<T> b = m_second.computeBoundingVolume();
+
+    return BoundingVolumes::AABBT<T>(min(a.getLowCorner(), b.getLowCorner()),
+                                     max(a.getHighCorner(), b.getHighCorner()));
+  }
+
+  uint32_t
+  getNumSurfaces() const noexcept
+  {
+    return 2U;
+  }
+
+  EBGEOMETRY_HOST_DEVICE
+  SurfaceRef<T>
+  closestSurface(const Vec3T<T>& a_point) const noexcept
+  {
+    SurfaceRef<T> surface;
+
+    surface.m_surface    = (m_second.signedDistance(a_point) < m_first.signedDistance(a_point)) ? 1U : 0U;
+    surface.m_localPoint = a_point;
+
+    return surface;
+  }
+};
+
 } // namespace
 
-TEMPLATE_TEST_CASE("SphereCloudBVH: closestSurface names the sphere that decides, by its cloud index",
+TEMPLATE_TEST_CASE("SphereCloudBVH: is one surface whose parts are its spheres, closestPart naming the sphere that "
+                   "decides by its cloud index",
                    "[SurfaceRef][SphereCloudBVH]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -54,23 +99,52 @@ TEMPLATE_TEST_CASE("SphereCloudBVH: closestSurface names the sphere that decides
   const auto cloud = SphereCloudBVH<T>::build(pool, spheres, 4);
   const auto roomy = SphereCloudBVH<T>::build(pool, spheres, 4, 300);
 
-  static_assert(hasSurfaces<SphereCloudBVH<T>, T>);
-  static_assert(!hasSurfaces<SphereSDF<T>, T>);
+  static_assert(hasParts<SphereCloudBVH<T>, T>);
+  static_assert(!hasSurfaces<SphereCloudBVH<T>, T>);
+  static_assert(RayDetail::HitNamesPart<SphereCloudBVH<T>>::value);
 
-  // One surface per cloud index the cloud can hold, so that a rebuild keeps the numbering.
-  CHECK(cloud.getNumSurfaces() == 200U);
-  CHECK(roomy.getNumSurfaces() == 300U);
+  // One part per cloud index the cloud can hold, so that a rebuild keeps a tape's table of part labels valid.
+  CHECK(cloud.getNumParts() == 200U);
+  CHECK(roomy.getNumParts() == 300U);
 
   for (const auto& p : spreadPoints<T>(500)) {
-    const SurfaceRef<T> surface = cloud.closestSurface(p);
+    const uint32_t      part    = cloud.closestPart(p);
+    const SurfaceRef<T> surface = closestSurface<T>(cloud, p);
 
-    REQUIRE(surface.m_surface < spheres.size());
-    CHECK_THAT(sphereDistance(spheres[surface.m_surface], p),
-               withinAbsT(bruteForceDistance(spheres, p), tightMargin<T>()));
+    REQUIRE(part < spheres.size());
+    CHECK_THAT(sphereDistance(spheres[part], p), withinAbsT(bruteForceDistance(spheres, p), tightMargin<T>()));
+    CHECK(part == cloud.closestSphere(p).index);
+    CHECK(surface.m_surface == 0U);
+    CHECK(surface.m_part == part);
     CHECK(surface.m_localPoint == p);
   }
 }
 
+TEMPLATE_TEST_CASE("SphereCloudBVH: a rebuild keeps the number of parts, and the parts follow the new spheres",
+                   "[SurfaceRef][SphereCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const auto first  = randomSpheres<T>(200, 6U);
+  const auto second = randomSpheres<T>(250, 7U);
+
+  Pool pool(hostMemoryResource());
+
+  auto cloud = SphereCloudBVH<T>::build(pool, first, 4, 300);
+
+  cloud.rebuild(SphereCloud::FromArray<T>{second.data()}, uint32_t(second.size()));
+
+  CHECK(cloud.numSpheres() == 250U);
+  CHECK(cloud.getNumParts() == 300U);
+
+  for (const auto& p : spreadPoints<T>(300)) {
+    const uint32_t part = cloud.closestPart(p);
+
+    REQUIRE(part < second.size());
+    CHECK_THAT(sphereDistance(second[part], p), withinAbsT(bruteForceDistance(second, p), tightMargin<T>()));
+  }
+}
 TEMPLATE_TEST_CASE("BVHUnion: members are numbered in the order given, and closestSurface names the smallest",
                    "[SurfaceRef][BVHUnion]",
                    EBGEOMETRY_TEST_PRECISIONS)
@@ -141,8 +215,45 @@ TEMPLATE_TEST_CASE("BVHUnion: a union of several types numbers its members type 
   CHECK(scene.getMemberIndex(0) == 3U);
 }
 
-TEMPLATE_TEST_CASE("BVHUnion: a union of sphere clouds numbers each cloud's spheres after the clouds before it",
+TEMPLATE_TEST_CASE("BVHUnion: a union of containers numbers each one's surfaces after those before it",
                    "[SurfaceRef][BVHUnion]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const auto spheres = randomSpheres<T>(40, 12U);
+
+  // Member k holds spheres 2k and 2k + 1, its surfaces 0 and 1, so surface s of the union is sphere s.
+  std::vector<TwoBalls<T>> pairs;
+
+  for (size_t k = 0; k < spheres.size(); k += 2) {
+    pairs.push_back(TwoBalls<T>{SphereSDF<T>(spheres[k].m_center, spheres[k].m_radius),
+                                SphereSDF<T>(spheres[k + 1].m_center, spheres[k + 1].m_radius)});
+  }
+
+  Pool pool(hostMemoryResource());
+
+  const BVHUnion<T, 4, TwoBalls<T>> scene(pool, pairs);
+
+  static_assert(hasSurfaces<TwoBalls<T>, T>);
+  static_assert(decltype(scene)::HasContainers);
+
+  CHECK(scene.getFirstSurface(0) == 0U);
+  CHECK(scene.getFirstSurface(1) == 2U);
+  CHECK(scene.getFirstSurface(19) == 38U);
+  CHECK(scene.getNumSurfaces() == 40U);
+
+  for (const auto& p : spreadPoints<T>(400)) {
+    const SurfaceRef<T> surface = scene.closestSurface(p);
+
+    REQUIRE(surface.m_surface < spheres.size());
+    CHECK_THAT(sphereDistance(spheres[surface.m_surface], p),
+               withinAbsT(bruteForceDistance(spheres, p), tightMargin<T>()));
+  }
+}
+
+TEMPLATE_TEST_CASE("BVHUnion: a union of sphere clouds is a surface per cloud, and names the sphere as its part",
+                   "[SurfaceRef][BVHUnion][SphereCloudBVH]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
   using T = TestType;
@@ -159,14 +270,13 @@ TEMPLATE_TEST_CASE("BVHUnion: a union of sphere clouds numbers each cloud's sphe
 
   const BVHUnion<T, 4, SphereCloudBVH<T>> scene(pool, clouds);
 
-  static_assert(decltype(scene)::HasContainers);
+  static_assert(!decltype(scene)::HasContainers);
+  static_assert(decltype(scene)::HasParts);
 
-  CHECK(scene.getFirstSurface(0) == 0U);
-  CHECK(scene.getFirstSurface(1) == 20U);
-  CHECK(scene.getFirstSurface(2) == 50U);
-  CHECK(scene.getNumSurfaces() == 90U);
+  CHECK(scene.getFirstSurface(1) == 1U);
+  CHECK(scene.getNumSurfaces() == 3U);
 
-  // All the spheres in surface order, for the brute force.
+  // All the spheres, for the brute force.
   std::vector<SphereCloud::Sphere<T>> all;
 
   for (const auto& part : parts) {
@@ -176,11 +286,12 @@ TEMPLATE_TEST_CASE("BVHUnion: a union of sphere clouds numbers each cloud's sphe
   for (const auto& p : spreadPoints<T>(400)) {
     const SurfaceRef<T> surface = scene.closestSurface(p);
 
-    REQUIRE(surface.m_surface < all.size());
-    CHECK_THAT(sphereDistance(all[surface.m_surface], p), withinAbsT(bruteForceDistance(all, p), tightMargin<T>()));
+    REQUIRE(surface.m_surface < parts.size());
+    REQUIRE(surface.m_part < parts[surface.m_surface].size());
+    CHECK_THAT(sphereDistance(parts[surface.m_surface][surface.m_part], p),
+               withinAbsT(bruteForceDistance(all, p), tightMargin<T>()));
   }
 }
-
 TEMPLATE_TEST_CASE("Tape: closestSurface drills into a container leaf, numbering surfaces across the scene",
                    "[SurfaceRef][Tape]",
                    EBGEOMETRY_TEST_PRECISIONS)
@@ -192,16 +303,18 @@ TEMPLATE_TEST_CASE("Tape: closestSurface drills into a container leaf, numbering
 
   Pool pool(hostMemoryResource());
 
-  const auto cloud = SphereCloudBVH<T>::build(pool, spheres, 4);
-  const auto box   = BoxSDF<T>(Vec3(T(-1), T(-1), T(-1)), Vec3(T(9), T(9), T(9)));
-  const auto lid   = SphereSDF<T>(Vec3(T(4), T(4), T(12)), T(2));
+  using Pebbles = BVHUnion<T, 4, SphereSDF<T>>;
 
-  // Leaves: the box 0, the cloud 1 (its spheres cut out of the box), the lid 2.
+  const Pebbles pebbles(pool, asShapes(spheres));
+  const auto    box = BoxSDF<T>(Vec3(T(-1), T(-1), T(-1)), Vec3(T(9), T(9), T(9)));
+  const auto    lid = SphereSDF<T>(Vec3(T(4), T(4), T(12)), T(2));
+
+  // Leaves: the box 0, the union 1 (its spheres cut out of the box), the lid 2.
   const Expr<T> expr =
-    Union(Difference(SurfaceLabel(box, "wall"), SurfaceLabel(cloud, "particles")), SurfaceLabel(lid, "lid"));
+    Union(Difference(SurfaceLabel(box, "wall"), SurfaceLabel(pebbles, "particles")), SurfaceLabel(lid, "lid"));
 
-  const Tape<T, SphereCloudBVH<T>> tape(pool, expr);
-  const ExprIndex<T>               index(expr);
+  const Tape<T, Pebbles> tape(pool, expr);
+  const ExprIndex<T>     index(expr);
 
   CHECK(tape.getNumSurfaces() == 62U);
   CHECK(tape.getFirstSurface(0) == 0U);
@@ -222,7 +335,7 @@ TEMPLATE_TEST_CASE("Tape: closestSurface drills into a container leaf, numbering
     CHECK(surface < index.getFirstSurface(leaf + 1));
   }
 
-  size_t onCloud = 0;
+  size_t onUnion = 0;
 
   for (const auto& p : spreadPoints<T>(600)) {
     const LeafRef<T>    leaf    = tape.closestLeaf(p);
@@ -238,14 +351,14 @@ TEMPLATE_TEST_CASE("Tape: closestSurface drills into a container leaf, numbering
       REQUIRE(sphere < spheres.size());
       CHECK_THAT(sphereDistance(spheres[sphere], p), withinAbsT(bruteForceDistance(spheres, p), tightMargin<T>()));
 
-      onCloud++;
+      onUnion++;
     }
     else {
       CHECK(surface.m_surface == tape.getFirstSurface(leaf.m_leaf));
     }
   }
 
-  CHECK(onCloud > 50U);
+  CHECK(onUnion > 50U);
 
   // A copy numbers them the same.
   Pool       other(hostMemoryResource());
@@ -253,6 +366,71 @@ TEMPLATE_TEST_CASE("Tape: closestSurface drills into a container leaf, numbering
 
   for (const auto& p : spreadPoints<T>(100)) {
     CHECK(copy.closestSurface(p).m_surface == tape.closestSurface(p).m_surface);
+  }
+}
+
+TEMPLATE_TEST_CASE("Tape: a cloud leaf is one surface, its sphere the part, labeled by face groups when given",
+                   "[SurfaceRef][Tape][SphereCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const auto spheres = randomSpheres<T>(60, 3U);
+
+  Pool pool(hostMemoryResource());
+
+  const auto cloud = SphereCloudBVH<T>::build(pool, spheres, 4);
+  const auto box   = BoxSDF<T>(Vec3(T(-1), T(-1), T(-1)), Vec3(T(9), T(9), T(9)));
+
+  // Sphere 7 is a group of its own, "marked"; the others are in no group.
+  FaceGroups groups;
+
+  groups.m_names = {"marked"};
+  groups.m_group.assign(spheres.size(), FaceGroups::None);
+  groups.m_group[7] = 0U;
+
+  // Leaves: the box 0, the cloud 1 (its spheres cut out of the box).
+  const Expr<T> expr = Difference(SurfaceLabel(box, "wall"), SurfaceLabel(SurfaceLabel(cloud, groups), "particles"));
+
+  const Tape<T, SphereCloudBVH<T>> tape(pool, expr);
+  const ExprIndex<T>               index(expr);
+
+  CHECK(tape.getNumSurfaces() == 2U);
+  CHECK(index.getNumSurfaces() == 2U);
+  CHECK(index.getNumPartsOfLeaf(1) == spheres.size());
+
+  const SurfaceLabelId particles = index.findSurfaceLabel("particles");
+  const SurfaceLabelId marked    = index.findSurfaceLabel("marked");
+
+  REQUIRE_FALSE(marked.isNone());
+
+  size_t onCloud = 0;
+
+  for (const auto& p : spreadPoints<T>(600)) {
+    const SurfaceRef<T> surface = tape.closestSurface(p);
+
+    if (surface.m_leaf != 1U) {
+      continue;
+    }
+
+    REQUIRE(surface.m_surface == 1U);
+    REQUIRE(surface.m_part < spheres.size());
+    CHECK_THAT(sphereDistance(spheres[surface.m_part], p),
+               withinAbsT(bruteForceDistance(spheres, p), tightMargin<T>()));
+    CHECK(surface.m_surfaceLabel == (surface.m_part == 7U ? marked : particles));
+
+    onCloud++;
+  }
+
+  CHECK(onCloud > 50U);
+
+  // The sphere's own surface, from just outside it: labeled by its group.
+  const Vec3 outside = spheres[7].m_center + Vec3(T(0), T(0), spheres[7].m_radius + T(0.01));
+
+  if (tape.closestSurface(outside).m_leaf == 1U) {
+    CHECK(tape.closestSurface(outside).m_part == 7U);
+    CHECK(tape.closestSurface(outside).m_surfaceLabel == marked);
   }
 }
 
@@ -294,29 +472,37 @@ TEMPLATE_TEST_CASE("Tape: closestSurface drills through a tape listed as a primi
 
   const auto cloud = Ball::build(pool, spheres, 4);
 
-  // The inner tape: a ball (surface 0) and the cloud (surfaces 1 to 40). The outer: a far box, then the inner.
+  // The inner tape: a ball (surface 0) and the cloud (surface 1, a sphere its part). The outer: a far box, then the
+  // inner.
   const Tape<T, Ball>          inner(pool, Union(SphereSDF<T>(Vec3(T(-5), T(4), T(4)), T(1)), toExpr(cloud)));
   const Tape<T, Tape<T, Ball>> outer(
     pool, Union(BoxSDF<T>(Vec3(T(20), T(20), T(20)), Vec3(T(21), T(21), T(21))), toExpr(inner)));
 
   static_assert(hasSurfaces<Tape<T, Ball>, T>);
 
-  CHECK(inner.getNumSurfaces() == 41U);
-  CHECK(outer.getNumSurfaces() == 42U);
+  CHECK(inner.getNumSurfaces() == 2U);
+  CHECK(outer.getNumSurfaces() == 3U);
+
+  size_t onCloud = 0;
 
   for (const auto& p : spreadPoints<T>(300)) {
     const SurfaceRef<T> surface = outer.closestSurface(p);
 
     REQUIRE(surface.m_surface != SurfaceRef<T>::None);
 
-    if (surface.m_surface >= 2U) {
-      CHECK_THAT(sphereDistance(spheres[surface.m_surface - 2U], p),
+    if (surface.m_surface == 2U) {
+      REQUIRE(surface.m_part < spheres.size());
+      CHECK_THAT(sphereDistance(spheres[surface.m_part], p),
                  withinAbsT(bruteForceDistance(spheres, p), tightMargin<T>()));
+
+      onCloud++;
     }
   }
+
+  CHECK(onCloud > 50U);
 }
 
-TEMPLATE_TEST_CASE("Tape: an empty collection names no surface", "[SurfaceRef][Tape]", EBGEOMETRY_TEST_PRECISIONS)
+TEMPLATE_TEST_CASE("Tape: an empty cloud is one surface, part 0", "[SurfaceRef][Tape]", EBGEOMETRY_TEST_PRECISIONS)
 {
   using T = TestType;
 
@@ -326,9 +512,11 @@ TEMPLATE_TEST_CASE("Tape: an empty collection names no surface", "[SurfaceRef][T
 
   const Tape<T, SphereCloudBVH<T>> tape(pool, toExpr(empty));
 
-  CHECK(empty.closestSurface(Vec3T<T>::zeros()).m_surface == SurfaceRef<T>::None);
-  CHECK(tape.getNumSurfaces() == 0U);
-  CHECK(tape.closestSurface(Vec3T<T>::zeros()).m_surface == SurfaceRef<T>::None);
+  CHECK(empty.getNumParts() == 0U);
+  CHECK(empty.closestPart(Vec3T<T>::zeros()) == 0U);
+  CHECK(tape.getNumSurfaces() == 1U);
+  CHECK(tape.closestSurface(Vec3T<T>::zeros()).m_surface == 0U);
+  CHECK(tape.closestSurface(Vec3T<T>::zeros()).m_part == 0U);
 }
 
 TEMPLATE_TEST_CASE("ExprIndex: rejects a surface or a leaf out of range", "[ExprIndex]", EBGEOMETRY_TEST_PRECISIONS)
@@ -363,13 +551,14 @@ TEMPLATE_TEST_CASE("SurfaceSelector and SurfaceInventory: every level of a surfa
 
   Pool pool(hostMemoryResource());
 
-  const auto cloud = SphereCloudBVH<T>::build(pool, spheres, 4);
-  const auto box   = BoxSDF<T>(Vec3(T(-1), T(-1), T(-1)), Vec3(T(9), T(9), T(9)));
-  const auto lid   = SphereSDF<T>(Vec3(T(4), T(4), T(12)), T(2));
+  const BVHUnion<T, 4, SphereSDF<T>> pebbles(pool, asShapes(spheres));
 
-  // Nodes: 0 the union, 1 the labeled translation, 2 the union below it, 3 the box, 4 the cloud, 5 the lid. Surfaces:
-  // the box 0, the spheres 1 to 60, the lid 61.
-  const Expr<T> expr = Union(SurfaceLabel(Translate(Union(box, cloud), Vec3(T(1), T(0), T(0))), "assembly"), lid);
+  const auto box = BoxSDF<T>(Vec3(T(-1), T(-1), T(-1)), Vec3(T(9), T(9), T(9)));
+  const auto lid = SphereSDF<T>(Vec3(T(4), T(4), T(12)), T(2));
+
+  // Nodes: 0 the union, 1 the labeled translation, 2 the union below it, 3 the box, 4 the BVH union of spheres, 5 the
+  // lid. Surfaces: the box 0, the spheres 1 to 60, the lid 61.
+  const Expr<T> expr = Union(SurfaceLabel(Translate(Union(box, pebbles), Vec3(T(1), T(0), T(0))), "assembly"), lid);
 
   const ExprIndex<T>     index(expr);
   const SurfaceInventory inventory(index);
@@ -379,7 +568,7 @@ TEMPLATE_TEST_CASE("SurfaceSelector and SurfaceInventory: every level of a surfa
 
   const SurfaceLabelId assembly = index.findSurfaceLabel("assembly");
 
-  // A sphere: itself (a member of the cloud), the cloud, the translated union (one level, the outermost node's, with
+  // A sphere: itself (a member of the BVH union), the BVH union, the translated union (one level, the outermost node's, with
   // its label), the whole object.
   const std::vector<SurfaceLevel> sphere = inventory.levelsOf(5);
 
