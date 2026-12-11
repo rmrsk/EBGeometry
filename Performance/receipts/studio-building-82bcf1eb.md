@@ -16,21 +16,21 @@ SPDX-License-Identifier: BSD-3-Clause
 version: 3
 side: host
 verdict: green
-base: a73a8681
+base: 454f96ee
 base-fingerprint: 23e233f08e5f111ea5395a1a9163475623f6658e
-head: 114451d2
+head: 6726d3af
 head-fingerprint: 82bcf1ebc8644ccbfd6959dcc86e00f94d24c2b2
 cases: 0
 rounds: 2
 reps: 3
-date: 2026-12-06
+date: 2026-12-11
 -->
 
 ## Host comparison: green
 
 **Accepted:** -
 
-`114451d2` against `a73a8681` (a73a8681a72bb02379f4d8ce7aa1ae9233f8157f), 2026-12-06.
+`6726d3af` against `454f96ee` (454f96ee63ebfb1e8eb4917687495c0401844860), 2026-12-11.
 
 ### Performance comparison
 
@@ -87,6 +87,92 @@ Reported, not judged: these flags do not enter the verdict. CPU time of each com
 | **all, in both** | 904.2 s | 904.1 s | -0.0% | 1635 MB | 1634 MB | -0.0% | ~ |
 
 
+The base's build was reused from the cache (the same code, compilers and settings); its build costs are those recorded when it was built.
+
+The head's build was reused from the cache (the same code, compilers and settings); its build costs are those recorded when it was built.
+
 These probes compiled to the same code on both sides and were not run (376 cases): BVH (6), BVHRefit (2), BVHUnion (12), BVHUnionMixed (4), ClosestPrimitive (6), ClosestSurface (8), ConnectedComponents (4), Domain (6), DomainObject (8), EBGrid (12), Fused (10), Mesh (12), MeshCSG (12), MeshClosestPoint (8), MeshIngest (8), MeshReconcile (4), MeshTape (16), PointCloud (40), PointCloudBVHBuild (2), PointCloudHashGridBuild (2), Profiles (8), QueryOrder (6), Ray (14), RayCSG (10), RayCrossing (16), RayParticles (10), RayShell (6), Regions (12), Render (6), RenderSection (2), ShapeFamilies (24), Shapes (20), SphereCloudBVH (6), SphereCloudRays (6), SphereContacts (2), SurfaceParts (12), Tape (20), TapeBVHUnion (4), Weld (10)
 
 <!-- END receipt host -->
+
+<!-- BEGIN receipt cuda -->
+<!--receipt
+version: 3
+side: cuda
+verdict: green
+base: 454f96ee
+base-fingerprint: 23e233f08e5f111ea5395a1a9163475623f6658e
+head: 6726d3af
+head-fingerprint: 82bcf1ebc8644ccbfd6959dcc86e00f94d24c2b2
+cases: 0
+rounds: 2
+reps: 3
+date: 2026-12-11
+-->
+
+## Device comparison (CUDA): green
+
+**Accepted:** -
+
+`6726d3af` against `454f96ee` (454f96ee63ebfb1e8eb4917687495c0401844860), 2026-12-11.
+
+### Performance comparison
+
+Every probe compiled to the same code on both sides; no case was run.
+
+### Build costs: Probe builds (Release)
+
+Machine: 16 cores, 24 hardware threads, 63 GB. Compiled on hardware threads 0,2,4,6,8,10,12,14 (one per fast core), 8 at a time.
+
+Reported, not judged: these flags do not enter the verdict. CPU time of each compile (user and system, every process the compiler ran) and its peak memory; minor at 10% more, MAJOR at 25% (and at least 2 s or 100 MB). Total CPU 5930.0 s → 5936.5 s (+0.1%), the largest peak 6160 MB → 6159 MB; 0 unit(s) flagged.
+
+| unit | CPU base | CPU head | change | peak base | peak head | change | flag |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `BVH` | 14.0 s | 14.1 s | +0.5% | 658 MB | 658 MB | +0.0% | ~ |
+| `BVHRefit` | 7.6 s | 7.5 s | -1.5% | 566 MB | 566 MB | -0.0% | ~ |
+| `BVHUnion` | 26.0 s | 26.3 s | +1.1% | 1082 MB | 1082 MB | +0.0% | ~ |
+| `BVHUnionMixed` | 11.8 s | 11.8 s | +0.1% | 676 MB | 676 MB | +0.0% | ~ |
+| `ClosestPrimitive` | 112.1 s | 113.2 s | +1.0% | 1526 MB | 1527 MB | +0.0% | ~ |
+| `ClosestSurface` | 145.6 s | 146.2 s | +0.4% | 1414 MB | 1414 MB | +0.0% | ~ |
+| `ConnectedComponents` | 22.6 s | 23.2 s | +2.5% | 1084 MB | 1084 MB | -0.0% | ~ |
+| `Domain` | 57.0 s | 56.1 s | -1.5% | 1131 MB | 1131 MB | -0.0% | ~ |
+| `DomainObject` | 54.3 s | 54.5 s | +0.3% | 1092 MB | 1092 MB | +0.0% | ~ |
+| `EBGrid` | 20.1 s | 20.8 s | +3.6% | 806 MB | 806 MB | -0.0% | ~ |
+| `Fused` | 54.6 s | 54.8 s | +0.5% | 1312 MB | 1312 MB | +0.0% | ~ |
+| `LaunchTuning` | 527.2 s | 525.6 s | -0.3% | 3542 MB | 3542 MB | +0.0% | ~ |
+| `Mesh` | 22.4 s | 22.8 s | +1.5% | 864 MB | 863 MB | -0.0% | ~ |
+| `MeshCSG` | 409.6 s | 409.1 s | -0.1% | 5369 MB | 5368 MB | -0.0% | ~ |
+| `MeshClosestPoint` | 19.9 s | 20.1 s | +1.0% | 816 MB | 816 MB | -0.0% | ~ |
+| `MeshIngest` | 11.2 s | 11.5 s | +3.0% | 590 MB | 590 MB | -0.0% | ~ |
+| `MeshReconcile` | 11.1 s | 10.9 s | -2.6% | 567 MB | 567 MB | +0.0% | ~ |
+| `MeshTape` | 778.1 s | 777.1 s | -0.1% | 6160 MB | 6159 MB | -0.0% | ~ |
+| `PointCloud` | 13.4 s | 13.3 s | -0.6% | 620 MB | 620 MB | -0.0% | ~ |
+| `PointCloudBVHBuild` | 7.9 s | 7.9 s | +0.5% | 566 MB | 566 MB | +0.0% | ~ |
+| `PointCloudHashGridBuild` | 7.2 s | 7.0 s | -2.3% | 566 MB | 566 MB | +0.0% | ~ |
+| `Profiles` | 11.5 s | 11.7 s | +2.5% | 566 MB | 566 MB | +0.0% | ~ |
+| `QueryOrder` | 16.8 s | 16.6 s | -1.5% | 747 MB | 747 MB | +0.0% | ~ |
+| `Ray` | 191.2 s | 189.0 s | -1.1% | 3454 MB | 3454 MB | +0.0% | ~ |
+| `RayCSG` | 219.1 s | 221.3 s | +1.0% | 3641 MB | 3641 MB | -0.0% | ~ |
+| `RayCrossing` | 456.2 s | 451.0 s | -1.1% | 3722 MB | 3722 MB | -0.0% | ~ |
+| `RayParticles` | 521.3 s | 525.4 s | +0.8% | 5252 MB | 5252 MB | -0.0% | ~ |
+| `RayShell` | 321.2 s | 320.3 s | -0.3% | 5014 MB | 5015 MB | +0.0% | ~ |
+| `Regions` | 365.4 s | 366.0 s | +0.2% | 3852 MB | 3852 MB | +0.0% | ~ |
+| `Render` | 265.7 s | 265.8 s | +0.0% | 5175 MB | 5175 MB | +0.0% | ~ |
+| `RenderSection` | 288.3 s | 287.3 s | -0.3% | 5708 MB | 5708 MB | -0.0% | ~ |
+| `ShapeFamilies` | 25.7 s | 24.9 s | -3.2% | 628 MB | 628 MB | +0.0% | ~ |
+| `Shapes` | 24.8 s | 24.5 s | -1.5% | 640 MB | 640 MB | +0.0% | ~ |
+| `SphereCloudBVH` | 9.5 s | 9.4 s | -1.4% | 566 MB | 566 MB | +0.0% | ~ |
+| `SphereCloudRays` | 177.1 s | 178.1 s | +0.5% | 3694 MB | 3695 MB | +0.0% | ~ |
+| `SphereContacts` | 8.6 s | 9.1 s | +6.5% | 566 MB | 566 MB | -0.0% | ~ |
+| `SurfaceParts` | 371.9 s | 377.0 s | +1.4% | 3985 MB | 3984 MB | -0.0% | ~ |
+| `Tape` | 60.7 s | 62.7 s | +3.3% | 1126 MB | 1126 MB | +0.0% | ~ |
+| `TapeBVHUnion` | 43.2 s | 44.8 s | +3.7% | 1066 MB | 1066 MB | -0.0% | ~ |
+| `Weld` | 218.0 s | 217.8 s | -0.1% | 3899 MB | 3899 MB | +0.0% | ~ |
+| **all, in both** | 5930.0 s | 5936.5 s | +0.1% | 6160 MB | 6159 MB | -0.0% | ~ |
+
+Device kernels: 246 in both, 0 changed (0 flagged: registers changed, spills grew, or the stack grew by more than 10% and 256 bytes), 0 new, 0 gone. Spills are bytes stored/loaded per thread.
+
+
+These probes compiled to the same code on both sides and were not run (458 cases): BVH (12), BVHRefit (2), BVHUnion (12), BVHUnionMixed (4), ClosestPrimitive (6), ClosestSurface (8), Domain (6), DomainObject (8), EBGrid (12), Fused (10), LaunchTuning (24), Mesh (8), MeshCSG (18), MeshClosestPoint (4), MeshReconcile (2), MeshTape (16), PointCloud (40), PointCloudBVHBuild (4), PointCloudHashGridBuild (4), Profiles (8), QueryOrder (6), Ray (28), RayCSG (20), RayCrossing (32), RayParticles (20), RayShell (12), Regions (12), Render (6), RenderSection (2), ShapeFamilies (24), Shapes (20), SphereCloudBVH (8), SphereCloudRays (12), SphereContacts (2), SurfaceParts (12), Tape (20), TapeBVHUnion (4), Weld (10)
+
+<!-- END receipt cuda -->
