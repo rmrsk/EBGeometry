@@ -1064,6 +1064,17 @@ struct Loaded
   std::vector<Render::DomainShape<RegionView<StudioTape>>> m_domains;
 };
 
+// A model open in a tab: for a tab not shown, its document, its writer (with its undo history), its camera, and the text
+// its model was last read from (its document's, or the last that read while that one does not). Only the shown model is
+// read: another tab's is read again when it is shown.
+struct Tab
+{
+  std::optional<Studio::Document>  m_document;
+  std::optional<Studio::Writer<T>> m_writer;
+  Render::Camera<T>                m_camera;
+  std::string                      m_readText;
+};
+
 // A display color (gamma-encoded, as a color picker and a hex code give it) as the linear RGB the renderer and the
 // view block's colors take.
 double
@@ -1141,7 +1152,8 @@ load(const std::string&                                  a_path,
 // includes read from disk. The model is read again whenever the text, a param or color being dragged, or another of
 // its files changes: the last good model stays on an error, which the title shows; the camera and what is shown stay
 // across a reload. The viewer's edits of a domain's surface groups are written into the text (see Writer.hpp), and
-// Ctrl+Z and Ctrl+Y undo and redo them. File > Open and New read another model into the same window.
+// Ctrl+Z and Ctrl+Y undo and redo them. File > Open and New read another model into a tab of its own, the model shown
+// kept in its tab, and read again when its tab is shown.
 // How a model's time in the window ended: the window closed, or the model closed (File > Close model), the window left
 // empty.
 enum class Ended
@@ -1263,6 +1275,50 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   writer.setStore(storeOf());
   writer.attach(*current->m_model);
+
+  // The models open: the shown one's tab holds nothing, its document being the session's and its writer this one.
+  std::vector<Tab> tabs(1);
+  size_t           active = 0;
+
+  // The tab whose model is read next (another tab shown), whether the shown tab is closed when it is, and whether it
+  // was asked for by opening its file.
+  std::optional<size_t> nextTab;
+  bool                  dropShown = false;
+  bool                  tabOpened = false;
+
+  const auto listTabs = [&]() {
+    session.m_tabs.clear();
+
+    for (size_t i = 0; i < tabs.size(); i++) {
+      const Studio::Document& document = (i == active) ? session.m_document : *tabs[i].m_document;
+
+      session.m_tabs.emplace_back(document.name(), document.modified());
+    }
+
+    session.m_tab = active;
+  };
+
+  listTabs();
+
+  // A name for a new model that no model open has.
+  const auto freeUntitled = [&]() {
+    for (int k = 1;; k++) {
+      const std::string name =
+        (k == 1) ? std::string(Studio::Document::Untitled) : "untitled" + std::to_string(k) + ".ebg";
+
+      bool taken = false;
+
+      for (size_t i = 0; i < tabs.size(); i++) {
+        const Studio::Document& document = (i == active) ? session.m_document : *tabs[i].m_document;
+
+        taken = taken || document.path() == name;
+      }
+
+      if (!taken) {
+        return name;
+      }
+    }
+  };
 
   // A param's value written into the text: the expression of its statement in the main file replaced.
   session.m_writeParam = [&session, &writer](const std::string& a_name, const std::string& a_value) -> std::string {
@@ -1591,7 +1647,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       writer.moveTo(document.path());
     }
 
-    if (session.m_request == Studio::Request::Close) {
+    // The last model closed: the window is left empty. Another tab's model is shown instead of one closed.
+    if (session.m_request == Studio::Request::Close && tabs.size() == 1U) {
       session.m_request = Studio::Request::None;
       closing           = true;
 
@@ -1600,24 +1657,83 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
     document.backupIfDue();
 
-    // Another file, or a new model, asked for: it replaces the document once it reads.
+    // Another tab shown, or a file opened or a new model in a tab of its own (a file open already: its tab shown).
     if (session.m_request != Studio::Request::None) {
+      const Studio::Request request = session.m_request;
+
+      session.m_request = Studio::Request::None;
+
+      std::optional<size_t> target;
+      bool                  drop = false;
+
+      if (request == Studio::Request::Close) {
+        target = (active > 0U) ? active - 1U : 1U;
+        drop   = true;
+      }
+      else if (request == Studio::Request::Switch) {
+        if (session.m_requestTab == active || session.m_requestTab >= tabs.size()) {
+          return false;
+        }
+
+        target = session.m_requestTab;
+      }
+      else if (request == Studio::Request::Open) {
+        for (size_t i = 0; i < tabs.size(); i++) {
+          const Studio::Document& open = (i == active) ? session.m_document : *tabs[i].m_document;
+
+          if (open.isFile(session.m_requestPath)) {
+            if (i == active) {
+              return false;
+            }
+
+            target = i;
+          }
+        }
+      }
+
+      session.m_liveParams.clear();
+      session.m_liveColors.clear();
+
+      // A build not yet read stays (the shown model leaves): only a build read in the same document is taken back.
+      built = false;
+
+      if (target.has_value()) {
+        // A tab's model is read from its text, else (its text does not read) from the text it last read, as it was
+        // shown when it was put away.
+        const Tab& tab = tabs[*target];
+
+        if (!readInto(*tab.m_document, "reading", {})) {
+          const std::string why = readError;
+
+          Studio::Document shown = *tab.m_document;
+
+          shown.setText(tab.m_readText);
+
+          if (!readInto(shown, nullptr, {})) {
+            return false;
+          }
+
+          note = why + " (showing the last good model)";
+        }
+
+        nextTab   = target;
+        dropShown = drop;
+        tabOpened = request == Studio::Request::Open;
+
+        return true;
+      }
+
       Studio::Document other;
       std::string      error;
 
-      const bool opened =
-        (session.m_request == Studio::Request::New) ? (other.blank(), true) : other.open(session.m_requestPath, error);
-
-      session.m_request = Studio::Request::None;
+      const bool opened = (request == Studio::Request::New) ? (other.blank(freeUntitled()), true)
+                                                            : other.open(session.m_requestPath, error);
 
       if (!opened) {
         note = error;
 
         return false;
       }
-
-      session.m_liveParams.clear();
-      session.m_liveColors.clear();
 
       if (!readInto(other, "reading", {})) {
         return false;
@@ -1758,8 +1874,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       break;
     }
 
-    // A model of another file (Open, New): the document replaced, and its own view shown.
-    const bool another = nextDocument.has_value();
+    // A model of another file (Open, New) or another tab's: the document replaced, and its own view shown.
+    const bool another = nextDocument.has_value() || nextTab.has_value();
 
     // R goes to the new model's own view: its view block's camera, or one fitted to its geometry, backed away when
     // the model no longer fits it. A view block the window cannot use (a value of the wrong type) is reported, and R
@@ -1794,9 +1910,16 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     auto nextMirror = Render::ViewerDetail::mirrorOf(*next->m_regions, *next->m_pool, next->m_domains);
     auto previous   = std::move(current);
 
-    current = std::move(next);
+    const bool              wasEmpty    = !previous->m_model->hasObject();
+    const std::string       shownText   = previous->m_text;
+    const Render::Camera<T> shownCamera = viewer.camera();
 
-    const bool wasEmpty = !previous->m_model->hasObject();
+    // A new model left as it started (nothing in it, nothing typed) gives its tab to the next file opened or made, and
+    // is closed when a file opened is shown in its own tab.
+    const bool untouched = wasEmpty && session.m_document.untitled() && !session.m_document.modified();
+    const bool drop      = dropShown || (untouched && nextTab.has_value() && tabOpened);
+
+    current = std::move(next);
 
     viewer.replace(
       *current->m_regions, nextMirror.m_shape.get(), current->m_names, current->m_domains, nextMirror.m_domains, home);
@@ -1812,18 +1935,71 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     stamps = current->m_stamps;
 
     if (another) {
-      session.m_document = std::move(*nextDocument);
-      session.m_backup   = session.m_document.leftBackup();
+      // The shown model put away in its tab (its unsaved text backed up now: it is not looked at while away), unless
+      // it is closed, or a new model left as it started.
+      Tab shownTab;
+
+      if (!drop && !(untouched && !nextTab.has_value())) {
+        session.m_document.backup();
+
+        shownTab.m_document = std::move(session.m_document);
+        shownTab.m_writer   = std::move(writer);
+        shownTab.m_camera   = shownCamera;
+        shownTab.m_readText = shownText;
+      }
+
+      if (nextTab.has_value()) {
+        size_t to  = *nextTab;
+        Tab&   tab = tabs[to];
+
+        session.m_document = std::move(*tab.m_document);
+        session.m_backup.reset();
+        writer = std::move(*tab.m_writer);
+
+        writer.clearNote();
+
+        viewer.setCamera(tab.m_camera);
+
+        tab = Tab();
+
+        if (drop) {
+          tabs.erase(tabs.begin() + std::ptrdiff_t(active));
+
+          to = (to > active) ? to - 1U : to;
+        }
+        else {
+          tabs[active] = std::move(shownTab);
+        }
+
+        active = to;
+      }
+      else {
+        session.m_document = std::move(*nextDocument);
+        session.m_backup   = session.m_document.leftBackup();
+
+        writer = Studio::Writer<T>(session.m_document.path());
+
+        writer.setStore(storeOf());
+        viewer.setCamera(home);
+
+        if (shownTab.m_document.has_value()) {
+          tabs[active] = std::move(shownTab);
+
+          tabs.emplace_back();
+
+          active = tabs.size() - 1U;
+        }
+      }
 
       nextDocument.reset();
+      nextTab.reset();
 
-      readText = session.m_document.generation();
-      readLive = session.m_live;
+      dropShown = false;
+      tabOpened = false;
+      readText  = session.m_document.generation();
+      readLive  = session.m_live;
 
-      writer = Studio::Writer<T>(session.m_document.path());
-
-      writer.setStore(storeOf());
-      viewer.setCamera(home);
+      listTabs();
     }
 
     panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
