@@ -6,6 +6,7 @@
 #include "Document.hpp"
 #include "EBGeometry.hpp"
 #include "Source/EBGeometry_Language.hpp"
+#include "Source/EBGeometry_LanguageEdit.hpp"
 #include "Writer.hpp"
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
@@ -28,6 +29,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel5)
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -576,7 +578,7 @@ params(const Options& a_options, Pool& a_pool)
       std::cout << (i > 0 ? ",\n " : "\n ") << "{\"name\": " << json(p.m_name) << ", \"value\": " << json(p.m_value)
                 << ", \"type\": " << json(p.m_type) << ", \"file\": " << json(p.m_span.m_file)
                 << ", \"line\": " << p.m_span.m_line << ", \"overridden\": " << (p.m_overridden ? "true" : "false")
-                << "}";
+                << ", \"group\": " << json(p.m_group) << ", \"description\": " << json(p.m_description) << "}";
     }
 
     std::cout << (model.params().empty() ? "]\n" : "\n]\n");
@@ -584,9 +586,27 @@ params(const Options& a_options, Pool& a_pool)
     return 0;
   }
 
+  // By group, in the order the groups first appear; each param with its description.
+  std::vector<std::string> groups;
+
   for (const Language::Param& p : model.params()) {
-    std::cout << p.m_name << " = " << p.m_value << "  (" << p.m_type << ", " << p.m_span.m_file << ":"
-              << p.m_span.m_line << (p.m_overridden ? ", overridden" : "") << ")\n";
+    if (std::find(groups.begin(), groups.end(), p.m_group) == groups.end()) {
+      groups.push_back(p.m_group);
+    }
+  }
+
+  for (const std::string& group : groups) {
+    if (!group.empty()) {
+      std::cout << "# " << group << "\n";
+    }
+
+    for (const Language::Param& p : model.params()) {
+      if (p.m_group == group) {
+        std::cout << p.m_name << " = " << p.m_value << "  (" << p.m_type << ", " << p.m_span.m_file << ":"
+                  << p.m_span.m_line << (p.m_overridden ? ", overridden" : "") << ")"
+                  << (p.m_description.empty() ? "" : "  " + p.m_description) << "\n";
+      }
+    }
   }
 
   return 0;
@@ -929,6 +949,19 @@ watched(const std::string& a_model, std::vector<std::string> a_files)
   return a_files;
 }
 
+// What the window shows of a model: its object; for an empty model, a shape with no surface (two spheres apart, met
+// with each other), since the viewer, the tape and the view of regions need one.
+Expr<T>
+shownObject(const Language::Model<T>& a_model)
+{
+  if (a_model.hasObject()) {
+    return a_model.object();
+  }
+
+  return Intersection(SphereSDF<T>(Vec3T<T>(T(-0.6), T(0), T(0)), T(0.5)),
+                      SphereSDF<T>(Vec3T<T>(T(0.6), T(0), T(0)), T(0.5)));
+}
+
 // A model read, with what the viewer shows of it: everything lives in the model's own pool.
 // What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
 // where it is written), its files, its number of regions and its params.
@@ -938,14 +971,16 @@ panesOf(const Language::Model<T>& a_model,
         const Studio::Session&    a_session,
         const Options&            a_options)
 {
-  const ExprIndex<T> index(a_model.object());
+  const ExprIndex<T> index(shownObject(a_model));
 
   Studio::ModelPanes panes;
 
-  panes.m_tree.resize(index.getNumNodes());
+  // An empty model has no tree and no regions.
+  panes.m_tree.resize(a_model.hasObject() ? index.getNumNodes() : 0U);
+  panes.m_empty      = !a_model.hasObject();
   panes.m_name       = a_session.m_document.name();
   panes.m_files      = a_model.files();
-  panes.m_numRegions = a_numRegions;
+  panes.m_numRegions = a_model.hasObject() ? a_numRegions : 1U;
 
   // The view block's units, a string; any other value is passed over with a word.
   try {
@@ -967,11 +1002,17 @@ panesOf(const Language::Model<T>& a_model,
     item.m_file  = param.m_span.m_file;
     item.m_editable =
       a_session.m_document.isFile(param.m_span.m_file) && a_options.m_overrides.count(param.m_name) == 0;
+    item.m_group       = param.m_group;
+    item.m_description = param.m_description;
+
+    for (const Language::Span& use : Language::usesOf(a_model, param.m_name)) {
+      item.m_uses.emplace_back(use.m_file, use.m_line);
+    }
 
     panes.m_params.push_back(item);
   }
 
-  for (uint32_t n = 0; n < index.getNumNodes(); n++) {
+  for (uint32_t n = 0; n < panes.m_tree.size(); n++) {
     const auto&       node = index.getNode(n);
     Studio::TreeNode& item = panes.m_tree[n];
 
@@ -989,6 +1030,17 @@ panesOf(const Language::Model<T>& a_model,
       item.m_end   = site->m_span.m_end;
       item.m_line  = site->m_span.m_line;
     }
+
+    if (const auto call = Language::argumentsOf(a_model, n)) {
+      const Language::BuiltinSpec& spec = *Language::builtin(call->m_builtin);
+
+      item.m_call = call->m_builtin;
+
+      for (size_t i = 0; i < spec.m_args.size(); i++) {
+        item.m_args.push_back(
+          Studio::ArgField{spec.m_args[i].m_name, spec.m_args[i].m_kind, spec.m_args[i].m_optional, call->m_values[i]});
+      }
+    }
   }
 
   return panes;
@@ -998,10 +1050,14 @@ struct Loaded
 {
   std::unique_ptr<Pool>                   m_pool;
   std::unique_ptr<Language::Model<T>>     m_model;
+  std::optional<Expr<T>>                  m_shown;
   std::unique_ptr<StudioTape>             m_tape;
   std::unique_ptr<RegionView<StudioTape>> m_regions;
   RegionNames                             m_names;
   Stamps                                  m_stamps;
+
+  // The main file's text the model was read from: the text the model's spans index.
+  std::string m_text;
 
   // Each domain's own object, compiled, for the viewer's cost views of a domain shown alone.
   std::vector<std::unique_ptr<StudioTape>>                 m_domainTapes;
@@ -1028,6 +1084,8 @@ load(const std::string&                                  a_path,
 {
   auto loaded = std::make_unique<Loaded>();
 
+  loaded->m_text = a_text;
+
   // A model the language reads can still exceed what the tape takes (its call depth, its stack): an error, not the end
   // of the viewer.
   const ThrowOnRequire checks;
@@ -1035,10 +1093,11 @@ load(const std::string&                                  a_path,
   loaded->m_pool = std::make_unique<Pool>(hostMemoryResource());
   loaded->m_model =
     std::make_unique<Language::Model<T>>(Language::parse<T>(a_text, a_path, *loaded->m_pool, a_overrides));
-  loaded->m_tape =
-    std::make_unique<StudioTape>(*loaded->m_pool, loaded->m_model->object(), loaded->m_model->tapeOptions());
+  loaded->m_shown   = shownObject(*loaded->m_model);
+  loaded->m_tape    = std::make_unique<StudioTape>(*loaded->m_pool, *loaded->m_shown, loaded->m_model->tapeOptions());
   loaded->m_regions = std::make_unique<RegionView<StudioTape>>(*loaded->m_tape);
-  loaded->m_names   = loaded->m_model->names();
+  loaded->m_names =
+    loaded->m_model->hasObject() ? loaded->m_model->names() : RegionNames(ExprIndex<T>(*loaded->m_shown));
 
   for (const auto& [name, color] : a_colors) {
     loaded->m_names.setColor(name, Vec3T<double>(linearOf(color[0]), linearOf(color[1]), linearOf(color[2])));
@@ -1136,8 +1195,12 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
     std::cout << " done in " << std::fixed << std::setprecision(2)
               << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << " s ("
-              << loaded->m_model->files().size() + 1U << " file(s), " << loaded->m_model->index().getNumRegions()
-              << " regions, " << loaded->m_model->index().getNumLeaves() << " shapes)" << std::endl;
+              << loaded->m_model->files().size() + 1U << " file(s), "
+              << (loaded->m_model->hasObject()
+                    ? std::to_string(loaded->m_model->index().getNumRegions()) + " regions, " +
+                        std::to_string(loaded->m_model->index().getNumLeaves()) + " shapes)"
+                    : std::string("empty: no object yet)"))
+              << std::endl;
 
     return loaded;
   };
@@ -1287,6 +1350,147 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     return writer.write({edit}) ? std::string() : writer.note();
   };
 
+  // A change the window asks for, built into the text from the model as it was read (the edits of
+  // EBGeometry_LanguageEdit.hpp), as one step undo takes back.
+  // Whether the text was last changed by a build: a change that leaves the model unreadable is then undone.
+  bool built = false;
+
+  session.m_build = [&current, &session, &writer, &built](const Studio::Build& a_build) -> std::string {
+    using Action = Studio::Build::Action;
+
+    // The edits are made from the model's spans, which index the text it was read from: a model shown while the text
+    // does not read, or before a change to it reads, would put them in the wrong places.
+    if (current->m_text != session.m_document.text()) {
+      return std::string("the text has changed since the model was last read: the change can be made once it reads ") +
+             "again (an error in it is shown in Messages)";
+    }
+
+    const Language::Model<T>& model = *current->m_model;
+
+    std::vector<Language::TextEdit> edits;
+    std::string                     refusal;
+
+    switch (a_build.m_action) {
+    case Action::SetArgument: {
+      if (const auto edit = Language::setArgument(model, a_build.m_node, a_build.m_name, a_build.m_value)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the call making that node takes no '" + a_build.m_name + "'";
+
+      break;
+    }
+    case Action::AddShape: {
+      edits   = Language::addShape(model, a_build.m_value, a_build.m_name, a_build.m_node);
+      refusal = "'" + a_build.m_name + "' cannot name a new shape: it is a value's or a region's already, a word of " +
+                "the language, or not a name";
+
+      break;
+    }
+    case Action::Wrap: {
+      edits   = Language::wrap(model, a_build.m_node, a_build.m_name, a_build.m_arguments);
+      refusal = "no call of the text makes that node";
+
+      break;
+    }
+    case Action::Remove: {
+      edits   = Language::remove(model, a_build.m_node);
+      refusal = "that node is not taken out: it is the object, an overlay's last region, the shape a difference "
+                "removes from, or an operand of a combination written as a method (a.union(b))";
+
+      break;
+    }
+    case Action::Rename: {
+      using Renamed = Studio::Build::Renamed;
+
+      const Language::NameKind kind = (a_build.m_rename == Renamed::Region)     ? Language::NameKind::Region
+                                      : (a_build.m_rename == Renamed::Material) ? Language::NameKind::Material
+                                      : (a_build.m_rename == Renamed::Param)    ? Language::NameKind::Param
+                                                                                : Language::NameKind::SurfaceGroup;
+
+      // A name is one word: letters, digits and underscores, not starting with a digit.
+      const std::string& to   = a_build.m_value;
+      const bool         word = !to.empty() && std::isdigit(static_cast<unsigned char>(to.front())) == 0 &&
+                        std::all_of(to.begin(), to.end(), [](const char c) {
+                          return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+                        });
+
+      if (!word) {
+        refusal = "'" + a_build.m_name + "' is not renamed '" + to +
+                  "': a name is one word of letters, digits and underscores, not starting with a digit";
+
+        break;
+      }
+
+      edits   = Language::rename(model, kind, a_build.m_name, to);
+      refusal = "'" + a_build.m_name + "' is not renamed '" + to + "': the new name is taken or a word of the " +
+                "language, or the model's files do not write the old one";
+
+      break;
+    }
+    case Action::AddParam: {
+      if (const auto edit = Language::addParam(model, a_build.m_name, a_build.m_value, a_build.m_group)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "'" + a_build.m_name + "' cannot name a new param: it is a value's or a region's already, a word of " +
+                "the language, or not a name";
+
+      break;
+    }
+    case Action::RemoveParam: {
+      if (const auto edit = Language::removeParam(model, a_build.m_name)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the param '" + a_build.m_name + "' is read in the model, or written in no file of it";
+
+      break;
+    }
+    case Action::MakeParam: {
+      // The param, and the argument reading it: one step.
+      const auto param    = Language::addParam(model, a_build.m_param, a_build.m_value, a_build.m_group);
+      const auto argument = Language::setArgument(model, a_build.m_node, a_build.m_name, a_build.m_param);
+
+      if (param.has_value() && argument.has_value()) {
+        edits = {*param, *argument};
+      }
+
+      refusal = "'" + a_build.m_param + "' cannot name a new param: it is a value's or a region's already, a word of " +
+                "the language, or not a name";
+
+      break;
+    }
+    case Action::MakeRegions: {
+      if (const auto edit = Language::makeRegions(model)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the model has no object, or its object is made of regions already";
+
+      break;
+    }
+    }
+
+    if (edits.empty()) {
+      return refusal;
+    }
+
+    std::vector<Studio::Edit> written;
+
+    for (const Language::TextEdit& edit : edits) {
+      written.push_back(Studio::Edit{edit.m_file, edit.m_begin, edit.m_end, edit.m_text});
+    }
+
+    if (!writer.write(written)) {
+      return writer.note();
+    }
+
+    built = true;
+
+    return std::string();
+  };
+
   Render::ViewerDetail::Hooks<T> hooks;
 
   hooks.m_note   = [&note, &writer]() { return note.empty() ? writer.note() : note; };
@@ -1327,7 +1531,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   };
 
   // The exploded view (Ctrl + E) moves the regions by the model's own boxes.
-  hooks.m_regionBoxes = [&current]() { return Render::ViewerDetail::regionBoxes(current->m_model->object()); };
+  hooks.m_regionBoxes = [&current]() { return Render::ViewerDetail::regionBoxes(*current->m_shown); };
 
   // C prints the view as a view block too, to paste into the model.
   hooks.m_viewText = [&current](const Render::Camera<T>& a_camera, const Render::Settings<T>& a_settings) {
@@ -1350,6 +1554,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   // Read a document into next: true when read; else the reason in the note, and the last good model stays. a_files:
   // the files to watch besides the document's and those its text includes (the last good model's, when it is the same
   // document), stamped before the read, so that the next change is seen whatever this read gives.
+  // Why the last read failed.
+  std::string readError;
+
   const auto readInto = [&](const Studio::Document& a_document, const char* a_what, std::vector<std::string> a_files) {
     stamps = stampsOf(watched(a_document.path(), std::move(a_files)));
 
@@ -1361,12 +1568,14 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     } catch (const Language::Error& e) {
       std::cerr << e.what() << "\n";
 
-      note = e.diagnostics().front().str() + " (showing the last good model)";
+      readError = e.diagnostics().front().str();
     } catch (const RequireError& e) {
       std::cerr << e.what() << "\n";
 
-      note = std::string(e.what()) + " (showing the last good model)";
+      readError = e.what();
     }
+
+    note = readError + " (showing the last good model)";
 
     return false;
   };
@@ -1456,7 +1665,19 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       files.push_back(file);
     }
 
-    return readInto(document, fromDisk ? "reloading" : nullptr, files);
+    const bool read = readInto(document, fromDisk ? "reloading" : nullptr, files);
+
+    // A build that leaves the model unreadable (an argument naming no param, say) is taken back, so that the text stays
+    // one the model is read from and the next build has spans to edit.
+    if (built) {
+      built = false;
+
+      if (!read && !fromDisk && writer.undo()) {
+        note = "not changed: " + readError;
+      }
+    }
+
+    return read;
   };
 
   Render::Camera<T>   camera;
@@ -1575,11 +1796,19 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
     current = std::move(next);
 
+    const bool wasEmpty = !previous->m_model->hasObject();
+
     viewer.replace(
       *current->m_regions, nextMirror.m_shape.get(), current->m_names, current->m_domains, nextMirror.m_domains, home);
 
     mirror = std::move(nextMirror);
     previous.reset();
+
+    // A model's first shape: the camera goes to it (an empty model's camera looks at nothing in particular).
+    if (wasEmpty && current->m_model->hasObject()) {
+      viewer.key(Render::Key::R, Render::Modifiers());
+    }
+
     stamps = current->m_stamps;
 
     if (another) {

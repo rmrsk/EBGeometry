@@ -535,16 +535,20 @@ jobs:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]
     name: Release build (full test + example suite)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The timeout leaves room for a slow runner, and for building Catch2 when no cached build is restored.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      # A change to Tests/CMakeLists.txt (a new test) changes the key; the last Catch2 build is restored
+      # instead, since a job that runs out of time saves no cache, and every rerun would miss it again.
       - name: Cache Catch2 build
         uses: actions/cache@v6
         with:
           path: build/release-test/_deps
           key: ${{ runner.os }}-catch2-default-${{ hashFiles('Tests/CMakeLists.txt') }}
+          restore-keys: ${{ runner.os }}-catch2-default-
       - name: Configure (release-test preset)
         run: cmake --preset release-test -DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON
       - name: Build
