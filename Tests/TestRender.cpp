@@ -558,6 +558,12 @@ TEST_CASE("Render: rejects an image without pixels, bad supersampling, a degener
      "Render::Renderer: the opacity of the removed side must be from 0 to 1 (1.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_isoSpacing = T(-1); },
      "Render::Renderer: the iso-line spacing must not be negative (-1)"},
+    {[](auto& a_settings, auto&) { a_settings.m_gridSpacing = T(-1); },
+     "Render::Renderer: the grid's spacing must not be negative (-1)"},
+    {[](auto& a_settings, auto&) { a_settings.m_gridOpacity = T(1.5); },
+     "Render::Renderer: the grid's opacity must be from 0 to 1 (1.5)"},
+    {[](auto& a_settings, auto&) { a_settings.m_gridWidth = T(0); },
+     "Render::Renderer: the grid's width must be positive (0)"},
     {[](auto& a_settings, auto&) { a_settings.m_volumeOpacity = T(1.5); },
      "Render::Renderer: the x-ray's and the fill's opacities must be from 0 to 1 (0.25, 1.5)"},
   };

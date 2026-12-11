@@ -654,6 +654,31 @@ struct Settings
   bool m_isoSecondary = false;
 
   /**
+   * @brief Spacing of grid lines drawn on the section plane where it is drawn (its cut and its sheet), within the shape's
+   * box, as the lines of equal distance are: hidden where the scene is in front (0: none). Lines at whole multiples of
+   * the spacing in the plane's own coordinates: along the two directions sectionAxes() gives, from the scene's origin
+   * moved onto the plane (the scene's coordinates, for a plane across an axis). Every fifth line is stronger, every
+   * tenth stronger still.
+   */
+  T m_gridSpacing = T(0);
+
+  /**
+   * @brief The grid lines' color (linear RGB).
+   */
+  Vec3T<T> m_gridColor = Vec3T<T>(T(0.01), T(0.01), T(0.01));
+
+  /**
+   * @brief The strongest grid lines' opacity, from 0 to 1 (every fifth line at two thirds of it, the others at a
+   * third).
+   */
+  T m_gridOpacity = T(0.7);
+
+  /**
+   * @brief The grid lines' width in pixels (the stronger ones a little wider).
+   */
+  T m_gridWidth = T(1);
+
+  /**
    * @brief Opacity of the section plane where it lies outside the shape, within the shape's box: a frosted
    * sheet that shows where the plane is, edged by a line where it meets the box (0: none, 1: opaque).
    */
@@ -786,6 +811,20 @@ struct Settings
   inline bool
   hidesAny() const noexcept;
 };
+
+/**
+ * @brief The section plane's grid directions (Settings::m_gridSpacing): two unit directions square to the plane's
+ * normal and to each other, the scene's axes for a plane across one (x and y across z, z and y across x, x and z
+ * across y, up to sign). A front end drawing rulers or reading out the plane's coordinates uses the same ones.
+ * @tparam T Floating-point precision.
+ * @param[in]  a_normal The plane's normal (any length but zero).
+ * @param[out] a_u      The first direction.
+ * @param[out] a_v      The second.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline void
+sectionAxes(const Vec3T<T>& a_normal, Vec3T<T>& a_u, Vec3T<T>& a_v) noexcept;
 
 /**
  * @brief Set the backdrop and the floor to a named look.

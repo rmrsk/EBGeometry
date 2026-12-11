@@ -679,3 +679,109 @@ TEMPLATE_TEST_CASE("Render: on every look, the section plane's lines of equal di
     CHECK(changes[changes.size() / 2] > 90);
   }
 }
+
+TEMPLATE_TEST_CASE(
+  "Render: the section plane's grid lines fall at whole multiples of the spacing, within the shape's box",
+  "[Render]",
+  EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // A cube cut across z through its middle, seen from the front: the cut face fills a square, and the grid is drawn on
+  // it and nowhere else.
+  const BoxSDF<T> cube(Vec3(T(-1), T(-1), T(-1)), Vec3(T(1), T(1), T(1)));
+
+  constexpr uint32_t size = 64;
+
+  const auto camera = Render::Camera<T>::fit(cube.computeBoundingVolume(), Render::View::Front);
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_section       = true;
+  settings.m_sectionNormal = Vec3(T(0), T(0), T(1));
+  settings.m_contourWidth  = T(0);
+
+  Render::Image without;
+  Render::Image with;
+
+  (void)Render::Renderer<T>(settings).render(cube, camera, without);
+
+  settings.m_gridSpacing = T(0.5);
+  settings.m_gridOpacity = T(1);
+  settings.m_gridWidth   = T(1.5);
+
+  (void)Render::Renderer<T>(settings).render(cube, camera, with);
+
+  // Each pixel the grid changed: where its ray meets the plane, a line is within a pixel and a half on the plane, and
+  // the point is in the cube's box.
+  Vec3T<T> forward;
+  Vec3T<T> right;
+  Vec3T<T> up;
+
+  camera.frame(forward, right, up);
+
+  const Vec3 eye   = camera.eye();
+  const T    pixel = T(2) * std::tan(T(0.5) * camera.m_fieldOfView * pi<T> / T(180)) * std::abs(eye[2]) / T(size);
+
+  uint32_t changed = 0;
+
+  for (uint32_t row = 0; row < size; row++) {
+    for (uint32_t column = 0; column < size; column++) {
+      const size_t i = size_t(row) * size + column;
+
+      if (with.m_pixels[i] == without.m_pixels[i]) {
+        continue;
+      }
+
+      changed++;
+
+      const Vec3 d = pixelRay(camera, size, column, row);
+      const Vec3 p = eye - (eye[2] / d[2]) * d;
+
+      const T offX = std::abs(p[0] / T(0.5) - std::round(p[0] / T(0.5))) * T(0.5);
+      const T offY = std::abs(p[1] / T(0.5) - std::round(p[1] / T(0.5))) * T(0.5);
+
+      INFO("pixel " << column << ", " << row << " at " << p);
+      CHECK(Math::min(offX, offY) < T(1.5) * pixel);
+      CHECK(std::abs(p[0]) < T(1) + pixel);
+      CHECK(std::abs(p[1]) < T(1) + pixel);
+    }
+  }
+
+  CHECK(changed > size);
+}
+
+TEMPLATE_TEST_CASE("Render: sectionAxes() gives the scene's axes for a plane across one, and square directions for any",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  Vec3 u;
+  Vec3 v;
+
+  // Across z: x and y; across x: z and y; across y: x and z (up to sign).
+  Render::sectionAxes(Vec3(T(0), T(0), T(2)), u, v);
+  CHECK(std::abs(u[0]) == T(1));
+  CHECK(std::abs(v[1]) == T(1));
+
+  Render::sectionAxes(Vec3(T(-1), T(0), T(0)), u, v);
+  CHECK(std::abs(u[2]) == T(1));
+  CHECK(std::abs(v[1]) == T(1));
+
+  Render::sectionAxes(Vec3(T(0), T(1), T(0)), u, v);
+  CHECK(std::abs(u[0]) == T(1));
+  CHECK(std::abs(v[2]) == T(1));
+
+  // At an angle: unit, square to each other and to the normal.
+  const Vec3 n = Vec3(T(1), T(2), T(-0.5));
+
+  Render::sectionAxes(n, u, v);
+  CHECK_THAT(u.length(), withinAbsT<T>(T(1), looseMargin<T>()));
+  CHECK_THAT(v.length(), withinAbsT<T>(T(1), looseMargin<T>()));
+  CHECK_THAT(dot(u, v), withinAbsT<T>(T(0), looseMargin<T>()));
+  CHECK_THAT(dot(u, n), withinAbsT<T>(T(0), looseMargin<T>()));
+  CHECK_THAT(dot(v, n), withinAbsT<T>(T(0), looseMargin<T>()));
+}

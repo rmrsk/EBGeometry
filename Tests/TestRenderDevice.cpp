@@ -77,6 +77,68 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host render", "[Render
   CHECK(std::abs(double(hostStats.m_hits) - double(deviceStats.m_hits)) <= double(hostStats.m_rays) / 100);
 }
 
+TEMPLATE_TEST_CASE("Render: the device draws the section plane's grid lines as the host does, across an axis and at an "
+                   "angle",
+                   "[Render][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  Pool pool(hostMemoryResource());
+
+  const Tape<T> tape(pool, BoxSDF<T>(-Vec3::ones(), Vec3::ones()));
+
+  pool.freeze();
+
+  const Pool    devicePool = Pool::mirror(pool, deviceTestResource());
+  const Tape<T> view       = tape.rebasedView(devicePool);
+  const auto    camera     = Render::Camera<T>::fit(tape.computeBoundingVolume());
+
+  for (const Vec3& normal : {Vec3(T(0), T(0), T(1)), Vec3(T(1), T(2), T(2))}) {
+    Render::Settings<T> settings;
+
+    settings.m_width         = 48;
+    settings.m_height        = 32;
+    settings.m_section       = true;
+    settings.m_sectionNormal = normal;
+    settings.m_gridSpacing   = T(0.25);
+    settings.m_gridOpacity   = T(1);
+    settings.m_gridWidth     = T(1.5);
+
+    const Render::Renderer<T> renderer(settings);
+
+    Render::Image host;
+    Render::Image device;
+
+    (void)renderer.render(tape, camera, host);
+    (void)renderer.renderOnDevice(view, camera, device);
+
+    REQUIRE(host.m_pixels.size() == device.m_pixels.size());
+
+    // A line's edge may fall on the other side of a pixel's center after a different rounding, so a few may differ.
+    size_t different = 0;
+
+    for (size_t i = 0; i < host.m_pixels.size(); i++) {
+      const Channels a = channels(host.m_pixels[i]);
+      const Channels b = channels(device.m_pixels[i]);
+
+      if (std::abs(a.r - b.r) > 3 || std::abs(a.g - b.g) > 3 || std::abs(a.b - b.b) > 3) {
+        different++;
+      }
+    }
+
+    INFO("normal " << normal);
+    CHECK(different <= host.m_pixels.size() / 50);
+  }
+}
+
 TEMPLATE_TEST_CASE("Render: the device render of a view of regions matches the host's: cut, filled, translucent",
                    "[Render][gpu]",
                    EBGEOMETRY_TEST_PRECISIONS)

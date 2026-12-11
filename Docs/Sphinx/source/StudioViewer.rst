@@ -35,6 +35,20 @@ pixel; the theme, the text size, the panes' sizes and the render choices are kep
 ``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
 asks (a name to give, say) opens a dialog.
 
+The section plane
+-----------------
+
+The *Section plane* tab cuts the model with a plane: across x, y or z, or at any angle (its two angles, or its normal
+and a point typed in), through the point last picked, along the picked surface's normal, or facing the camera. The
+cut's face, the sheet the plane is drawn on and the lines of equal distance to the surface each take a color; the
+slice view (Z) looks at the plane straight on.
+
+*Grid lines and rulers* draws grid lines on the plane, within the scene's box, hidden where the scene is in front of
+them as the lines of equal distance are: their color and opacity, their width, and their spacing, typed or (*Auto*)
+following the zoom, every fifth line darker and every tenth darker still. Rulers along the frame's top and left edges
+number them wherever the plane is, and the point under the cursor is read out in the scene's coordinates, in the
+units the model's ``view`` block names (``units = "mm"``). It is how to check that a model sits where it should.
+
 Editing the files
 -----------------
 

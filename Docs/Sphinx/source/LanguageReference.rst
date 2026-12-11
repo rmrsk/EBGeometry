@@ -129,6 +129,9 @@ The view block
      - a plain background of that color, each component from 0 to 1, instead of the look's backdrop (its floor kept)
    * - ``floor = false``
      - no floor under the object
+   * - ``units = "mm"``
+     - the length a model's numbers are in, as a viewer labels its rulers and readouts; the language itself has no
+       units, and nothing is scaled by it
    * - ``color.NAME = (r, g, b)``
      - the color of a name, each component from 0 to 1: a material's, a region's, a surface label's or a
        surface group's, used when the viewer colors by that kind of name; colored by region, a region without

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -59,7 +60,8 @@ struct ParamItem
 
 // What the window shows of a model besides the viewer: its file's name (the window's title), its CSG tree, the files it
 // is read from (the document's own
-// first; the meshes among them are left out of the source pane), its number of regions and its params.
+// first; the meshes among them are left out of the source pane), its number of regions, its params and the units its
+// view block names ("" for none).
 struct ModelPanes
 {
   std::string              m_name;
@@ -67,6 +69,23 @@ struct ModelPanes
   std::vector<std::string> m_files;
   uint32_t                 m_numRegions = 0;
   std::vector<ParamItem>   m_params;
+  std::string              m_units;
+
+  // The scene's box, which the grid lines on the section plane stay inside.
+  EBGeometry::Vec3T<double> m_boxLow  = EBGeometry::Vec3T<double>::zeros();
+  EBGeometry::Vec3T<double> m_boxHigh = EBGeometry::Vec3T<double>::zeros();
+};
+
+// How the grid lines on the section plane are drawn: on or off, their color and opacity, their width in screen units,
+// and their spacing in the model's units, set by hand or (auto) following the zoom; the spacing in use.
+struct GridStyle
+{
+  bool   m_on       = false;
+  float  m_color[4] = {0.12F, 0.12F, 0.12F, 0.7F};
+  float  m_width    = 1.0F;
+  bool   m_auto     = true;
+  double m_spacing  = 1.0;
+  double m_used     = 1.0;
 };
 
 // A text file of the model, as the source pane shows it: its lines, and where each starts.
@@ -555,7 +574,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 // The section plane: where, which side, the other side drawn, the lines of equal distance, the fills.
 template <class S>
 void
-sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
+sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
 {
   using namespace EBGeometry;
   using T       = ShapePrecision<S>;
@@ -565,11 +584,125 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
   bool moved = false;
 
+  // The grid lines: their color (a wheel, RGB, HSV, hex or CMYK, and an opacity), width and spacing.
+  ImGui::Checkbox("Grid lines and rulers", &a_grid.m_on);
+
+  if (a_grid.m_on) {
+    ImGui::SameLine();
+
+    if (ImGui::ColorButton("##gridcolor",
+                           ImVec4(a_grid.m_color[0], a_grid.m_color[1], a_grid.m_color[2], a_grid.m_color[3]),
+                           ImGuiColorEditFlags_AlphaPreviewHalf)) {
+      ImGui::OpenPopup("grid color");
+    }
+
+    if (ImGui::BeginPopup("grid color")) {
+      ImGui::TextUnformatted("Grid lines");
+      (void)PanelsDetail::colorEditor(a_grid.m_color);
+      ImGui::SliderFloat("Opacity", &a_grid.m_color[3], 0.05F, 1.0F, "%.2f");
+      ImGui::EndPopup();
+    }
+
+    ImGui::SliderFloat("Line width", &a_grid.m_width, 0.5F, 4.0F, "%.1f px");
+
+    ImGui::BeginDisabled(a_grid.m_auto);
+
+    double spacing = a_grid.m_auto ? a_grid.m_used : a_grid.m_spacing;
+
+    if (ImGui::DragScalar("Spacing", ImGuiDataType_Double, &spacing, float(0.01 * spacing), nullptr, nullptr, "%.4g")) {
+      a_grid.m_spacing = std::max(spacing, 1e-9);
+    }
+
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+
+    if (ImGui::Checkbox("Auto", &a_grid.m_auto) && !a_grid.m_auto) {
+      a_grid.m_spacing = a_grid.m_used;
+    }
+  }
+
   int plane = static_cast<int>(section.m_plane);
 
-  if (PanelsDetail::combo("Plane", plane, {"Off", "As given", "Across x", "Across y", "Across z"})) {
-    section.m_plane = static_cast<typename Section::Plane>(plane);
+  if (PanelsDetail::combo("Plane", plane, {"Off", "Custom", "Across x", "Across y", "Across z"})) {
+    const typename Section::Plane chosen = static_cast<typename Section::Plane>(plane);
+
+    // A custom plane starts where the plane drawn is, its offset taken into its point.
+    Vec3T<T> point;
+    Vec3T<T> normal;
+
+    if (chosen == Section::Plane::AsGiven && a_viewer.sectionPlane(point, normal)) {
+      section.m_point  = point;
+      section.m_normal = section.m_reversed ? -normal : normal;
+      section.m_offset = T(0);
+    }
+
+    section.m_plane = chosen;
     moved           = true;
+  }
+
+  // A custom plane: its normal by two angles (around the vertical y axis from x towards z, and up from the
+  // horizontal) or as a vector, and a point on it, typed exactly or dragged; or taken from the pick or the camera.
+  if (section.m_plane == Section::Plane::AsGiven) {
+    constexpr double degrees = 180.0 / 3.14159265358979323846;
+
+    const Vec3T<T> n         = section.m_normal / Math::max(section.m_normal.length(), T(1e-30));
+    double         azimuth   = std::atan2(double(n[2]), double(n[0])) * degrees;
+    double         elevation = std::asin(std::max(-1.0, std::min(1.0, double(n[1])))) * degrees;
+
+    bool turned = ImGui::DragScalar("Around y", ImGuiDataType_Double, &azimuth, 0.25F, nullptr, nullptr, "%.2f deg");
+
+    turned =
+      ImGui::DragScalar("Up from level", ImGuiDataType_Double, &elevation, 0.25F, nullptr, nullptr, "%.2f deg") ||
+      turned;
+
+    if (turned) {
+      elevation = std::max(-90.0, std::min(90.0, elevation));
+
+      section.m_normal = Vec3T<T>(T(std::cos(elevation / degrees) * std::cos(azimuth / degrees)),
+                                  T(std::sin(elevation / degrees)),
+                                  T(std::cos(elevation / degrees) * std::sin(azimuth / degrees)));
+      moved            = true;
+    }
+
+    moved = PanelsDetail::vector("Normal", section.m_normal) || moved;
+    moved = PanelsDetail::vector("Through", section.m_point) || moved;
+
+    const auto selection = a_viewer.selection();
+
+    ImGui::BeginDisabled(!selection.m_picked);
+
+    if (ImGui::SmallButton("Through the pick")) {
+      section.m_point  = selection.m_hit.m_point;
+      section.m_offset = T(0);
+      moved            = true;
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton("Along the pick's normal")) {
+      section.m_point  = selection.m_hit.m_point;
+      section.m_normal = selection.m_hit.m_normal;
+      section.m_offset = T(0);
+      moved            = true;
+    }
+
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton("Facing the camera")) {
+      Vec3T<T> forward;
+      Vec3T<T> right;
+      Vec3T<T> up;
+
+      a_viewer.camera().frame(forward, right, up);
+
+      // The side towards the eye is the one removed.
+      section.m_normal   = -forward;
+      section.m_point    = a_viewer.camera().m_target;
+      section.m_offset   = T(0);
+      section.m_reversed = false;
+      moved              = true;
+    }
   }
 
   if (section.m_plane != Section::Plane::Off) {

@@ -402,8 +402,9 @@ public:
     }
 
     m_picked = NoNode;
-    m_fitW   = 0;
-    m_fitH   = 0;
+
+    m_fitW = 0;
+    m_fitH = 0;
 
     // The viewer's frame number shown (a new viewer, or a reload, uploads its frame again).
     uint64_t shown = uint64_t(-1);
@@ -746,6 +747,17 @@ private:
       else if (key == "source") {
         m_showSource = value != 0.0F;
       }
+      else if (key == "grid_lines") {
+        m_grid.m_on = value != 0.0F;
+      }
+      else if (key == "grid_red" || key == "grid_green" || key == "grid_blue" || key == "grid_opacity") {
+        const int c = (key == "grid_red") ? 0 : (key == "grid_green") ? 1 : (key == "grid_blue") ? 2 : 3;
+
+        m_grid.m_color[c] = std::clamp(value, 0.0F, 1.0F);
+      }
+      else if (key == "grid_width") {
+        m_grid.m_width = std::clamp(value, 0.5F, 4.0F);
+      }
       else if (key == "shadows") {
         m_shadows = value != 0.0F;
       }
@@ -783,6 +795,12 @@ private:
         << "outliner = " << int(m_showOutliner) << "\n"
         << "inspector = " << int(m_showInspector) << "\n"
         << "source = " << int(m_showSource) << "\n"
+        << "grid_lines = " << int(m_grid.m_on) << "\n"
+        << "grid_red = " << m_grid.m_color[0] << "\n"
+        << "grid_green = " << m_grid.m_color[1] << "\n"
+        << "grid_blue = " << m_grid.m_color[2] << "\n"
+        << "grid_opacity = " << m_grid.m_color[3] << "\n"
+        << "grid_width = " << m_grid.m_width << "\n"
         << "shadows = " << int(m_shadows) << "\n"
         << "ambient_occlusion = " << int(m_occlusion) << "\n"
         << "rays_per_side = " << m_raysPerSide << "\n";
@@ -1062,6 +1080,7 @@ private:
       ImGui::MenuItem("Outliner", nullptr, &m_showOutliner);
       ImGui::MenuItem("Inspector and settings", nullptr, &m_showInspector);
       ImGui::MenuItem("Source and messages", nullptr, &m_showSource);
+      ImGui::MenuItem("Grid lines on the section plane", nullptr, &m_grid.m_on);
 
       this->styleMenus();
 
@@ -1288,7 +1307,10 @@ private:
     // The frame, and the model's text and the messages under it.
     ImGui::BeginChild("middle", ImVec2(middle, size.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
 
-    frame(a_viewer, ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y));
+    frame(a_viewer,
+          ImVec2(middle, m_showSource ? std::max(size.y - m_bottom - gap, 1.0F) : size.y),
+          a_model.m_units,
+          a_model);
 
     if (m_showSource) {
       splitter("##bottom", false, ImVec2(middle, gap), m_bottom, -1.0F);
@@ -1333,7 +1355,7 @@ private:
         if (ImGui::BeginTabItem("Section plane")) {
           ImGui::BeginChild("section");
           ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
-          sectionPane(a_viewer);
+          sectionPane(a_viewer, m_grid);
           ImGui::PopItemWidth();
           ImGui::EndChild();
           ImGui::EndTabItem();
@@ -1353,7 +1375,10 @@ private:
   // over its buttons) goes to the viewer.
   template <class S>
   void
-  frame(EBGeometry::Render::Viewer<S>& a_viewer, const ImVec2 a_size)
+  frame(EBGeometry::Render::Viewer<S>& a_viewer,
+        const ImVec2                   a_size,
+        const std::string&             a_units,
+        const ModelPanes&              a_model)
   {
     using namespace EBGeometry;
 
@@ -1395,6 +1420,9 @@ private:
       }
     }
 
+    // The grid lines on the section plane's cut, and the rulers, which the frame's buttons and axes stay clear of.
+    const ImVec2 margin = gridLines(a_viewer, draw, a_size, a_units, a_model);
+
     // The axes as the camera sees them, in the frame's lower left corner: x red, y green, z blue, each labeled past its
     // tip, the farthest drawn first.
     {
@@ -1408,7 +1436,7 @@ private:
 
       const float  unit   = ImGui::GetFontSize();
       const float  length = 2.0F * unit;
-      const ImVec2 center(m_frameAt.x + 3.0F * unit, m_frameAt.y + a_size.y - 3.0F * unit);
+      const ImVec2 center(m_frameAt.x + margin.x + 3.0F * unit, m_frameAt.y + a_size.y - 3.0F * unit);
       const ImU32  colors[3] = {IM_COL32(230, 70, 70, 255), IM_COL32(80, 190, 80, 255), IM_COL32(90, 130, 240, 255)};
       const char*  labels[3] = {"X", "Y", "Z"};
 
@@ -1480,7 +1508,7 @@ private:
                    {"Reset", Render::Key::R},
                    {"Slice", Render::Key::Z}};
 
-    ImGui::SetCursorPos(ImGui::GetStyle().ItemSpacing);
+    ImGui::SetCursorPos(ImVec2(margin.x + ImGui::GetStyle().ItemSpacing.x, margin.y + ImGui::GetStyle().ItemSpacing.y));
 
     for (const auto& button : buttons) {
       if (ImGui::SmallButton(button.m_label)) {
@@ -1495,6 +1523,423 @@ private:
     m_overFrame = ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive();
 
     ImGui::EndChild();
+  }
+
+  // Give the renderer the grid: its spacing (0 for none), and its color, opacity and width as chosen; only when they
+  // changed, since a change renders the frame again.
+  template <class S>
+  void
+  gridToRenderer(EBGeometry::Render::Viewer<S>& a_viewer, const double a_spacing)
+  {
+    using namespace EBGeometry;
+    using T = ShapePrecision<S>;
+
+    Render::Settings<T> settings = a_viewer.settings();
+
+    const Vec3T<T> color(T(PanelsDetail::linearOf(double(m_grid.m_color[0]))),
+                         T(PanelsDetail::linearOf(double(m_grid.m_color[1]))),
+                         T(PanelsDetail::linearOf(double(m_grid.m_color[2]))));
+    const T        spacing = T(a_spacing);
+    const T        opacity = T(m_grid.m_color[3]);
+    const T        width   = T(m_grid.m_width * m_scale);
+
+    const bool same = settings.m_gridSpacing == spacing &&
+                      (spacing == T(0) || (settings.m_gridColor == color && settings.m_gridOpacity == opacity &&
+                                           settings.m_gridWidth == width));
+
+    if (same) {
+      return;
+    }
+
+    settings.m_gridSpacing = spacing;
+    settings.m_gridColor   = color;
+    settings.m_gridOpacity = opacity;
+    settings.m_gridWidth   = width;
+
+    a_viewer.setSettings(settings);
+  }
+
+  // A number on a ruler or in the readout: as short as reads well.
+  static std::string
+  shortNumber(const double a_value)
+  {
+    char text[32];
+
+    std::snprintf(text, sizeof(text), "%.4g", std::abs(a_value) < 1e-12 ? 0.0 : a_value);
+
+    return text;
+  }
+
+  // An axis's name when a direction is one ("x", "-z"), else "".
+  template <class T>
+  static std::string
+  axisName(const EBGeometry::Vec3T<T>& a_direction)
+  {
+    for (int k = 0; k < 3; k++) {
+      if (std::abs(std::abs(double(a_direction[k])) - 1.0) < 1e-6) {
+        return std::string(a_direction[k] < T(0) ? "-" : "") + "xyz"[k];
+      }
+    }
+
+    return "";
+  }
+
+  // Grid lines on the section plane, drawn by the renderer: lines every step (a power of ten, the finest at least a few screen units
+  // apart), every fifth one darker and every tenth darker still, at whole multiples of the step in the plane's own
+  // coordinates. Those are the scene's coordinates along the plane's two directions, which are the scene's axes for a
+  // plane across one (a plane at an angle takes two directions square to its normal, from the axes). Rulers along the
+  // frame's top and left edges number the darkest lines, and the point under the cursor is read out in the scene's
+  // coordinates, with the units the view block names. Drawn over the frame wherever the plane crosses the scene's box,
+  // seen at any angle; returns the room the rulers take at the frame's top left.
+  template <class S>
+  ImVec2
+  gridLines(EBGeometry::Render::Viewer<S>& a_viewer,
+            ImDrawList*                    a_draw,
+            const ImVec2                   a_size,
+            const std::string&             a_units,
+            const ModelPanes&              a_model)
+  {
+    using namespace EBGeometry;
+    using T = ShapePrecision<S>;
+
+    Vec3T<T> point;
+    Vec3T<T> normal;
+
+    if (!m_grid.m_on || !a_viewer.sectionPlane(point, normal)) {
+      this->gridToRenderer(a_viewer, 0.0);
+
+      return ImVec2(0.0F, 0.0F);
+    }
+
+    // The plane's directions: the renderer's (sectionAxes()), so that the rulers number the lines it draws, turned to
+    // read left to right and bottom to top on screen.
+    Vec3T<T> forward;
+    Vec3T<T> right;
+    Vec3T<T> up;
+
+    a_viewer.camera().frame(forward, right, up);
+
+    Vec3T<T> u;
+    Vec3T<T> v;
+
+    Render::sectionAxes(normal, u, v);
+
+    u = (dot(u, right) < T(0)) ? -u : u;
+    v = (dot(v, up) < T(0)) ? -v : v;
+
+    // The plane's origin: the scene's origin moved onto it, so that a plane across an axis reads the scene's
+    // coordinates.
+    const Vec3T<T> origin = dot(point, normal) * normal;
+
+    // Screen units from a point of the plane, its coordinates (a, b), and back.
+    const auto onScreen = [&](const double a_a, const double a_b, ImVec2& a_at) {
+      float x = 0.0F;
+      float y = 0.0F;
+
+      if (!a_viewer.project(origin + T(a_a) * u + T(a_b) * v, x, y)) {
+        return false;
+      }
+
+      a_at = ImVec2(m_frameAt.x + x / m_scale, m_frameAt.y + y / m_scale);
+
+      return true;
+    };
+
+    const auto onPlane = [&](const ImVec2 a_at, double& a_a, double& a_b) {
+      Vec3T<T> from;
+      Vec3T<T> along;
+
+      a_viewer.ray((a_at.x - m_frameAt.x) * m_scale, (a_at.y - m_frameAt.y) * m_scale, from, along);
+
+      const T rate = dot(along, normal);
+
+      if (std::abs(rate) < T(1e-6)) {
+        return false;
+      }
+
+      const T t = dot(point - from, normal) / rate;
+
+      if (!a_viewer.camera().m_orthographic && t < T(0)) {
+        return false;
+      }
+
+      const Vec3T<T> hit = from + t * along;
+
+      a_a = double(dot(hit - origin, u));
+      a_b = double(dot(hit - origin, v));
+
+      return true;
+    };
+
+    // The part of the plane inside the scene's box, which the lines cover: the box's edges met with the plane, in the
+    // plane's coordinates; no grid when the plane misses the box. Seen at any angle, as far as the box goes.
+    const Vec3T<T> boxLow(T(a_model.m_boxLow[0]), T(a_model.m_boxLow[1]), T(a_model.m_boxLow[2]));
+    const Vec3T<T> boxHigh(T(a_model.m_boxHigh[0]), T(a_model.m_boxHigh[1]), T(a_model.m_boxHigh[2]));
+
+    double aLow  = 1e300;
+    double aHigh = -1e300;
+    double bLow  = 1e300;
+    double bHigh = -1e300;
+
+    const auto corner = [&](const int a_bits) {
+      return Vec3T<T>((a_bits & 1) ? boxHigh[0] : boxLow[0],
+                      (a_bits & 2) ? boxHigh[1] : boxLow[1],
+                      (a_bits & 4) ? boxHigh[2] : boxLow[2]);
+    };
+
+    for (int from = 0; from < 8; from++) {
+      for (int axis = 0; axis < 3; axis++) {
+        const int to = from | (1 << axis);
+
+        if (to == from) {
+          continue;
+        }
+
+        const Vec3T<T> p0 = corner(from);
+        const Vec3T<T> p1 = corner(to);
+        const double   d0 = double(dot(p0 - point, normal));
+        const double   d1 = double(dot(p1 - point, normal));
+
+        if (d0 * d1 > 0.0 || d0 == d1) {
+          continue;
+        }
+
+        const Vec3T<T> hit = p0 + T(d0 / (d0 - d1)) * (p1 - p0);
+        const double   a   = double(dot(hit - origin, u));
+        const double   b   = double(dot(hit - origin, v));
+
+        aLow  = std::min(aLow, a);
+        aHigh = std::max(aHigh, a);
+        bLow  = std::min(bLow, b);
+        bHigh = std::max(bHigh, b);
+      }
+    }
+
+    if (!(aLow < aHigh) || !(bLow < bHigh)) {
+      return ImVec2(0.0F, 0.0F);
+    }
+
+    // The step: a power of ten, the finest lines at least six screen units apart where the frame's middle shows the
+    // plane (else where the plane's part in the box has its middle); a step given by hand, unless its lines would be
+    // closer than two screen units there (then tenfold).
+    double middleA = 0.5 * (aLow + aHigh);
+    double middleB = 0.5 * (bLow + bHigh);
+
+    (void)onPlane(ImVec2(m_frameAt.x + 0.5F * a_size.x, m_frameAt.y + 0.5F * a_size.y), middleA, middleB);
+
+    const double nudge = 1e-3 * std::max(aHigh - aLow, bHigh - bLow);
+
+    ImVec2 here;
+    ImVec2 there;
+
+    // The plane's middle not on the screen (behind the camera): no rulers, and no lines in the frame either.
+    if (!onScreen(middleA, middleB, here) || !onScreen(middleA + nudge, middleB, there)) {
+      this->gridToRenderer(a_viewer, 0.0);
+
+      return ImVec2(0.0F, 0.0F);
+    }
+
+    const double perUnit   = std::max(double(std::hypot(there.x - here.x, there.y - here.y)) / nudge, 1e-300);
+    const double finest    = 6.0 * double(ImGui::GetStyle().FontScaleDpi);
+    const double automatic = std::pow(10.0, std::ceil(std::log10(finest / perUnit)));
+
+    double step = m_grid.m_auto ? automatic : std::max(m_grid.m_spacing, 1e-12);
+
+    while (step * perUnit < 2.0) {
+      step *= 10.0;
+    }
+
+    m_grid.m_used = step;
+
+    // The renderer draws the lines, on the plane where it is drawn and hidden where the scene is in front of it.
+    this->gridToRenderer(a_viewer, step);
+
+    const float width = ImGui::GetStyle().FontScaleDpi;
+
+    const auto classOf = [](const long a_index) { return (a_index % 10 == 0) ? 2 : (a_index % 5 == 0) ? 1 : 0; };
+
+    // The rulers: a band along the top numbering the lines across it, one along the left numbering the others.
+    const float  unit = ImGui::GetFontSize();
+    const float  high = 1.4F * unit;
+    const float  wide = ImGui::CalcTextSize("-00000").x + 0.6F * unit;
+    const ImU32  band = ImGui::GetColorU32(ImGuiCol_WindowBg, 0.92F);
+    const ImU32  ink  = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImU32  mark = ImGui::GetColorU32(ImGuiCol_SliderGrab);
+    const ImVec2 inner(m_frameAt.x + wide, m_frameAt.y + high);
+
+    a_draw->AddRectFilled(m_frameAt, ImVec2(m_frameAt.x + a_size.x, inner.y), band);
+    a_draw->AddRectFilled(ImVec2(m_frameAt.x, inner.y), ImVec2(inner.x, m_frameAt.y + a_size.y), band);
+
+    // A ruler marks where the grid's lines, carried on over the whole plane, meet its edge: the plane's coordinate is
+    // read under each screen unit along the edge, and a mark put where it passes a multiple of the step. So the rulers
+    // follow the view wherever the plane is, whether the scene's box reaches the edge or not.
+    const auto ruler = [&](const bool a_top) {
+      const float from = a_top ? inner.x : inner.y;
+      const float to   = a_top ? m_frameAt.x + a_size.x : m_frameAt.y + a_size.y;
+
+      bool   had     = false;
+      double last    = 0.0;
+      float  labeled = -1e30F;
+
+      for (float at = from; at <= to; at += 1.0F) {
+        double a = 0.0;
+        double b = 0.0;
+
+        if (!onPlane(a_top ? ImVec2(at, inner.y) : ImVec2(inner.x, at), a, b)) {
+          had = false;
+
+          continue;
+        }
+
+        const double value = a_top ? a : b;
+        const double k0    = std::floor(last / step);
+        const double k1    = std::floor(value / step);
+
+        if (had && k0 != k1) {
+          const long   index    = long(std::max(k0, k1));
+          const double crossing = double(index) * step;
+          const float  place    = at - 1.0F + float((crossing - last) / (value - last));
+          const int    kind     = classOf(index);
+
+          if (a_top) {
+            const float length = high * ((kind == 2) ? 0.55F : (kind == 1) ? 0.35F : 0.2F);
+
+            a_draw->AddLine(ImVec2(place, inner.y), ImVec2(place, inner.y - length), ink, width);
+          }
+          else {
+            const float length = wide * ((kind == 2) ? 0.3F : (kind == 1) ? 0.2F : 0.12F);
+
+            a_draw->AddLine(ImVec2(inner.x, place), ImVec2(inner.x - length, place), ink, width);
+          }
+
+          // Every tenth line numbered, and every fifth where there is room since the last number.
+          const std::string text = shortNumber(crossing);
+          const float       room = a_top ? ImGui::CalcTextSize(text.c_str()).x + 0.8F * unit : 2.2F * unit;
+
+          if (kind == 2 || (kind == 1 && place - labeled > room)) {
+            const ImVec2 put =
+              a_top ? ImVec2(place + 0.15F * unit, m_frameAt.y) : ImVec2(m_frameAt.x + 0.15F * unit, place - unit);
+
+            a_draw->AddText(put, ink, text.c_str());
+
+            labeled = place;
+          }
+        }
+
+        had  = true;
+        last = value;
+      }
+    };
+
+    ruler(true);
+    ruler(false);
+
+    // The corner: the plane's two directions and the units.
+    const std::string uName = axisName(u);
+    const std::string vName = axisName(v);
+    const std::string head  = (uName.empty() ? "u" : uName) + "  " + (vName.empty() ? "v" : vName);
+
+    a_draw->AddText(ImVec2(m_frameAt.x + 0.15F * unit, m_frameAt.y), mark, head.c_str());
+
+    if (!a_units.empty()) {
+      a_draw->AddText(ImVec2(m_frameAt.x + 0.15F * unit, m_frameAt.y + high), mark, a_units.c_str());
+    }
+
+    // The point under the cursor: a cross through it, its places on the rulers, and its coordinates beside it.
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    double       a     = 0.0;
+    double       b     = 0.0;
+
+    // Only where the plane is inside the scene's box, as the grid.
+    const auto inBox = [&](const double a_a, const double a_b) {
+      const Vec3T<T> p     = origin + T(a_a) * u + T(a_b) * v;
+      const T        slack = T(1e-6) * (boxHigh - boxLow).length();
+
+      for (int k = 0; k < 3; k++) {
+        if (p[k] < boxLow[k] - slack || p[k] > boxHigh[k] + slack) {
+          return false;
+        }
+      }
+
+      return true;
+    };
+
+    if (m_overFrame && mouse.x > inner.x && mouse.y > inner.y && onPlane(mouse, a, b) && inBox(a, b)) {
+      // The cross: the plane's two lines through the point, each straight on screen, drawn across the frame.
+      const ImVec2 low(inner.x, inner.y);
+      const ImVec2 far(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y);
+
+      for (const bool acrossA : {true, false}) {
+        ImVec2 next;
+
+        if (!onScreen(acrossA ? a + step : a, acrossA ? b : b + step, next) &&
+            !onScreen(acrossA ? a - step : a, acrossA ? b : b - step, next)) {
+          continue;
+        }
+
+        const ImVec2 d(next.x - mouse.x, next.y - mouse.y);
+        float        t0 = -1e30F;
+        float        t1 = 1e30F;
+
+        for (int k = 0; k < 2; k++) {
+          const float dk = (k == 0) ? d.x : d.y;
+          const float mk = (k == 0) ? mouse.x : mouse.y;
+          const float lo = (k == 0) ? low.x : low.y;
+          const float hi = (k == 0) ? far.x : far.y;
+
+          if (std::abs(dk) < 1e-6F) {
+            continue;
+          }
+
+          const float ta = (lo - mk) / dk;
+          const float tb = (hi - mk) / dk;
+
+          t0 = std::max(t0, std::min(ta, tb));
+          t1 = std::min(t1, std::max(ta, tb));
+        }
+
+        if (t0 < t1 && t0 > -1e29F) {
+          a_draw->AddLine(ImVec2(mouse.x + t0 * d.x, mouse.y + t0 * d.y),
+                          ImVec2(mouse.x + t1 * d.x, mouse.y + t1 * d.y),
+                          mark,
+                          width);
+        }
+      }
+
+      a_draw->AddTriangleFilled(ImVec2(mouse.x, inner.y),
+                                ImVec2(mouse.x - 0.3F * unit, inner.y - 0.45F * unit),
+                                ImVec2(mouse.x + 0.3F * unit, inner.y - 0.45F * unit),
+                                mark);
+      a_draw->AddTriangleFilled(ImVec2(inner.x, mouse.y),
+                                ImVec2(inner.x - 0.45F * unit, mouse.y - 0.3F * unit),
+                                ImVec2(inner.x - 0.45F * unit, mouse.y + 0.3F * unit),
+                                mark);
+
+      const Vec3T<T> at = origin + T(a) * u + T(b) * v;
+
+      std::string text = "x " + shortNumber(double(at[0])) + "   y " + shortNumber(double(at[1])) + "   z " +
+                         shortNumber(double(at[2])) + (a_units.empty() ? "" : "  " + a_units);
+
+      if (uName.empty() || vName.empty()) {
+        text += "\n(u, v) = (" + shortNumber(a) + ", " + shortNumber(b) + ")";
+      }
+
+      ImGui::PushFont(m_mono, 0.0F);
+
+      const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+      const ImVec2 at0(std::min(mouse.x + 0.8F * unit, m_frameAt.x + a_size.x - size.x - 0.6F * unit),
+                       std::min(mouse.y + 0.8F * unit, m_frameAt.y + a_size.y - size.y - 0.6F * unit));
+
+      a_draw->AddRectFilled(ImVec2(at0.x - 0.3F * unit, at0.y - 0.2F * unit),
+                            ImVec2(at0.x + size.x + 0.3F * unit, at0.y + size.y + 0.2F * unit),
+                            band,
+                            0.2F * unit);
+      a_draw->AddText(at0, ink, text.c_str());
+
+      ImGui::PopFont();
+    }
+
+    return ImVec2(wide, high);
   }
 
   // The messages, pinned first, and the model's text files, a tab each.
@@ -2158,6 +2603,9 @@ private:
 
   // Whether the floor follows the theme.
   bool m_lookFollows = true;
+
+  // The grid lines on the section plane, with rulers and the cursor's coordinates: whether and how they are drawn.
+  GridStyle m_grid;
 
   // How to render: shadows, ambient occlusion, rays per pixel's side; by default shadows and ambient occlusion, and one
   // ray per pixel.
