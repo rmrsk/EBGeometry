@@ -224,7 +224,8 @@ enum class PanelAction : uint8_t
   ExplodeType,        ///< Type the exploded view's factor.
   PickNode ///< Pick the surfaces of an expression node (the index, as ExprIndex and the levels number nodes), as
            ///< stepping out to it from one of its surfaces would: it replaces what is picked, [ and ] step from it,
-           ///< and it is highlighted as a pick is. An index no level holds picks nothing.
+           ///< and it is highlighted as a pick is. An index no level holds picks nothing and drops what was
+           ///< picked. When picking regions (PickMode), it changes nothing and says so.
 };
 
 /**

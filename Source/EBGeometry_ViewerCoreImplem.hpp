@@ -2539,6 +2539,13 @@ public:
         // the node outside them are that node's level.
         const SurfaceInventory& surfaces = m_names.getInventory();
 
+        // Picking by region has no levels to find the node among: what is picked stays.
+        if (m_pickMode == PickMode::Region) {
+          say("a node's surfaces are picked when picking surfaces, not regions");
+
+          break;
+        }
+
         std::vector<Picked> picked;
 
         for (uint32_t surface = 0; surface < surfaces.getNumSurfaces() && picked.empty(); surface++) {
@@ -2562,9 +2569,8 @@ public:
         m_picked    = false;
         m_selection = picked;
 
-        if (!picked.empty()) {
-          say("picked " + levelWords(picked.back()));
-        }
+        say(picked.empty() ? std::string("that node has no surfaces of its own to pick")
+                           : "picked " + levelWords(picked.back()));
 
         showHighlight();
 
@@ -4874,10 +4880,9 @@ private:
         return false;
       }
 
+      // A step keeps the click the pick came from (m_picked, m_pick), or its having none (PickNode).
       entry       = atLevel(entry.m_piece, a_out ? entry.m_level + 1U : entry.m_level - 1U);
       m_selection = entries;
-
-      m_picked = true;
 
       showHighlight();
 

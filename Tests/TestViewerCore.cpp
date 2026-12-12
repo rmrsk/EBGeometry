@@ -835,6 +835,34 @@ TEMPLATE_TEST_CASE("Viewer: PickNode picks an expression node's surfaces, as ste
 
   REQUIRE(viewer.selection().m_pieces.size() == 1U);
   CHECK(viewer.selection().m_pieces[0].m_selector.m_numSurfaces == 2U);
+
+  // No point was clicked, before the step or after it: the status reads the pick as a node's, with its level, and
+  // names no piece at a point.
+  viewer.update();
+
+  size_t pickLines = 0;
+
+  for (const std::string& line : viewer.status()) {
+    INFO(line);
+
+    CHECK(line.rfind("Picked: ", 0) == std::string::npos);
+
+    pickLines += (line.rfind("Picked; level ", 0) == 0) ? 1U : 0U;
+  }
+
+  CHECK(pickLines == 1U);
+
+  for (const Render::PanelRow& row : viewer.panel()) {
+    INFO(row.m_text);
+
+    CHECK(row.m_text.find("Picked at") == std::string::npos);
+  }
+
+  // Picking regions, a node picks nothing and what was picked stays.
+  viewer.act(Render::PanelAction::PickMode, 1U);
+  viewer.act(Render::PanelAction::PickNode, sphere);
+
+  CHECK(viewer.selection().m_pieces.size() == 1U);
 }
 
 TEMPLATE_TEST_CASE("Viewer: replace() keeps the camera, the section plane and the hidden regions, and drops the pick",
