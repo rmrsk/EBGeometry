@@ -174,6 +174,19 @@ which reports an edit that makes the model wrong as any error.
 * ``addParam(model, name, value, group)``: a param, put into its group (see :ref:`Chap:LanguageModels`);
   ``usesOf(model, name)`` lists where a value or a param is read, and ``removeParam(model, name)`` removes a param
   nothing reads.
+* ``editParam(model, name, newName, value, group, description)``: a param's name, value, group and description in
+  one edit of its line, the name changed wherever it is read; ``moveParam(model, name, group, before)`` moves its line
+  within a group or into another; ``tidyParams(model)`` gathers the params into one block per group.
+* ``addValue(model, call, name)``: a part, a value the object does not use (yet); ``unusedValues(model)`` lists them.
+* ``combine(model, nodes, parts, operation, name, arguments)``: nodes of the object and parts combined, the combination
+  where the first node was; the other nodes are taken out of where they were.
+* ``moveNode(model, node, into, index)``: a node moved to another place among its combination's operands (or its
+  overlay's regions), or into another combination or overlay.
+
+The edits that can be refused (the last four, and the param edits) return an
+`EditResult <doxygen/html/structEBGeometry_1_1Language_1_1EditResult.html>`__: the edits, or the reason in words (a
+param moved above a line that reads it, a node moved into itself, a value used where it is not yet defined), for a
+program to show.
 
 A model may be empty, a file with no ``object`` as a modeler starts one: ``hasObject()`` tells, and ``object()``,
 ``index()`` and ``names()`` throw a ``Language::Error`` for it. Its first ``addShape()`` makes the shape its object,

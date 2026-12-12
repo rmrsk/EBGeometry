@@ -1280,6 +1280,1681 @@ public:
 
     return false;
   }
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Values the object does not use
+  // -------------------------------------------------------------------------------------------------------------------
+
+  /**
+   * @brief Whether an expression is a shape: an overlay, a call of a built-in making or changing one, or a name of a
+   * value that is.
+   */
+  static bool
+  isShape(const Model<T>& a_model, const Node& a_expression, const size_t a_depth = 0)
+  {
+    if (a_depth > 256) {
+      return false;
+    }
+    if (a_expression.m_kind == NK::Overlay) {
+      return true;
+    }
+    if (a_expression.m_kind == NK::Name) {
+      const Syntax::Statement* value = definition(a_model, a_expression.m_text);
+
+      return value != nullptr && !value->m_param && isShape(a_model, value->m_expr, a_depth + 1);
+    }
+    if (a_expression.m_kind != NK::Call && a_expression.m_kind != NK::Method) {
+      return false;
+    }
+
+    const BuiltinSpec* spec = Language::builtin(a_expression.m_text);
+
+    return spec != nullptr && spec->m_kind != BuiltinKind::Profile;
+  }
+
+  static std::optional<TextEdit>
+  addValue(const Model<T>& a_model, std::string_view a_call, std::string_view a_name)
+  {
+    const std::string name(a_name);
+
+    if (!a_model.hasObject()) {
+      const Edits edits = addShape(a_model, a_call, a_name, NoNode);
+
+      return edits.size() == 1 ? std::optional<TextEdit>(edits[0]) : std::nullopt;
+    }
+    if (!isNewName(name) || isTaken(a_model, name)) {
+      return std::nullopt;
+    }
+
+    const auto object = objectStatement(a_model);
+
+    if (!object.has_value()) {
+      return std::nullopt;
+    }
+
+    return newValue(*object->first, *object->second, name + " = " + std::string(a_call));
+  }
+
+  static std::vector<std::string>
+  unusedValues(const Model<T>& a_model)
+  {
+    // The names read anywhere, but for the shape a label statement labels.
+    std::set<std::string> read;
+
+    for (const Syntax::File& f : a_model.m_sources) {
+      for (const Syntax::Statement& statement : f.m_statements) {
+        const Node* labeled = (statement.m_kind == SK::Label && !statement.m_expr.m_children.empty())
+                                ? &statement.m_expr.m_children[0]
+                                : nullptr;
+
+        const auto collect = [&](const Syntax::File&, const Node& a_expression) {
+          visit(a_expression, [&](const Node& a_node) {
+            if (a_node.m_kind == NK::Name && &a_node != labeled) {
+              read.insert(a_node.m_text);
+            }
+          });
+        };
+
+        collect(f, statement.m_expr);
+
+        for (const Syntax::Property& property : statement.m_properties.m_entries) {
+          collect(f, property.m_value);
+        }
+
+        for (const Syntax::DomainItem& item : statement.m_items) {
+          for (const Syntax::Property& property : item.m_properties.m_entries) {
+            collect(f, property.m_value);
+          }
+
+          for (const Node& listed : item.m_list) {
+            collect(f, listed);
+          }
+        }
+      }
+    }
+
+    std::vector<std::string> unused;
+
+    for (const Syntax::File& f : a_model.m_sources) {
+      for (const Syntax::Statement& statement : f.m_statements) {
+        if (statement.m_kind == SK::Value && !statement.m_param && read.count(statement.m_name) == 0 &&
+            isShape(a_model, statement.m_expr)) {
+          unused.push_back(statement.m_name);
+        }
+      }
+    }
+
+    return unused;
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Operands moved and combined
+  // -------------------------------------------------------------------------------------------------------------------
+
+  /**
+   * @brief Where an operand is written: the combination or overlay holding it, which of its children holds the
+   * operand (a region, for an overlay), and the operand's node.
+   */
+  struct Place
+  {
+    Found    m_holder;
+    size_t   m_child   = 0;
+    uint32_t m_operand = 0;
+
+    const Node&
+    holder() const
+    {
+      return m_holder.node();
+    }
+
+    // The operand's text: a combination's child, a region's shape.
+    const Node&
+    operand() const
+    {
+      const Node& child = holder().m_children[m_child];
+
+      return (holder().m_kind == NK::Overlay && !child.m_children.empty()) ? child.m_children[0] : child;
+    }
+  };
+
+  /**
+   * @brief The node above a node made by another call, and the child of that call holding the node.
+   * @return They, or nothing for the object and a node whose call is not found.
+   */
+  static std::optional<std::pair<uint32_t, Place>>
+  heldBy(const Model<T>& a_model, const uint32_t a_node)
+  {
+    const ExprIndex<T>& index = a_model.index();
+    const Span*         at    = callOf(a_model, a_node);
+
+    if (at == nullptr || a_node == 0 || a_node >= index.getNumNodes()) {
+      return std::nullopt;
+    }
+
+    uint32_t parent = index.getNode(a_node).m_parent;
+
+    while (parent != ExprIndex<T>::None &&
+           (callOf(a_model, parent) == nullptr || same(*callOf(a_model, parent), *at))) {
+      parent = index.getNode(parent).m_parent;
+    }
+
+    if (parent == ExprIndex<T>::None) {
+      return std::nullopt;
+    }
+
+    std::optional<Found> found = find(a_model, *callOf(a_model, parent));
+
+    if (!found.has_value()) {
+      return std::nullopt;
+    }
+
+    const int k = childHolding(a_model, found->node(), *at);
+
+    if (k < 0) {
+      return std::nullopt;
+    }
+
+    return std::make_pair(parent, Place{*found, static_cast<size_t>(k), a_node});
+  }
+
+  /**
+   * @brief Where a node is an operand: up through what holds it (a translation, a label) to the nearest combination
+   * or overlay, as remove() takes it out.
+   * @return The place, or nothing for the object and a node in no combination or overlay.
+   */
+  static std::optional<Place>
+  placeOf(const Model<T>& a_model, const uint32_t a_node)
+  {
+    uint32_t n = a_node;
+
+    for (size_t depth = 0; depth < 256; depth++) {
+      const auto held = heldBy(a_model, n);
+
+      if (!held.has_value()) {
+        return std::nullopt;
+      }
+      if (held->second.holder().m_kind == NK::Overlay || isCombination(held->second.holder())) {
+        return held->second;
+      }
+
+      n = held->first;
+    }
+
+    return std::nullopt;
+  }
+
+  /**
+   * @brief Whether a node is another or under it.
+   */
+  static bool
+  isUnder(const Model<T>& a_model, uint32_t a_node, const uint32_t a_above)
+  {
+    const ExprIndex<T>& index = a_model.index();
+
+    for (size_t depth = 0; a_node != ExprIndex<T>::None && depth < index.getNumNodes(); depth++) {
+      if (a_node == a_above) {
+        return true;
+      }
+
+      a_node = index.getNode(a_node).m_parent;
+    }
+
+    return false;
+  }
+
+  /**
+   * @brief The child of a difference that is the shape the others are taken from, or -1 (for another combination too).
+   */
+  static int
+  firstOperand(const Node& a_holder)
+  {
+    if (!isCombination(a_holder) || !hasFirst(a_holder)) {
+      return -1;
+    }
+
+    return bound(a_holder, *Language::builtin(a_holder.m_text))[0];
+  }
+
+  /**
+   * @brief Why a shape's text cannot be used in a statement: a value or a param it reads defined in the statement's
+   * file at or after the statement. "" when it can.
+   */
+  static std::string
+  readTooEarly(const Model<T>& a_model, const Node& a_shape, const Syntax::File& a_file, const Span& a_statement)
+  {
+    std::string refusal;
+
+    visit(a_shape, [&](const Node& a_node) {
+      if (!refusal.empty() || a_node.m_kind != NK::Name) {
+        return;
+      }
+
+      const Syntax::Statement* value = definition(a_model, a_node.m_text);
+
+      if (value != nullptr && value->m_span.m_file == a_file.m_name && value->m_span.m_begin >= a_statement.m_begin) {
+        refusal = a_node.m_text + " would be used before it is defined";
+      }
+    });
+
+    return refusal;
+  }
+
+  /**
+   * @brief Why a value cannot be used in a statement, as readTooEarly(); "" when it can.
+   */
+  static std::string
+  valueTooEarly(const Model<T>& a_model, const std::string& a_name, const Syntax::File& a_file, const Span& a_statement)
+  {
+    Node name;
+
+    name.m_kind = NK::Name;
+    name.m_text = a_name;
+
+    return readTooEarly(a_model, name, a_file, a_statement);
+  }
+
+  /**
+   * @brief A combination's operands (positional children) or an overlay's regions, written anew: each the child it
+   * was (with the edits inside it applied) or a new text.
+   */
+  struct Rewrite
+  {
+    const Syntax::File* m_file   = nullptr;
+    const Node*         m_holder = nullptr;
+
+    // Each operand afterwards: a child's index, or -1 for m_texts' text at the same place.
+    std::vector<int>         m_children;
+    std::vector<std::string> m_texts;
+
+    // A child that keeps its place but is written anew (the combination replacing the first node combined).
+    int         m_replaced = -1;
+    std::string m_replacement;
+  };
+
+  /**
+   * @brief A rewrite of a holder leaving it as it is.
+   */
+  static Rewrite
+  rewriteOf(const Syntax::File& a_file, const Node& a_holder)
+  {
+    Rewrite rewrite;
+
+    rewrite.m_file   = &a_file;
+    rewrite.m_holder = &a_holder;
+
+    for (size_t k = 0; k < a_holder.m_children.size(); k++) {
+      const bool positional =
+        a_holder.m_kind == NK::Overlay || k >= a_holder.m_keys.size() || a_holder.m_keys[k].empty();
+
+      if (positional) {
+        rewrite.m_children.push_back(static_cast<int>(k));
+        rewrite.m_texts.emplace_back();
+      }
+    }
+
+    return rewrite;
+  }
+
+  /**
+   * @brief A span's text with the edits inside it applied; those edits are taken out of a_pending.
+   */
+  static std::string
+  textWith(const Syntax::File& a_file, const Span& a_span, Edits& a_pending)
+  {
+    Edits inside;
+    Edits outside;
+
+    for (TextEdit& edit : a_pending) {
+      const bool in = edit.m_file == a_file.m_name && edit.m_begin >= a_span.m_begin && edit.m_end <= a_span.m_end;
+
+      (in ? inside : outside).push_back(std::move(edit));
+    }
+
+    a_pending = std::move(outside);
+
+    std::string result = text(a_file, a_span);
+
+    for (const TextEdit& edit : ordered(inside)) {
+      result.replace(edit.m_begin - a_span.m_begin, edit.m_end - edit.m_begin, edit.m_text);
+    }
+
+    return result;
+  }
+
+  /**
+   * @brief Operands written again in another order or number, each with its own comments: the comment lines right
+   * above it and the comment ending its line go with it, and the operands are joined as the first two were (on one
+   * line, or a line each with the comma, if any, before a comment).
+   * @param[in] a_file     The file.
+   * @param[in] a_holder   The overlay or combination.
+   * @param[in] a_operands Its operands as written (children's indices, in order; at least one).
+   * @param[in] a_items    The texts written in their place.
+   * @param[in] a_sources  For each text, the child it is (its comments go with it), or -1 for a new one.
+   * @param[in] a_comma    Whether operands are separated by commas.
+   * @return The edit, over the operands and their comments.
+   */
+  static TextEdit
+  joined(const Syntax::File&             a_file,
+         const Node&                     a_holder,
+         const std::vector<size_t>&      a_operands,
+         const std::vector<std::string>& a_items,
+         const std::vector<int>&         a_sources,
+         const bool                      a_comma)
+  {
+    const std::string& t     = a_file.m_text;
+    const Node&        first = a_holder.m_children[a_operands.front()];
+    const Node&        last  = a_holder.m_children[a_operands.back()];
+
+    const auto onlyComment = [&](const size_t a_line) {
+      const size_t word = firstWordOf(t, a_line);
+
+      return word < t.size() && t[word] == '#';
+    };
+
+    const auto lineText = [&](const size_t a_line) {
+      const size_t word = firstWordOf(t, a_line);
+      const size_t end  = t.find('\n', word);
+
+      return t.substr(word, (end == std::string::npos ? t.size() : end) - word);
+    };
+
+    // An operand's comment lines above it (after the operand before, or the bracket opening the list), and the comment
+    // ending its line (with nothing but commas before it).
+    const auto leading = [&](const size_t a_index, size_t& a_top) {
+      const Node& child = a_holder.m_children[a_operands[a_index]];
+      size_t      bound = a_index > 0 ? size_t(a_holder.m_children[a_operands[a_index - 1]].m_span.m_end)
+                                      : size_t(a_holder.m_span.m_begin);
+
+      if (a_index == 0) {
+        const size_t open = t.find_last_of("({", child.m_span.m_begin);
+
+        bound = (open != std::string::npos && open >= bound) ? open : bound;
+      }
+
+      std::vector<std::string> lines;
+
+      a_top = child.m_span.m_begin;
+
+      size_t line = lineStartOf(t, child.m_span.m_begin);
+
+      while (line > 0 && lineStartOf(t, line - 1) > bound) {
+        const size_t above = lineStartOf(t, line - 1);
+
+        if (!onlyComment(above)) {
+          break;
+        }
+
+        lines.insert(lines.begin(), lineText(above));
+
+        line  = above;
+        a_top = firstWordOf(t, above);
+      }
+
+      return lines;
+    };
+
+    const auto trailing = [&](const size_t a_index, size_t& a_end) {
+      const Node&  child = a_holder.m_children[a_operands[a_index]];
+      const size_t end   = t.find('\n', child.m_span.m_end);
+      const size_t stop  = end == std::string::npos ? t.size() : end;
+      const size_t hash  = t.find('#', child.m_span.m_end);
+
+      a_end = child.m_span.m_end;
+
+      if (hash == std::string::npos || hash >= stop || t.find_first_not_of(", \t", child.m_span.m_end) != hash) {
+        return std::string();
+      }
+
+      a_end = stop;
+
+      return t.substr(hash, stop - hash);
+    };
+
+    // A line each, when the first two operands are (or the only one is on a line of its own).
+    const size_t at =
+      lineStartOf(t, (a_operands.size() >= 2 ? a_holder.m_children[a_operands[1]] : first).m_span.m_begin);
+    const std::string indent    = t.substr(at, firstWordOf(t, at) - at);
+    const bool        multiline = a_operands.size() >= 2 ? t.find('\n', first.m_span.m_end) <
+                                                      size_t(a_holder.m_children[a_operands[1]].m_span.m_begin)
+                                                         : firstWordOf(t, at) == size_t(first.m_span.m_begin);
+
+    std::vector<std::vector<std::string>> leads(a_operands.size());
+    std::vector<std::string>              trails(a_operands.size());
+
+    size_t begin = first.m_span.m_begin;
+    size_t end   = last.m_span.m_end;
+
+    for (size_t i = 0; multiline && i < a_operands.size(); i++) {
+      size_t top   = 0;
+      size_t after = 0;
+
+      leads[i]  = leading(i, top);
+      trails[i] = trailing(i, after);
+
+      if (i == 0) {
+        begin = top;
+      }
+      if (i + 1 == a_operands.size()) {
+        end = after;
+      }
+    }
+
+    std::string text;
+
+    for (size_t i = 0; i < a_items.size(); i++) {
+      const bool   more   = i + 1 < a_items.size();
+      const int    source = a_sources[i];
+      const size_t index =
+        size_t(std::find(a_operands.begin(), a_operands.end(), size_t(source < 0 ? 0 : source)) - a_operands.begin());
+      const bool known = source >= 0 && index < a_operands.size();
+
+      if (known) {
+        for (const std::string& comment : leads[index]) {
+          text += comment + "\n" + indent;
+        }
+      }
+
+      text += a_items[i] + (more && a_comma ? "," : "");
+
+      if (known && !trails[index].empty()) {
+        text += "  " + trails[index];
+      }
+      if (more) {
+        text += multiline ? "\n" + indent : (a_comma ? " " : "\n" + indent);
+      }
+    }
+
+    return TextEdit{a_file.m_name, uint32_t(begin), uint32_t(end), text};
+  }
+
+  /**
+   * @brief The edit a rewrite makes, with the pending edits inside the children it keeps applied to them.
+   * @param[in]     a_rewrite The rewrite.
+   * @param[in,out] a_pending The edits of rewrites inside it; those inside it are taken out.
+   * @param[out]    a_refusal Why it cannot be made (an overlay with no region left).
+   * @return The edit; nothing when refused.
+   */
+  static std::optional<TextEdit>
+  render(const Rewrite& a_rewrite, Edits& a_pending, std::string& a_refusal)
+  {
+    const Syntax::File& f      = *a_rewrite.m_file;
+    const Node&         holder = *a_rewrite.m_holder;
+    const bool          over   = holder.m_kind == NK::Overlay;
+
+    // Each operand's text afterwards.
+    const auto childText = [&](const size_t a_child) {
+      if (static_cast<int>(a_child) == a_rewrite.m_replaced) {
+        return a_rewrite.m_replacement;
+      }
+
+      return textWith(f, holder.m_children[a_child].m_span, a_pending);
+    };
+
+    std::vector<std::string> items;
+
+    for (size_t i = 0; i < a_rewrite.m_children.size(); i++) {
+      items.push_back(a_rewrite.m_children[i] >= 0 ? childText(static_cast<size_t>(a_rewrite.m_children[i]))
+                                                   : a_rewrite.m_texts[i]);
+    }
+
+    // The keyed children of a combination (a smooth union's radius) stay.
+    std::vector<size_t> keyed;
+
+    for (size_t k = 0; !over && k < holder.m_children.size(); k++) {
+      if (k < holder.m_keys.size() && !holder.m_keys[k].empty()) {
+        keyed.push_back(k);
+      }
+    }
+
+    // Edits left inside the holder were in children it drops.
+    const auto drop = [&]() {
+      a_pending.erase(std::remove_if(a_pending.begin(),
+                                     a_pending.end(),
+                                     [&](const TextEdit& a_edit) {
+                                       return a_edit.m_file == f.m_name && a_edit.m_begin >= holder.m_span.m_begin &&
+                                              a_edit.m_end <= holder.m_span.m_end;
+                                     }),
+                      a_pending.end());
+    };
+
+    if (over) {
+      if (items.empty()) {
+        a_refusal = "an overlay keeps one region at least";
+
+        return std::nullopt;
+      }
+
+      if (holder.m_children.empty()) {
+        const uint32_t brace = closing(f, holder, '}');
+        std::string    regions;
+
+        for (const std::string& item : items) {
+          regions += "  " + item + "\n";
+        }
+
+        return TextEdit{f.m_name, brace, brace, regions};
+      }
+
+      std::vector<size_t> regions(holder.m_children.size());
+
+      for (size_t k = 0; k < regions.size(); k++) {
+        regions[k] = k;
+      }
+
+      const TextEdit edit = joined(f, holder, regions, items, a_rewrite.m_children, false);
+
+      drop();
+
+      return edit;
+    }
+
+    // A combination left with one shape becomes it; with none, it cannot be.
+    const int  base = firstOperand(holder);
+    const bool baseKeyed =
+      base >= 0 && base < static_cast<int>(holder.m_keys.size()) && !holder.m_keys[static_cast<size_t>(base)].empty();
+    const size_t shapes = items.size() + (baseKeyed ? 1 : 0);
+
+    if (shapes == 0) {
+      a_refusal = "a combination keeps one shape at least";
+
+      return std::nullopt;
+    }
+    if (shapes == 1) {
+      const std::string remains = items.empty() ? childText(static_cast<size_t>(base)) : items[0];
+
+      drop();
+
+      return TextEdit{f.m_name, holder.m_span.m_begin, holder.m_span.m_end, remains};
+    }
+
+    std::vector<size_t> positional;
+
+    for (size_t k = 0; k < holder.m_children.size(); k++) {
+      if (k >= holder.m_keys.size() || holder.m_keys[k].empty()) {
+        positional.push_back(k);
+      }
+    }
+
+    // A method's receiver is not separated from the arguments as they are: it is written as a call.
+    if (holder.m_kind == NK::Method || positional.empty()) {
+      std::string call = holder.m_text + "(";
+
+      for (size_t i = 0; i < items.size(); i++) {
+        call += (i > 0 ? ", " : "") + items[i];
+      }
+
+      for (const size_t k : keyed) {
+        call += ", " + holder.m_keys[k] + " = " + childText(k);
+      }
+
+      drop();
+
+      return TextEdit{f.m_name, holder.m_span.m_begin, holder.m_span.m_end, call + ")"};
+    }
+
+    const Node& first = holder.m_children[positional.front()];
+    const Node& last  = holder.m_children[positional.back()];
+
+    // The keyed children written between the operands go after them.
+    std::vector<std::string> written = items;
+    std::vector<int>         sources = a_rewrite.m_children;
+
+    for (const size_t k : keyed) {
+      const Span& span = holder.m_children[k].m_span;
+
+      if (span.m_begin > first.m_span.m_begin && span.m_end < last.m_span.m_end) {
+        written.push_back(holder.m_keys[k] + " = " + childText(k));
+        sources.push_back(-1);
+      }
+    }
+
+    const TextEdit edit = joined(f, holder, positional, written, sources, true);
+
+    drop();
+
+    return edit;
+  }
+
+  /**
+   * @brief The edits of rewrites (inner holders first, so that an outer one carries an inner one's edit) and of other
+   * edits: a_inner ones inside the holders' children, a_outer ones elsewhere.
+   */
+  static EditResult
+  rewritten(std::vector<Rewrite> a_rewrites, Edits a_inner, const Edits& a_outer)
+  {
+    std::stable_sort(a_rewrites.begin(), a_rewrites.end(), [](const Rewrite& a_first, const Rewrite& a_second) {
+      return a_first.m_holder->m_span.m_end - a_first.m_holder->m_span.m_begin <
+             a_second.m_holder->m_span.m_end - a_second.m_holder->m_span.m_begin;
+    });
+
+    Edits pending = std::move(a_inner);
+
+    for (const Rewrite& rewrite : a_rewrites) {
+      std::string                   refusal;
+      const std::optional<TextEdit> edit = render(rewrite, pending, refusal);
+
+      if (!edit.has_value()) {
+        return EditResult{{}, refusal};
+      }
+
+      pending.push_back(*edit);
+    }
+
+    pending.insert(pending.end(), a_outer.begin(), a_outer.end());
+
+    return EditResult{ordered(pending), ""};
+  }
+
+  /**
+   * @brief A name for a new region not taken: a value's name when no region has it, else region1, region2, ...
+   */
+  static std::string
+  regionName(const Model<T>& a_model, const Node& a_shape)
+  {
+    const std::set<std::string> regions = namesOf(a_model, NameKind::Region);
+
+    if (a_shape.m_kind == NK::Name && regions.count(a_shape.m_text) == 0) {
+      return a_shape.m_text;
+    }
+
+    for (int next = 1;; next++) {
+      const std::string name = "region" + std::to_string(next);
+
+      if (!isTaken(a_model, name)) {
+        return name;
+      }
+    }
+  }
+
+  static EditResult
+  moveNode(const Model<T>& a_model, const uint32_t a_node, const uint32_t a_into, const uint32_t a_index)
+  {
+    if (!a_model.hasObject()) {
+      return {{}, "the model is empty"};
+    }
+
+    const ExprIndex<T>& index = a_model.index();
+
+    if (a_node >= index.getNumNodes() || a_into >= index.getNumNodes()) {
+      return {{}, "no such node"};
+    }
+    if (a_node == 0) {
+      return {{}, "the object itself cannot be moved"};
+    }
+
+    const std::optional<Place> from = placeOf(a_model, a_node);
+
+    if (!from.has_value()) {
+      return {{}, "only an operand of a combination or a region of an overlay can be moved"};
+    }
+
+    const Node& source = from->holder();
+
+    if (firstOperand(source) == static_cast<int>(from->m_child)) {
+      return {{}, "a difference's first operand stays: the other operands are taken from it"};
+    }
+    if (isUnder(a_model, a_into, from->m_operand)) {
+      return {{}, "a node cannot go into itself or a node under it"};
+    }
+
+    const Span*                at     = callOf(a_model, a_into);
+    const std::optional<Found> target = at != nullptr ? find(a_model, *at) : std::nullopt;
+
+    if (!target.has_value() || (target->node().m_kind != NK::Overlay && !isCombination(target->node()))) {
+      return {{}, "a node can only go into a combination or an overlay"};
+    }
+
+    const Node& into   = target->node();
+    const Node& moved  = source.m_children[from->m_child];
+    const Node& shape  = from->operand();
+    const Span& within = moved.m_span;
+
+    if (from->m_holder.m_file == target->m_file && into.m_span.m_begin >= within.m_begin &&
+        into.m_span.m_end <= within.m_end) {
+      return {{}, "a node cannot go into itself or a node under it"};
+    }
+
+    if (&into != &source) {
+      const std::string early = readTooEarly(a_model, shape, *target->m_file, target->m_statement->m_span);
+
+      if (!early.empty()) {
+        return {{}, early};
+      }
+    }
+
+    // Its text where it goes.
+    const bool  toOverlay   = into.m_kind == NK::Overlay;
+    const bool  fromOverlay = source.m_kind == NK::Overlay;
+    std::string placed      = text(*from->m_holder.m_file, shape.m_span);
+
+    if (toOverlay && fromOverlay) {
+      placed = text(*from->m_holder.m_file, moved.m_span);
+    }
+    else if (toOverlay) {
+      placed = "region " + regionName(a_model, shape) + " = " + placed;
+    }
+
+    // Its place among the operands afterwards, after a difference's first one.
+    const auto insert = [&](Rewrite& a_rewrite, const int a_child, const std::string& a_text) -> std::string {
+      const size_t at     = a_index < a_rewrite.m_children.size() ? a_index : a_rewrite.m_children.size();
+      const int    first  = firstOperand(*a_rewrite.m_holder);
+      const bool beforeIt = first >= 0 && at == 0 && !a_rewrite.m_children.empty() && a_rewrite.m_children[0] == first;
+
+      if (beforeIt) {
+        return "nothing goes before a difference's first operand: the other operands are taken from it";
+      }
+
+      a_rewrite.m_children.insert(a_rewrite.m_children.begin() + static_cast<std::ptrdiff_t>(at), a_child);
+      a_rewrite.m_texts.insert(a_rewrite.m_texts.begin() + static_cast<std::ptrdiff_t>(at), a_text);
+
+      return "";
+    };
+
+    const auto takeOut = [&](Rewrite& a_rewrite) {
+      for (size_t i = 0; i < a_rewrite.m_children.size(); i++) {
+        if (a_rewrite.m_children[i] == static_cast<int>(from->m_child)) {
+          a_rewrite.m_children.erase(a_rewrite.m_children.begin() + static_cast<std::ptrdiff_t>(i));
+          a_rewrite.m_texts.erase(a_rewrite.m_texts.begin() + static_cast<std::ptrdiff_t>(i));
+
+          break;
+        }
+      }
+    };
+
+    // Within its holder: reordered.
+    if (&into == &source) {
+      Rewrite reorder = rewriteOf(*from->m_holder.m_file, source);
+
+      takeOut(reorder);
+
+      const std::string refusal = insert(reorder, static_cast<int>(from->m_child), "");
+
+      if (!refusal.empty()) {
+        return {{}, refusal};
+      }
+
+      EditResult result = rewritten({reorder}, {}, {});
+
+      // Nothing changes when it goes back where it was.
+      if (result.m_edits.size() == 1 &&
+          result.m_edits[0].m_text ==
+            text(*from->m_holder.m_file,
+                 Span{source.m_span.m_file, result.m_edits[0].m_begin, result.m_edits[0].m_end, 0, 0})) {
+        result.m_edits.clear();
+      }
+
+      return result;
+    }
+
+    Rewrite out = rewriteOf(*from->m_holder.m_file, source);
+    Rewrite in  = rewriteOf(*target->m_file, into);
+
+    takeOut(out);
+
+    const std::string refusal = insert(in, -1, placed);
+
+    if (!refusal.empty()) {
+      return {{}, refusal};
+    }
+
+    return rewritten({out, in}, {}, {});
+  }
+
+  /**
+   * @brief A name not taken for a new value: an operation's name and 1, 2, ...
+   */
+  static std::string
+  freshName(const Model<T>& a_model, const std::string& a_base)
+  {
+    for (int next = 1;; next++) {
+      const std::string name = a_base + std::to_string(next);
+
+      if (!isTaken(a_model, name)) {
+        return name;
+      }
+    }
+  }
+
+  static EditResult
+  combine(const Model<T>&                 a_model,
+          const std::vector<uint32_t>&    a_nodes,
+          const std::vector<std::string>& a_values,
+          std::string_view                a_operation,
+          std::string_view                a_name,
+          const std::vector<Argument>&    a_arguments)
+  {
+    const std::string  operation(a_operation);
+    const std::string  name(a_name);
+    const BuiltinSpec* spec = Language::builtin(operation);
+
+    if (spec == nullptr || spec->m_kind != BuiltinKind::Combination) {
+      return {{}, operation + " is not a combination"};
+    }
+
+    std::vector<uint32_t> nodes;
+
+    for (const uint32_t node : a_nodes) {
+      if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) {
+        nodes.push_back(node);
+      }
+    }
+
+    if (nodes.size() + a_values.size() < 2) {
+      return {{}, "a combination takes two shapes at least"};
+    }
+    if (!name.empty() && (!isNewName(name) || isTaken(a_model, name))) {
+      return {{}, name + " cannot be a new value's name: it is not a name, is reserved or is taken"};
+    }
+
+    for (const std::string& value : a_values) {
+      const Syntax::Statement* statement = definition(a_model, value);
+
+      if (statement == nullptr || statement->m_param || !isShape(a_model, statement->m_expr)) {
+        return {{}, "no part is named " + value};
+      }
+    }
+
+    std::string rest;
+
+    for (const std::string& value : a_values) {
+      rest += ", " + value;
+    }
+
+    for (const Argument& argument : a_arguments) {
+      rest += ", " + (argument.first.empty() ? "" : argument.first + " = ") + argument.second;
+    }
+
+    // Parts only: a new value.
+    if (nodes.empty()) {
+      const std::string named = name.empty() ? freshName(a_model, operation) : name;
+      const std::string call  = operation + "(" + rest.substr(2) + ")";
+
+      if (!a_model.hasObject()) {
+        const Edits edits = addShape(a_model, call, named, NoNode);
+
+        return {edits, edits.empty() ? "the combination cannot be added" : ""};
+      }
+
+      const auto object = objectStatement(a_model);
+
+      for (const std::string& value : a_values) {
+        const std::string early = valueTooEarly(a_model, value, *object->first, object->second->m_span);
+
+        if (!early.empty()) {
+          return {{}, early};
+        }
+      }
+
+      return {{newValue(*object->first, *object->second, named + " = " + call)}, ""};
+    }
+
+    if (!a_model.hasObject()) {
+      return {{}, "the model is empty"};
+    }
+
+    const ExprIndex<T>& index = a_model.index();
+
+    for (const uint32_t node : nodes) {
+      if (node >= index.getNumNodes()) {
+        return {{}, "no such node"};
+      }
+    }
+
+    for (size_t i = 0; i < nodes.size(); i++) {
+      for (size_t j = 0; j < nodes.size(); j++) {
+        if (i != j && isUnder(a_model, nodes[j], nodes[i])) {
+          return {{}, "a node given is under another one given: give one of them"};
+        }
+      }
+    }
+
+    const auto combined = [&](const std::string& a_first, const std::string& a_others) {
+      return operation + "(" + a_first + a_others + rest + ")";
+    };
+
+    // The object itself: it becomes the combination (and the nodes under it cannot be given too).
+    if (nodes[0] == 0) {
+      const auto               object    = objectStatement(a_model);
+      const Syntax::File&      f         = *object->first;
+      const Syntax::Statement& statement = *object->second;
+
+      for (const std::string& value : a_values) {
+        const std::string early = valueTooEarly(a_model, value, f, statement.m_span);
+
+        if (!early.empty()) {
+          return {{}, early};
+        }
+      }
+
+      const std::string whole = combined(text(f, statement.m_expr.m_span), "");
+      const Span&       expr  = statement.m_expr.m_span;
+
+      if (name.empty()) {
+        return {{TextEdit{f.m_name, expr.m_begin, expr.m_end, whole}}, ""};
+      }
+
+      return {
+        ordered({TextEdit{f.m_name, expr.m_begin, expr.m_end, name}, newValue(f, statement, name + " = " + whole)}),
+        ""};
+    }
+
+    // Where the first node is: the child of the call above it holding it.
+    const auto first = heldBy(a_model, nodes[0]);
+
+    if (!first.has_value()) {
+      return {{}, "the first node's place is not found"};
+    }
+
+    const Place&        at   = first->second;
+    const Syntax::File& file = *at.m_holder.m_file;
+    const Span&         dest = at.m_holder.m_statement->m_span;
+
+    // The others, taken out of their combinations and overlays.
+    std::vector<Rewrite> rewrites;
+    std::string          others;
+
+    const auto rewriteFor = [&](const Place& a_place) -> Rewrite& {
+      for (Rewrite& rewrite : rewrites) {
+        if (rewrite.m_holder == &a_place.holder()) {
+          return rewrite;
+        }
+      }
+
+      rewrites.push_back(rewriteOf(*a_place.m_holder.m_file, a_place.holder()));
+
+      return rewrites.back();
+    };
+
+    for (size_t i = 1; i < nodes.size(); i++) {
+      const std::optional<Place> place = placeOf(a_model, nodes[i]);
+
+      if (!place.has_value()) {
+        return {{}, "only the first node can be one in no combination or overlay"};
+      }
+      if (firstOperand(place->holder()) == static_cast<int>(place->m_child)) {
+        return {{}, "a difference's first operand can only be the first node: the other operands are taken from it"};
+      }
+      if (&place->holder() == &at.holder() && place->m_child == at.m_child) {
+        return {{}, "two nodes given are the same operand"};
+      }
+
+      const std::string early = readTooEarly(a_model, place->operand(), file, dest);
+
+      if (!early.empty()) {
+        return {{}, early};
+      }
+
+      Rewrite& rewrite = rewriteFor(*place);
+
+      for (size_t c = 0; c < rewrite.m_children.size(); c++) {
+        if (rewrite.m_children[c] == static_cast<int>(place->m_child)) {
+          rewrite.m_children.erase(rewrite.m_children.begin() + static_cast<std::ptrdiff_t>(c));
+          rewrite.m_texts.erase(rewrite.m_texts.begin() + static_cast<std::ptrdiff_t>(c));
+
+          break;
+        }
+      }
+
+      others += ", " + text(*place->m_holder.m_file, place->operand().m_span);
+    }
+
+    for (const std::string& value : a_values) {
+      const std::string early = valueTooEarly(a_model, value, file, dest);
+
+      if (!early.empty()) {
+        return {{}, early};
+      }
+    }
+
+    // The first node's text, made the combination (or its name).
+    const Node&       shape = at.operand();
+    const std::string whole = combined(text(file, shape.m_span), others);
+    const std::string put   = name.empty() ? whole : name;
+    const Edits outer = name.empty() ? Edits{} : Edits{newValue(file, *at.m_holder.m_statement, name + " = " + whole)};
+
+    if (at.holder().m_kind == NK::Overlay || isCombination(at.holder())) {
+      Rewrite&    rewrite = rewriteFor(at);
+      const Node& child   = at.holder().m_children[at.m_child];
+
+      rewrite.m_replaced    = static_cast<int>(at.m_child);
+      rewrite.m_replacement = text(file, Span{file.m_name, child.m_span.m_begin, shape.m_span.m_begin, 0, 0}) + put +
+                              text(file, Span{file.m_name, shape.m_span.m_end, child.m_span.m_end, 0, 0});
+
+      return rewritten(rewrites, {}, outer);
+    }
+
+    return rewritten(rewrites, {TextEdit{file.m_name, shape.m_span.m_begin, shape.m_span.m_end, put}}, outer);
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Params moved and gathered
+  // -------------------------------------------------------------------------------------------------------------------
+
+  /**
+   * @brief A param of a file and the lines it is written on: [m_begin, m_end) from its first line's start to past its
+   * last line's end, and the run of lines holding them, [m_top, m_bottom), up to a blank line above and below.
+   */
+  struct ParamLines
+  {
+    const Syntax::Statement* m_statement = nullptr;
+    std::string              m_group;
+    std::string              m_description;
+    size_t                   m_begin  = 0;
+    size_t                   m_end    = 0;
+    size_t                   m_top    = 0;
+    size_t                   m_bottom = 0;
+  };
+
+  /**
+   * @brief Whether the line starting at a byte is blank (or the text's end).
+   */
+  static bool
+  isBlank(const std::string& a_text, const size_t a_line)
+  {
+    const size_t word = firstWordOf(a_text, a_line);
+
+    return word >= a_text.size() || a_text[word] == '\n';
+  }
+
+  /**
+   * @brief Past the end of the line holding a byte: after its newline, or the text's end.
+   */
+  static size_t
+  pastLine(const std::string& a_text, const size_t a_at)
+  {
+    const size_t end = a_text.find('\n', a_at);
+
+    return end == std::string::npos ? a_text.size() : end + 1;
+  }
+
+  /**
+   * @brief The params of a file, in order, with their lines.
+   */
+  static std::vector<ParamLines>
+  paramLines(const Syntax::File& a_file)
+  {
+    const std::string& t = a_file.m_text;
+
+    std::vector<ParamLines> params;
+
+    for (const Syntax::Statement& statement : a_file.m_statements) {
+      if (statement.m_kind != SK::Value || !statement.m_param) {
+        continue;
+      }
+
+      ParamLines param;
+
+      param.m_statement = &statement;
+      param.m_begin     = lineStartOf(t, statement.m_span.m_begin);
+      param.m_end       = pastLine(t, statement.m_span.m_end);
+      param.m_top       = param.m_begin;
+      param.m_bottom    = param.m_end;
+
+      paramNotes(t, statement.m_span, param.m_group, param.m_description);
+
+      // Its run of lines: up to a blank line, or the version line above it.
+      while (param.m_top > 0 && !isBlank(t, lineStartOf(t, param.m_top - 1)) &&
+             !isVersionLine(t, firstWordOf(t, lineStartOf(t, param.m_top - 1)))) {
+        param.m_top = lineStartOf(t, param.m_top - 1);
+      }
+
+      while (param.m_bottom < t.size() && !isBlank(t, param.m_bottom)) {
+        param.m_bottom = pastLine(t, param.m_bottom);
+      }
+
+      params.push_back(param);
+    }
+
+    return params;
+  }
+
+  /**
+   * @brief Whether a line is a param's of a list.
+   */
+  static bool
+  isParamLine(const std::vector<ParamLines>& a_params, const size_t a_line)
+  {
+    for (const ParamLines& param : a_params) {
+      if (a_line >= param.m_begin && a_line < param.m_end) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * @brief Whether the run of lines [a_top, a_bottom) holds nothing but a heading comment and the lines of params of a
+   * list.
+   */
+  static bool
+  onlyParams(const std::string&             a_text,
+             const std::vector<ParamLines>& a_params,
+             const size_t                   a_top,
+             const size_t                   a_bottom)
+  {
+    for (size_t line = a_top; line < a_bottom; line = pastLine(a_text, line)) {
+      const size_t word    = firstWordOf(a_text, line);
+      const bool   heading = line == a_top && word < a_text.size() && a_text[word] == '#';
+
+      if (!heading && !isParamLine(a_params, line)) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * @brief The edit taking a param's lines out: with its block's heading and a blank line when nothing else is left in
+   * the block.
+   */
+  static TextEdit
+  takeOutParam(const Syntax::File& a_file, const ParamLines& a_param)
+  {
+    const std::string& t = a_file.m_text;
+
+    if (!onlyParams(t, {a_param}, a_param.m_top, a_param.m_bottom)) {
+      return TextEdit{a_file.m_name, static_cast<uint32_t>(a_param.m_begin), static_cast<uint32_t>(a_param.m_end), ""};
+    }
+
+    size_t top    = a_param.m_top;
+    size_t bottom = a_param.m_bottom;
+
+    if (bottom < t.size() && isBlank(t, bottom)) {
+      bottom = pastLine(t, bottom);
+    }
+    else if (top > 0 && isBlank(t, lineStartOf(t, top - 1))) {
+      top = lineStartOf(t, top - 1);
+    }
+
+    return TextEdit{a_file.m_name, static_cast<uint32_t>(top), static_cast<uint32_t>(bottom), ""};
+  }
+
+  /**
+   * @brief The names a value's text reads: its words outside strings and comments.
+   */
+  static std::vector<std::string>
+  wordsOf(const std::string& a_text)
+  {
+    std::vector<std::string> words;
+
+    for (size_t i = 0; i < a_text.size();) {
+      const char c = a_text[i];
+
+      if (c == '#') {
+        break;
+      }
+      if (c == '"') {
+        const size_t end = a_text.find('"', i + 1);
+
+        i = end == std::string::npos ? a_text.size() : end + 1;
+
+        continue;
+      }
+      if (std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_') {
+        size_t end = i;
+
+        while (end < a_text.size() &&
+               (std::isalnum(static_cast<unsigned char>(a_text[end])) != 0 || a_text[end] == '_')) {
+          end++;
+        }
+
+        words.push_back(a_text.substr(i, end - i));
+
+        i = end;
+
+        continue;
+      }
+      if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
+        // A number, its exponent included.
+        while (i < a_text.size() && (std::isalnum(static_cast<unsigned char>(a_text[i])) != 0 || a_text[i] == '.')) {
+          i++;
+        }
+
+        continue;
+      }
+
+      i++;
+    }
+
+    return words;
+  }
+
+  /**
+   * @brief Why a param written at a byte of its file would be wrong: its value reading a value defined there or
+   * after, or something reading it before. "" when it would not.
+   */
+  static std::string
+  misplaced(const Model<T>&          a_model,
+            const Syntax::File&      a_file,
+            const Syntax::Statement& a_param,
+            const std::string&       a_value,
+            const size_t             a_at)
+  {
+    for (const std::string& word : wordsOf(a_value)) {
+      const Syntax::Statement* value = definition(a_model, word);
+
+      if (value == &a_param) {
+        return a_param.m_name + " would read itself";
+      }
+      if (value != nullptr && value->m_span.m_file == a_file.m_name && value->m_span.m_begin >= a_at) {
+        return a_param.m_name + " would read " + word + ", which is defined after it";
+      }
+    }
+
+    for (const Span& use : usesOf(a_model, a_param.m_name)) {
+      const bool own = use.m_begin >= a_param.m_span.m_begin && use.m_end <= a_param.m_span.m_end;
+
+      if (use.m_file == a_file.m_name && use.m_begin < a_at && !own) {
+        return a_param.m_name + " would be read before it is defined, on line " + std::to_string(use.m_line);
+      }
+    }
+
+    return "";
+  }
+
+  /**
+   * @brief Where a param's line goes at the end of a group (insertion point and text), the other params a_params:
+   * after the group's last param, else as a block of its own after the last param, else before the first statement and
+   * the comments right above it.
+   */
+  static std::pair<size_t, std::string>
+  endOfGroup(const Syntax::File&            a_file,
+             const std::vector<ParamLines>& a_params,
+             const std::string&             a_group,
+             const std::string&             a_line)
+  {
+    const std::string& t = a_file.m_text;
+
+    const ParamLines* last      = nullptr;
+    const ParamLines* lastOfOwn = nullptr;
+
+    for (const ParamLines& param : a_params) {
+      last      = &param;
+      lastOfOwn = param.m_group == a_group ? &param : lastOfOwn;
+    }
+
+    const auto lineEnd = [&](const ParamLines& a_param) {
+      return (a_param.m_end > a_param.m_begin && t[a_param.m_end - 1] == '\n') ? a_param.m_end - 1 : a_param.m_end;
+    };
+
+    const std::string head = a_group.empty() ? std::string() : "# " + a_group + "\n";
+
+    if (lastOfOwn != nullptr) {
+      return {lineEnd(*lastOfOwn), "\n" + a_line};
+    }
+    if (last != nullptr) {
+      return {lineEnd(*last), "\n\n" + head + a_line};
+    }
+
+    size_t at = t.size();
+
+    for (const Syntax::Statement& statement : a_file.m_statements) {
+      if (!(statement.m_kind == SK::Value && statement.m_param)) {
+        at = lineStartOf(t, statement.m_span.m_begin);
+
+        break;
+      }
+    }
+
+    while (at > 0 && at < t.size()) {
+      const size_t above = lineStartOf(t, at - 1);
+      const size_t word  = firstWordOf(t, above);
+
+      if (word >= t.size() || t[word] != '#') {
+        break;
+      }
+
+      at = above;
+    }
+
+    if (at == t.size()) {
+      return {at, std::string(!t.empty() && t.back() != '\n' ? "\n" : "") + "\n" + head + a_line + "\n"};
+    }
+
+    return {at, head + a_line + "\n\n"};
+  }
+
+  /**
+   * @brief A param's line moved: taken out where it is, and put at a byte with a text; the order checked.
+   */
+  static EditResult
+  relocated(const Model<T>&                       a_model,
+            const Syntax::File&                   a_file,
+            const ParamLines&                     a_param,
+            const std::string&                    a_value,
+            const std::pair<size_t, std::string>& a_to,
+            Edits                                 a_also)
+  {
+    const std::string refusal = misplaced(a_model, a_file, *a_param.m_statement, a_value, a_to.first);
+
+    if (!refusal.empty()) {
+      return {{}, refusal};
+    }
+
+    a_also.push_back(takeOutParam(a_file, a_param));
+    a_also.push_back(
+      TextEdit{a_file.m_name, static_cast<uint32_t>(a_to.first), static_cast<uint32_t>(a_to.first), a_to.second});
+
+    return {ordered(a_also), ""};
+  }
+
+  /**
+   * @brief A param's lines and the file holding them, and the file's other params.
+   */
+  static std::optional<std::tuple<const Syntax::File*, ParamLines, std::vector<ParamLines>>>
+  paramAndOthers(const Model<T>& a_model, std::string_view a_name)
+  {
+    const auto param = paramStatement(a_model, a_name);
+
+    if (!param.has_value()) {
+      return std::nullopt;
+    }
+
+    ParamLines              own;
+    std::vector<ParamLines> others;
+
+    for (const ParamLines& lines : paramLines(*param->first)) {
+      if (lines.m_statement == param->second) {
+        own = lines;
+      }
+      else {
+        others.push_back(lines);
+      }
+    }
+
+    return std::make_tuple(param->first, own, others);
+  }
+
+  static EditResult
+  editParam(const Model<T>&  a_model,
+            std::string_view a_name,
+            std::string_view a_newName,
+            std::string_view a_value,
+            std::string_view a_group,
+            std::string_view a_description)
+  {
+    const auto found = paramAndOthers(a_model, a_name);
+
+    if (!found.has_value()) {
+      return {{}, "no param is named " + std::string(a_name)};
+    }
+
+    const Syntax::File&            f      = *std::get<0>(*found);
+    const ParamLines&              param  = std::get<1>(*found);
+    const std::vector<ParamLines>& others = std::get<2>(*found);
+    const std::string              name(a_newName);
+    const std::string              value(a_value);
+    const std::string              group(a_group);
+    const std::string              description(a_description);
+
+    if (name != a_name && (!isNewName(name) || isTaken(a_model, name))) {
+      return {{}, name + " cannot be the param's name: it is not a name, is reserved or is taken"};
+    }
+    if (group.find('\n') != std::string::npos || description.find('\n') != std::string::npos ||
+        value.find('\n') != std::string::npos) {
+      return {{}, "a param's value, group and description are one line each"};
+    }
+
+    const std::string line = "param " + name + " = " + value + (description.empty() ? "" : "  # " + description);
+
+    Edits renames;
+
+    for (const Span& use : usesOf(a_model, a_name)) {
+      renames.push_back(TextEdit{use.m_file, use.m_begin, use.m_end, name});
+    }
+
+    // In its group: the line written anew where it is (and the comment ending it, its description).
+    if (group == param.m_group) {
+      const std::string refusal = misplaced(a_model, f, *param.m_statement, value, param.m_statement->m_span.m_begin);
+
+      if (!refusal.empty()) {
+        return {{}, refusal};
+      }
+
+      const std::string& t     = f.m_text;
+      const size_t       after = firstWordOf(t, param.m_statement->m_span.m_end);
+      const size_t end = (after < t.size() && t[after] == '#') ? t.find('\n', after) : param.m_statement->m_span.m_end;
+
+      renames.push_back(TextEdit{f.m_name,
+                                 param.m_statement->m_span.m_begin,
+                                 static_cast<uint32_t>(end == std::string::npos ? t.size() : end),
+                                 line});
+
+      return {ordered(renames), ""};
+    }
+
+    return relocated(a_model, f, param, value, endOfGroup(f, others, group, line), renames);
+  }
+
+  static EditResult
+  moveParam(const Model<T>& a_model, std::string_view a_name, std::string_view a_group, std::string_view a_before)
+  {
+    const auto found = paramAndOthers(a_model, a_name);
+
+    if (!found.has_value()) {
+      return {{}, "no param is named " + std::string(a_name)};
+    }
+
+    const Syntax::File&            f      = *std::get<0>(*found);
+    const ParamLines&              param  = std::get<1>(*found);
+    const std::vector<ParamLines>& others = std::get<2>(*found);
+    const std::string              group(a_group);
+    const std::string&             t     = f.m_text;
+    const std::string              value = text(f, param.m_statement->m_expr.m_span);
+
+    if (a_before == a_name) {
+      return {};
+    }
+
+    // The line as it is, its description included.
+    std::string line = t.substr(param.m_begin, param.m_end - param.m_begin);
+
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+      line.pop_back();
+    }
+
+    if (a_before.empty()) {
+      bool alone = param.m_group == group;
+
+      for (const ParamLines& other : others) {
+        alone = alone && other.m_group != group;
+      }
+
+      // The only param of its group.
+      if (alone) {
+        return {};
+      }
+
+      const auto to = endOfGroup(f, others, group, line);
+
+      // At its group's end already.
+      if (param.m_group == group && to.first + 1 == param.m_begin) {
+        return {};
+      }
+
+      return relocated(a_model, f, param, value, to, {});
+    }
+
+    for (size_t i = 0; i < others.size(); i++) {
+      if (others[i].m_statement->m_name != a_before) {
+        continue;
+      }
+      if (others[i].m_group != group) {
+        return {{},
+                std::string(a_before) + " is not a param of " + (group.empty() ? "the params with no group" : group)};
+      }
+
+      // Right before it already.
+      if (param.m_end == others[i].m_begin) {
+        return {};
+      }
+
+      return relocated(a_model, f, param, value, {others[i].m_begin, line + "\n"}, {});
+    }
+
+    return {{}, "no param is named " + std::string(a_before)};
+  }
+
+  static EditResult
+  tidyParams(const Model<T>& a_model)
+  {
+    if (a_model.m_sources.empty()) {
+      return {};
+    }
+
+    const Syntax::File&           f      = a_model.m_sources[0];
+    const std::string&            t      = f.m_text;
+    const std::vector<ParamLines> params = paramLines(f);
+
+    if (params.empty()) {
+      return {};
+    }
+
+    // The groups in the order they first appear, and their params in order.
+    std::vector<std::string>         groups;
+    std::vector<std::vector<size_t>> members;
+
+    for (size_t p = 0; p < params.size(); p++) {
+      const auto at = std::find(groups.begin(), groups.end(), params[p].m_group);
+
+      if (at == groups.end()) {
+        groups.push_back(params[p].m_group);
+        members.emplace_back();
+      }
+
+      members[static_cast<size_t>(std::find(groups.begin(), groups.end(), params[p].m_group) - groups.begin())]
+        .push_back(p);
+    }
+
+    // A group goes after the groups whose params it reads.
+    const auto groupOf = [&](const std::string& a_param) -> int {
+      for (const ParamLines& param : params) {
+        if (param.m_statement->m_name == a_param) {
+          return static_cast<int>(std::find(groups.begin(), groups.end(), param.m_group) - groups.begin());
+        }
+      }
+
+      return -1;
+    };
+
+    const size_t                  top    = params.front().m_top;
+    size_t                        bottom = 0;
+    std::vector<std::set<size_t>> after(groups.size());
+
+    for (size_t g = 0; g < groups.size(); g++) {
+      for (const size_t p : members[g]) {
+        bottom = params[p].m_bottom > bottom ? params[p].m_bottom : bottom;
+
+        for (const std::string& word : wordsOf(text(f, params[p].m_statement->m_expr.m_span))) {
+          const int read = groupOf(word);
+
+          if (read >= 0 && static_cast<size_t>(read) != g) {
+            after[g].insert(static_cast<size_t>(read));
+          }
+
+          const Syntax::Statement* value = definition(a_model, word);
+
+          if (read < 0 && value != nullptr && value->m_span.m_file == f.m_name && value->m_span.m_begin >= top) {
+            return {{}, params[p].m_statement->m_name + " reads " + word + ", which would come after it"};
+          }
+        }
+      }
+    }
+
+    std::vector<size_t> order;
+    std::vector<bool>   placed(groups.size(), false);
+
+    while (order.size() < groups.size()) {
+      bool any = false;
+
+      for (size_t g = 0; g < groups.size() && !any; g++) {
+        bool ready = !placed[g];
+
+        for (const size_t read : after[g]) {
+          ready = ready && placed[read];
+        }
+
+        if (ready) {
+          placed[g] = true;
+          any       = true;
+
+          order.push_back(g);
+        }
+      }
+
+      if (!any) {
+        for (size_t g = 0; g < groups.size(); g++) {
+          for (const size_t read : after[g]) {
+            if (!placed[g] && !placed[read]) {
+              const auto named = [](const std::string& a_group) {
+                return a_group.empty() ? std::string("the params with no group") : a_group;
+              };
+
+              return {{}, named(groups[g]) + " and " + named(groups[read]) + " read each other's params"};
+            }
+          }
+        }
+
+        return {{}, "the groups read each other's params"};
+      }
+    }
+
+    // The params, a block per group.
+    std::string tidy;
+
+    for (const size_t g : order) {
+      tidy += (tidy.empty() ? "" : "\n") + (groups[g].empty() ? std::string() : "# " + groups[g] + "\n");
+
+      for (const size_t p : members[g]) {
+        std::string line = t.substr(params[p].m_begin, params[p].m_end - params[p].m_begin);
+
+        tidy += line + (line.empty() || line.back() != '\n' ? "\n" : "");
+      }
+    }
+
+    // Then the other lines between the first block and the last, a blank line between them at most.
+    std::string rest;
+    bool        blank = true;
+
+    for (size_t line = top; line < bottom; line = pastLine(t, line)) {
+      bool heading = false;
+
+      for (const ParamLines& param : params) {
+        const size_t word = firstWordOf(t, line);
+
+        heading = heading || (line == param.m_top && line != param.m_begin && word < t.size() && t[word] == '#');
+      }
+
+      if (heading || isParamLine(params, line)) {
+        continue;
+      }
+      if (isBlank(t, line)) {
+        rest += blank ? "" : "\n";
+        blank = true;
+
+        continue;
+      }
+
+      std::string kept = t.substr(line, pastLine(t, line) - line);
+
+      rest += kept + (kept.back() != '\n' ? "\n" : "");
+      blank = false;
+    }
+
+    while (!rest.empty() && rest.size() >= 2 && rest[rest.size() - 1] == '\n' && rest[rest.size() - 2] == '\n') {
+      rest.pop_back();
+    }
+
+    const std::string whole = rest.empty() ? tidy : tidy + "\n" + rest;
+
+    if (whole == t.substr(top, bottom - top)) {
+      return {};
+    }
+
+    return {{TextEdit{f.m_name, static_cast<uint32_t>(top), static_cast<uint32_t>(bottom), whole}}, ""};
+  }
 };
 
 } // namespace LanguageDetail
@@ -1374,6 +3049,65 @@ std::optional<TextEdit>
 makeRegions(const Model<T>& a_model)
 {
   return LanguageDetail::Editor<T>::makeRegions(a_model);
+}
+
+template <class T>
+EditResult
+editParam(const Model<T>&  a_model,
+          std::string_view a_name,
+          std::string_view a_newName,
+          std::string_view a_value,
+          std::string_view a_group,
+          std::string_view a_description)
+{
+  return LanguageDetail::Editor<T>::editParam(a_model, a_name, a_newName, a_value, a_group, a_description);
+}
+
+template <class T>
+EditResult
+moveParam(const Model<T>& a_model, std::string_view a_name, std::string_view a_group, std::string_view a_before)
+{
+  return LanguageDetail::Editor<T>::moveParam(a_model, a_name, a_group, a_before);
+}
+
+template <class T>
+EditResult
+tidyParams(const Model<T>& a_model)
+{
+  return LanguageDetail::Editor<T>::tidyParams(a_model);
+}
+
+template <class T>
+EditResult
+moveNode(const Model<T>& a_model, const uint32_t a_node, const uint32_t a_into, const uint32_t a_index)
+{
+  return LanguageDetail::Editor<T>::moveNode(a_model, a_node, a_into, a_index);
+}
+
+template <class T>
+std::optional<TextEdit>
+addValue(const Model<T>& a_model, std::string_view a_call, std::string_view a_name)
+{
+  return LanguageDetail::Editor<T>::addValue(a_model, a_call, a_name);
+}
+
+template <class T>
+std::vector<std::string>
+unusedValues(const Model<T>& a_model)
+{
+  return LanguageDetail::Editor<T>::unusedValues(a_model);
+}
+
+template <class T>
+EditResult
+combine(const Model<T>&                                         a_model,
+        const std::vector<uint32_t>&                            a_nodes,
+        const std::vector<std::string>&                         a_values,
+        std::string_view                                        a_operation,
+        std::string_view                                        a_name,
+        const std::vector<std::pair<std::string, std::string>>& a_arguments)
+{
+  return LanguageDetail::Editor<T>::combine(a_model, a_nodes, a_values, a_operation, a_name, a_arguments);
 }
 
 } // namespace Language

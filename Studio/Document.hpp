@@ -387,7 +387,13 @@ struct Build
     AddParam,    // A param m_name = m_value, in group m_group.
     RemoveParam, // The param m_name, read nowhere.
     MakeParam,   // A param m_param = m_value, in group m_group, read by m_node's argument m_name in place of the value.
-    MakeRegions  // The object's top level made regions.
+    MakeRegions, // The object's top level made regions.
+    EditParam,   // The param m_name made m_param = m_value, in group m_group, with description m_description.
+    MoveParam,   // The param m_name moved into group m_group, before the param m_param ("" for the group's end).
+    TidyParams,  // The params gathered into a block per group.
+    MoveNode,    // m_node moved into m_into (a combination or an overlay), at place m_index among its operands.
+    AddValue,    // m_value, a call, added as a part (a value the object does not use) named m_name.
+    Combine // m_nodes and the parts m_parts combined by operation m_name, with m_arguments after them; named m_param.
   };
 
   enum class Renamed
@@ -406,6 +412,11 @@ struct Build
   Renamed                                          m_rename = Renamed::Region;
   std::string                                      m_group;
   std::string                                      m_param;
+  std::string                                      m_description;
+  uint32_t                                         m_into  = 0xFFFFFFFFU;
+  uint32_t                                         m_index = 0;
+  std::vector<uint32_t>                            m_nodes;
+  std::vector<std::string>                         m_parts;
 };
 
 // What the window and the program share: the document, what is changed live while a control is dragged (params, by

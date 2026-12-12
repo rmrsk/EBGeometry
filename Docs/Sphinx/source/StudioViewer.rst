@@ -13,7 +13,9 @@ The panes stand side by side around the frame:
 
 * **The outliner**, on the left, in three tabs. *CSG tree*: each node of the object, what it does, and the names the
   text gives it; clicking one selects it and shows its line in the text, and clicking the model selects the node of
-  what was clicked. *Regions*: the active domain, and each region shown, hidden or translucent, with its material and
+  what was clicked. Ctrl + click marks several nodes, for Create > Combine. Drag a node onto a combination or an
+  overlay to move it into it, or onto another node to move it before that one. Under the tree, *Parts*: the shapes
+  the object does not use yet (not drawn). *Regions*: the active domain, and each region shown, hidden or translucent, with its material and
   color (click the swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the
   ``view`` block). *Surface groups*: what a
   click picks, what is picked and the ways to add it to the current group, the groups with their selectors, and what
@@ -82,9 +84,15 @@ takes back. File > New starts an empty model, a file with no ``object`` yet:
 
 * **Create > Shape** lists every built-in shape. A dialog asks for its name and its arguments, filled in for the
   scene (placed at its middle, sized to it), and Create adds it as a new value of that name. The first shape of an
-  empty model becomes its object; a later one goes into the node selected in the CSG tree (a new operand of a union or
-  a difference, or a new region of an overlay), and with nothing selected into the object, which becomes a union of
-  its shapes. **Create > Mesh from a file** does the same with ``mesh(file)``.
+  empty model becomes its object. A later one goes into the combination or overlay selected in the CSG tree (a new
+  operand of a union or a difference, or a new region of an overlay); with anything else selected, or nothing, it is
+  a part, listed under the tree and not drawn until it is combined. **Create > Mesh from a file** does the same with
+  ``mesh(file)``.
+* **Create > Combine** puts shapes together: pick the operation, and tick the shapes in its list, the nodes marked
+  in the tree (or the one selected) and the parts ticked under it already ticked, beside the object's top level and
+  the other parts. The combination goes where the first node ticked is (the object itself, ticked, becomes the
+  combination); the other nodes leave where they are. With only parts ticked, it is a new part. A name makes the
+  combination a value of that name.
 * **Model > Make regions** makes the object's top level regions, an overlay with a region for each shape of its
   union, named after it, for a model of several materials or a domain's subdomains.
 * **Create > Move, Change, Combine** (or the inspector's *Operation* button) wrap the selected node in an operation:
@@ -95,9 +103,13 @@ takes back. File > New starts an empty model, a file with no ``object`` yet:
   leave the field, and it is written into the text. Right-click a field to *Make a parameter* of its value: a param
   holding it, which the argument then reads.
 * **Params**: *Create > Parameter* (or *+ New parameter* in the Parameters tab) adds one, in a group. The Parameters
-  tab lists the params under their groups, each with its value, its description and where it is read; double-click a
-  name to rename it wherever it is read, and remove a param nothing reads. A group is the comment heading the param's
-  block of lines in the text, a description the comment ending its line (see :ref:`Chap:LanguageModels`).
+  tab lists the params under their groups, each with its value, its description and where it is read. Double-click a
+  name to edit the param in the Parameter dialog: its name (changed wherever it is read), its value, its group and its
+  description. Drag a name onto another param to move it before that one, or onto a group's heading to move it to the
+  group's end; *Tidy* (or **Model > Tidy parameters**) gathers the params into one block per group. A move that would
+  put a param after a line reading it is refused, with the reason in Messages. A param nothing reads can be removed. A
+  group is the comment heading the param's block of lines in the text, a description the comment ending its line (see
+  :ref:`Chap:LanguageModels`).
 * **Double-click** a region's or a material's name in the Regions tab to rename it: everywhere the model's own files
   use it as that (the region's overlay, subdomains and selectors; the material's statement and regions), not in a file
   that includes the model.

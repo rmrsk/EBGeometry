@@ -795,6 +795,13 @@ instantiateFunctionTemplates()
     (void)Language::addParam(model, "r", "1", "Sizes");
     (void)Language::removeParam(model, "r");
     (void)Language::makeRegions(model);
+    (void)Language::editParam(model, "r", "radius", "1", "Sizes", "the radius");
+    (void)Language::moveParam(model, "r", "Sizes", "");
+    (void)Language::tidyParams(model);
+    (void)Language::moveNode(model, 1, 0, 0);
+    (void)Language::addValue(model, "sphere((0, 0, 0), 1)", "ball");
+    (void)Language::unusedValues(model);
+    (void)Language::combine(model, {0}, {"ball"}, "union", "", {});
     (void)model.hasObject();
     (void)model.template regions<Vec3T<T>>(
       languagePool, [](const Language::Properties& a_p) { return a_p.template vector<T>("v", Vec3T<T>::zeros()); });
