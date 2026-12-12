@@ -168,6 +168,8 @@ which reports an edit that makes the model wrong as any error.
 * ``wrap(model, node, operation, arguments)``: a node wrapped in an operation, ``translate(node, (1, 0, 0))`` or
   ``difference(node, holes)``.
 * ``remove(model, node)``: a node taken out of its combination or its overlay, with everything under it;
+  ``remove(model, nodes)`` takes several out as one change, counting the operands taken from one combination
+  together, and returns an ``EditResult``: the edits, or none and the reason when one of them cannot be taken out;
   ``unwrap(model, node)`` takes only its operation away and keeps what it holds in its place (a move's shape, a
   combination's operands). The operands then take the operation of what holds them, so the shape can change:
   ``intersection(a, union(b, c))`` becomes ``intersection(a, b, c)``.

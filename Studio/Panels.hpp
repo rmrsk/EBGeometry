@@ -77,15 +77,18 @@ struct TreeNode
   }
 };
 
-// What the CSG tree pane was asked: a node clicked (with Ctrl, to add it to the nodes marked, or take it out), or a
-// node dragged onto another: into it, at m_index among its operands.
+// What the CSG tree pane was asked: a node clicked (with Ctrl, to add it to the nodes marked, or take it out; with
+// Shift, to mark the rows from the last one clicked), or a node dragged onto another: into it, at m_index among its
+// operands. m_rows: the nodes shown, top to bottom.
 struct TreeAction
 {
-  uint32_t m_clicked = NoNode;
-  bool     m_ctrl    = false;
-  uint32_t m_moved   = NoNode;
-  uint32_t m_into    = NoNode;
-  uint32_t m_index   = 0;
+  uint32_t              m_clicked = NoNode;
+  bool                  m_ctrl    = false;
+  bool                  m_shift   = false;
+  std::vector<uint32_t> m_rows;
+  uint32_t              m_moved = NoNode;
+  uint32_t              m_into  = NoNode;
+  uint32_t              m_index = 0;
 
   // A node right-clicked, for its menu.
   uint32_t m_menu = NoNode;
@@ -353,13 +356,17 @@ vector(const char* a_label, EBGeometry::Vec3T<T>& a_value, const float a_speed =
   return false;
 }
 
-// A combo over a list of names; true when another was chosen.
+// A combo over a list of names; true when another was chosen. a_prefix, given, goes before the name the closed combo
+// shows ("Color: Material"), for a combo without a label beside it.
 inline bool
-combo(const char* a_label, int& a_index, const std::vector<std::string>& a_names)
+combo(const char* a_label, int& a_index, const std::vector<std::string>& a_names, const char* a_prefix = nullptr)
 {
   bool chosen = false;
 
-  if (ImGui::BeginCombo(a_label, (a_index >= 0 && a_index < int(a_names.size())) ? a_names[a_index].c_str() : "")) {
+  const std::string shown = std::string(a_prefix != nullptr ? a_prefix : "") +
+                            ((a_index >= 0 && a_index < int(a_names.size())) ? a_names[a_index] : std::string());
+
+  if (ImGui::BeginCombo(a_label, shown.c_str())) {
     for (int i = 0; i < int(a_names.size()); i++) {
       if (ImGui::Selectable(a_names[i].c_str(), i == a_index)) {
         chosen  = chosen || i != a_index;
@@ -452,10 +459,12 @@ section(const char* a_label)
 }
 
 // The coloring of settings (one color, by object, by normal; for a view of regions by a kind of key) as a combo; true
-// when another was chosen.
+// when another was chosen. a_label and a_prefix as for combo(): the frame's corner shows it as "Color: Material".
 template <class S>
 bool
-colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings)
+colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings,
+        const char*                                                  a_label  = "Color by",
+        const char*                                                  a_prefix = nullptr)
 {
   using namespace EBGeometry;
 
@@ -482,7 +491,7 @@ colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings)
       coloring = (keys[k] == settings.m_regions.m_coloring) ? k : coloring;
     }
 
-    if (combo("Color by", coloring, names)) {
+    if (combo(a_label, coloring, names, a_prefix)) {
       settings.m_colorBy = (coloring == 7)   ? Render::ColorBy::Normal
                            : (coloring == 8) ? Render::ColorBy::Uniform
                                              : Render::ColorBy::Primitive;
@@ -497,7 +506,7 @@ colorBy(EBGeometry::Render::Settings<EBGeometry::ShapePrecision<S>>& settings)
   else {
     int coloring = static_cast<int>(settings.m_colorBy);
 
-    if (combo("Color by", coloring, {"One color", "Object", "Normal"})) {
+    if (combo(a_label, coloring, {"One color", "Object", "Normal"}, a_prefix)) {
       settings.m_colorBy = static_cast<Render::ColorBy>(coloring);
       return true;
     }
@@ -535,6 +544,84 @@ colorEditor(float a_color[3])
   }
 
   return changed;
+}
+
+// A small button, on the same line, that puts a setting back to its default: drawn (a circular arrow) only while the
+// setting differs from it, so that it also shows what was changed. True when pressed.
+inline bool
+resetButton(const char* a_id, const bool a_differs)
+{
+  if (!a_differs) {
+    return false;
+  }
+
+  ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
+  ImGui::PushID(a_id);
+
+  const float  side    = ImGui::GetFrameHeight();
+  const ImVec2 lo      = ImGui::GetCursorScreenPos();
+  const bool   pressed = ImGui::InvisibleButton("reset", ImVec2(side, side));
+  const bool   hovered = ImGui::IsItemHovered();
+
+  ImDrawList*  draw = ImGui::GetWindowDrawList();
+  const ImVec2 c(lo.x + 0.5F * side, lo.y + 0.5F * side);
+  const float  r    = 0.28F * side;
+  const ImU32  line = ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+
+  if (hovered) {
+    draw->AddRectFilled(lo,
+                        ImVec2(lo.x + side, lo.y + side),
+                        ImGui::GetColorU32(ImGuiCol_ButtonHovered),
+                        ImGui::GetStyle().FrameRounding);
+    ImGui::SetTooltip("Back to the default");
+  }
+
+  // Three quarters of a circle, and the arrow's head at its open end.
+  draw->PathArcTo(c, r, -0.25F * 3.14159265F, 1.25F * 3.14159265F, 16);
+  draw->PathStroke(line, 0, 1.5F);
+
+  const ImVec2 end(c.x + r * 0.7071F, c.y - r * 0.7071F);
+
+  draw->AddTriangleFilled(ImVec2(end.x - 0.35F * side * 0.5F, end.y - 0.3F * side * 0.5F),
+                          ImVec2(end.x + 0.35F * side * 0.5F, end.y - 0.05F * side),
+                          ImVec2(end.x + 0.05F * side, end.y + 0.32F * side * 0.5F),
+                          line);
+
+  ImGui::PopID();
+
+  return pressed;
+}
+
+// A setting put back to its default by its reset button (resetButton()). True when it was.
+template <class V>
+bool
+resetTo(const char* a_id, V& a_value, const V& a_default)
+{
+  if (resetButton(a_id, !(a_value == a_default))) {
+    a_value = a_default;
+
+    return true;
+  }
+
+  return false;
+}
+
+// A group's reset, as a small button on the group's first line, drawn while any of its settings differs. True when
+// pressed.
+inline bool
+resetGroup(const char* a_label, const bool a_differs)
+{
+  if (!a_differs) {
+    return false;
+  }
+
+  const bool pressed = ImGui::SmallButton(a_label);
+
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    ImGui::SetTooltip("Every setting here back to its default");
+  }
+
+  return pressed;
 }
 
 // A color of the renderer's settings (linear RGB) as a swatch with its name, which opens the color editor; shown and
@@ -588,7 +675,10 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   using T = ShapePrecision<S>;
 
   Render::Settings<T> settings = a_viewer.settings();
-  Render::Camera<T>   camera   = a_viewer.camera();
+
+  // What the reset buttons put back: the renderer's settings as first made.
+  const Render::Settings<T> defaults;
+  Render::Camera<T>         camera = a_viewer.camera();
 
   bool changed = false;
 
@@ -639,6 +729,8 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   // How much a mirror floor (the mirror look) reflects.
   if (settings.m_floor && settings.m_floorStyle == Render::FloorStyle::Mirror) {
     changed = PanelsDetail::slider("Floor reflection", settings.m_floorReflectance, 0.0F, 1.0F) || changed;
+    changed =
+      PanelsDetail::resetTo("floor reflection", settings.m_floorReflectance, defaults.m_floorReflectance) || changed;
   }
 
   int rays = static_cast<int>(settings.m_supersampling);
@@ -649,12 +741,34 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   }
 
   if (PanelsDetail::section("Light")) {
+    const bool lightChanged =
+      settings.m_lightFromCamera != defaults.m_lightFromCamera ||
+      settings.m_lightIntensity != defaults.m_lightIntensity || settings.m_ambient != defaults.m_ambient ||
+      settings.m_fillIntensity != defaults.m_fillIntensity || settings.m_specular != defaults.m_specular ||
+      settings.m_shininess != defaults.m_shininess;
+
+    if (PanelsDetail::resetGroup("Reset the light", lightChanged)) {
+      settings.m_lightFromCamera = defaults.m_lightFromCamera;
+      settings.m_lightIntensity  = defaults.m_lightIntensity;
+      settings.m_ambient         = defaults.m_ambient;
+      settings.m_fillIntensity   = defaults.m_fillIntensity;
+      settings.m_specular        = defaults.m_specular;
+      settings.m_shininess       = defaults.m_shininess;
+      changed                    = true;
+    }
+
     changed = ImGui::Checkbox("Light follows the camera", &settings.m_lightFromCamera) || changed;
+    changed = PanelsDetail::resetTo("from camera", settings.m_lightFromCamera, defaults.m_lightFromCamera) || changed;
     changed = PanelsDetail::slider("Key light", settings.m_lightIntensity, 0.0F, 3.0F) || changed;
+    changed = PanelsDetail::resetTo("key", settings.m_lightIntensity, defaults.m_lightIntensity) || changed;
     changed = PanelsDetail::slider("Ambient", settings.m_ambient, 0.0F, 1.5F) || changed;
+    changed = PanelsDetail::resetTo("ambient", settings.m_ambient, defaults.m_ambient) || changed;
     changed = PanelsDetail::slider("Fill light", settings.m_fillIntensity, 0.0F, 1.5F) || changed;
+    changed = PanelsDetail::resetTo("light fill", settings.m_fillIntensity, defaults.m_fillIntensity) || changed;
     changed = PanelsDetail::slider("Highlights", settings.m_specular, 0.0F, 1.5F) || changed;
+    changed = PanelsDetail::resetTo("specular", settings.m_specular, defaults.m_specular) || changed;
     changed = PanelsDetail::slider("Tightness", settings.m_shininess, 2.0F, 512.0F, "%.0f") || changed;
+    changed = PanelsDetail::resetTo("shininess", settings.m_shininess, defaults.m_shininess) || changed;
   }
 
   if (changed) {
@@ -695,7 +809,9 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
     moved = ImGui::Checkbox("Orthographic", &camera.m_orthographic) || moved;
     moved = PanelsDetail::slider("Field of view", camera.m_fieldOfView, 10.0F, 120.0F, "%.0f deg") || moved;
+    moved = PanelsDetail::resetTo("field of view", camera.m_fieldOfView, Render::Camera<T>().m_fieldOfView) || moved;
     moved = PanelsDetail::drag("Near clip", camera.m_nearClip, 0.01F) || moved;
+    moved = PanelsDetail::resetTo("near clip", camera.m_nearClip, Render::Camera<T>().m_nearClip) || moved;
 
     if (moved) {
       camera.m_nearClip = Math::max(camera.m_nearClip, T(0));
@@ -751,6 +867,21 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
 
   // The grid lines: their color (a wheel, RGB, HSV, hex or CMYK, and an opacity), width and spacing.
   ImGui::Checkbox("Grid lines and rulers", &a_grid.m_on);
+
+  {
+    const GridStyle grid;
+    const bool      styled = a_grid.m_on && (a_grid.m_width != grid.m_width || a_grid.m_auto != grid.m_auto ||
+                                        std::memcmp(a_grid.m_color, grid.m_color, sizeof(grid.m_color)) != 0);
+
+    if (PanelsDetail::resetButton("grid style", styled)) {
+      a_grid.m_color[0] = grid.m_color[0];
+      a_grid.m_color[1] = grid.m_color[1];
+      a_grid.m_color[2] = grid.m_color[2];
+      a_grid.m_color[3] = grid.m_color[3];
+      a_grid.m_width    = grid.m_width;
+      a_grid.m_auto     = grid.m_auto;
+    }
+  }
 
   if (a_grid.m_on) {
     ImGui::SameLine();
@@ -896,22 +1027,55 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer, GridStyle& a_grid)
   }
 
   if (section.m_plane != Section::Plane::Off) {
-    Render::Settings<T> settings = a_viewer.settings();
+    Render::Settings<T>       settings = a_viewer.settings();
+    const Render::Settings<T> defaults;
 
-    bool changed = PanelsDetail::slider("Sheet opacity", settings.m_sheetOpacity, 0.0F, 1.0F);
+    bool changed = false;
 
+    // The section's look, back to the renderer's at once.
+    const bool looks =
+      settings.m_sheetOpacity != defaults.m_sheetOpacity || settings.m_cutOpacity != defaults.m_cutOpacity ||
+      settings.m_sectionFill != defaults.m_sectionFill || settings.m_contourWidth != defaults.m_contourWidth ||
+      settings.m_sectionFillOutside != defaults.m_sectionFillOutside ||
+      !(settings.m_sheetColor == defaults.m_sheetColor) || !(settings.m_cutColor == defaults.m_cutColor) ||
+      !(settings.m_contourColor == defaults.m_contourColor) || !(settings.m_isoColor == defaults.m_isoColor);
+
+    if (PanelsDetail::resetGroup("Reset the section's colors and opacities", looks)) {
+      settings.m_sheetOpacity       = defaults.m_sheetOpacity;
+      settings.m_cutOpacity         = defaults.m_cutOpacity;
+      settings.m_sectionFill        = defaults.m_sectionFill;
+      settings.m_contourWidth       = defaults.m_contourWidth;
+      settings.m_sectionFillOutside = defaults.m_sectionFillOutside;
+      settings.m_sheetColor         = defaults.m_sheetColor;
+      settings.m_cutColor           = defaults.m_cutColor;
+      settings.m_contourColor       = defaults.m_contourColor;
+      settings.m_isoColor           = defaults.m_isoColor;
+      changed                       = true;
+    }
+
+    changed = PanelsDetail::slider("Sheet opacity", settings.m_sheetOpacity, 0.0F, 1.0F) || changed;
+    changed = PanelsDetail::resetTo("sheet opacity", settings.m_sheetOpacity, defaults.m_sheetOpacity) || changed;
     changed = PanelsDetail::slider("Cut face opacity", settings.m_cutOpacity, 0.0F, 1.0F) || changed;
+    changed = PanelsDetail::resetTo("cut opacity", settings.m_cutOpacity, defaults.m_cutOpacity) || changed;
     changed = PanelsDetail::slider("Fill", settings.m_sectionFill, 0.0F, 1.0F) || changed;
+    changed = PanelsDetail::resetTo("section fill", settings.m_sectionFill, defaults.m_sectionFill) || changed;
     changed = PanelsDetail::slider("Contour width", settings.m_contourWidth, 0.0F, 10.0F, "%.1f px") || changed;
+    changed = PanelsDetail::resetTo("contour width", settings.m_contourWidth, defaults.m_contourWidth) || changed;
     changed = ImGui::Checkbox("Fill outside the shape", &settings.m_sectionFillOutside) || changed;
+    changed =
+      PanelsDetail::resetTo("fill outside", settings.m_sectionFillOutside, defaults.m_sectionFillOutside) || changed;
 
-    // The section's colors: the sheet, the cut face, the contour and the lines of equal distance.
+    // The section's colors: the sheet, the cut face, the contour and the lines of equal distance, each with its reset.
     changed = PanelsDetail::colorSetting("Sheet", settings.m_sheetColor) || changed;
+    changed = PanelsDetail::resetTo("sheet", settings.m_sheetColor, defaults.m_sheetColor) || changed;
     ImGui::SameLine();
     changed = PanelsDetail::colorSetting("Cut face", settings.m_cutColor) || changed;
+    changed = PanelsDetail::resetTo("cut face", settings.m_cutColor, defaults.m_cutColor) || changed;
     changed = PanelsDetail::colorSetting("Contour", settings.m_contourColor) || changed;
+    changed = PanelsDetail::resetTo("contour", settings.m_contourColor, defaults.m_contourColor) || changed;
     ImGui::SameLine();
     changed = PanelsDetail::colorSetting("Lines of equal distance", settings.m_isoColor) || changed;
+    changed = PanelsDetail::resetTo("lines", settings.m_isoColor, defaults.m_isoColor) || changed;
 
     if (changed) {
       a_viewer.setSettings(settings);
@@ -1094,6 +1258,27 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
         if (PanelsDetail::colorEditor(swatch)) {
           a_session.m_liveColors[name] = {double(swatch[0]), double(swatch[1]), double(swatch[2])};
           a_session.m_live++;
+        }
+
+        // A color the view block gives it, taken out: the region falls back to its material's, a material to the
+        // palette's.
+        Vec3T<double> given;
+
+        const bool written = ofRegion ? names.colorOf(RegionColoring::Region, k, given)
+                                      : names.colorOf(RegionColoring::Material, material, given);
+
+        if (written && ImGui::Button(ofRegion ? "Back to its material's color" : "Back to the palette's color")) {
+          const std::string error = a_session.m_clearColor ? a_session.m_clearColor(name) : std::string();
+
+          a_session.m_liveColors.erase(name);
+          a_session.m_live++;
+          editing.clear();
+
+          if (!error.empty()) {
+            a_note = error;
+          }
+
+          ImGui::CloseCurrentPopup();
         }
 
         ImGui::EndPopup();
@@ -1453,7 +1638,7 @@ paramsPane(const std::vector<ParamItem>& a_params, Session& a_session, std::stri
 }
 
 // The model's CSG tree: each node of the object, what it does, the names its text gives it and where it is written. The
-// selected node and the nodes marked (Ctrl + click) are marked; a_reveal opens the path to the selected one and scrolls
+// selected node and the nodes marked (Ctrl + click, Shift + click for the rows between) are marked; a_reveal opens the path to the selected one and scrolls
 // to it. A node dragged onto a combination or an overlay goes into it, at its end; onto another node, before it, in the
 // combination or overlay holding that node. Returns what was clicked or dragged.
 inline TreeAction
@@ -1566,9 +1751,13 @@ treePane(const std::vector<TreeNode>& a_tree,
     const bool open =
       ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<intptr_t>(a_node)), flags, "%s", label.c_str());
 
+    if (!scene) {
+      action.m_rows.push_back(a_node);
+    }
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && !scene) {
       action.m_clicked = a_node;
       action.m_ctrl    = ImGui::GetIO().KeyCtrl;
+      action.m_shift   = ImGui::GetIO().KeyShift;
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !scene) {
       action.m_menu = a_node;
@@ -1714,7 +1903,9 @@ sourcePane(const SourceFile& a_file, const uint32_t a_first, const uint32_t a_la
 // subdomains, the surface groups, the probe, the pieces of surface; each line as text with its buttons.
 template <class S>
 void
-pickingPane(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<std::string>& a_leaveOut = {})
+pickingPane(EBGeometry::Render::Viewer<S>&  a_viewer,
+            const std::vector<std::string>& a_leaveOut = {},
+            const std::vector<std::string>& a_only     = {})
 {
   using namespace EBGeometry;
 
@@ -1727,10 +1918,14 @@ pickingPane(EBGeometry::Render::Viewer<S>& a_viewer, const std::vector<std::stri
     const Render::PanelRow& row = rows[r];
 
     if (!row.m_text.empty() && row.m_text.front() != ' ') {
-      leftOut = false;
+      leftOut = !a_only.empty();
 
       for (const std::string& heading : a_leaveOut) {
         leftOut = leftOut || row.m_text.rfind(heading, 0) == 0;
+      }
+
+      for (const std::string& heading : a_only) {
+        leftOut = leftOut && row.m_text.rfind(heading, 0) != 0;
       }
     }
 
@@ -1872,15 +2067,13 @@ selectorText(const EBGeometry::SurfaceSelector& a_selector, const EBGeometry::Re
   return text.empty() ? std::string("every surface") : text;
 }
 
-// The surface groups of the active domain, and what goes into them: what a click picks (a part of a surface, or a
-// region), what is picked and the ways to add it to the current group, the groups with their selectors, the coloring,
-// the regions (as in the Regions tab), and the rest of the viewer's panel (the domains, the probe, the pieces).
+// The surface groups of the active domain: a list of them to choose the current one from (shown, faded or hidden;
+// renamed, copied or deleted from its menu), then the current group, with what it holds and how to add the surfaces
+// picked to it, then how much of the surface the groups cover. What a click picks (a part of a surface, or a region)
+// is chosen in the frame's corner.
 template <class S>
 void
-surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
-                  const uint32_t                 a_numRegions,
-                  Session&                       a_session,
-                  std::string&                   a_note)
+surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer, const uint32_t a_numRegions)
 {
   using namespace EBGeometry;
 
@@ -1890,185 +2083,292 @@ surfaceGroupsPane(EBGeometry::Render::Viewer<S>& a_viewer,
 
   const auto group = [&names](const uint32_t a_group) { return names.surfaceGroup(a_group, false); };
 
-  // What a click picks.
-  PanelsDetail::heading("Pick");
+  const uint32_t numGroups = setup.getNumSurfaceGroups();
+  const bool     haveGroup = selection.m_currentGroup < numGroups;
 
-  int mode = selection.m_pickRegions ? 1 : 0;
+  // A hint, grayed and wrapped at the pane's edge.
+  const auto hint = [](const char* a_text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", a_text);
+    ImGui::PopStyleColor();
+  };
 
-  if (PanelsDetail::combo("A click picks", mode, {"The part of a surface clicked", "The region clicked"})) {
-    a_viewer.act(Render::PanelAction::PickMode, uint32_t(mode));
+  // The groups.
+  if (ImGui::Button("+ New surface group")) {
+    PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
   }
 
-  ImGui::TextDisabled("Ctrl + click picks several; ] and [ step the last out to the levels above it and back");
-
-  // What is picked, and the ways to add it to the current group.
-  if (selection.m_pieces.empty()) {
-    ImGui::TextDisabled("Nothing picked: click a surface");
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    ImGui::SetTooltip("Start a surface group and type its name; it becomes the one surfaces are added to");
   }
-  else {
-    const ImGuiTableFlags flags =
-      ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
 
-    if (ImGui::BeginTable("picked", 2, flags)) {
-      ImGui::TableSetupColumn("Picked", ImGuiTableColumnFlags_WidthStretch);
-      ImGui::TableSetupColumn("");
-      ImGui::TableHeadersRow();
+  if (numGroups == 0U) {
+    ImGui::Spacing();
+    ImGui::TextWrapped("No surface groups yet. A surface group names a set of surfaces, for instance those a solver "
+                       "gives one boundary condition. Start one with + New surface group, click surfaces in the "
+                       "model to pick them, and add them to it.");
+
+    return;
+  }
+
+  // The groups of one region: those with a selector naming it on either side. A group made only of labels, materials
+  // or surfaces names no region, and shows under all regions only.
+  static uint32_t only = SurfaceSelector::Any;
+
+  only = (only == SurfaceSelector::Any || only < a_numRegions) ? only : SurfaceSelector::Any;
+
+  if (a_numRegions > 1U) {
+    std::vector<std::string> choices{"All regions"};
+
+    for (uint32_t k = 0; k < a_numRegions; k++) {
+      choices.push_back(names.region(k));
+    }
+
+    int chosen = only == SurfaceSelector::Any ? 0 : int(only) + 1;
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0F);
+
+    if (PanelsDetail::combo("##of region", chosen, choices, "Of: ")) {
+      only = chosen == 0 ? SurfaceSelector::Any : uint32_t(chosen - 1);
+    }
+  }
+
+  const auto selectorsOf = [&](const uint32_t a_group) {
+    uint32_t count = 0;
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      count += setup.getSurfaceGroupOfSelector(i) == a_group ? 1U : 0U;
+    }
+
+    return count;
+  };
+
+  const auto ofRegion = [&](const uint32_t a_group) {
+    if (only == SurfaceSelector::Any) {
+      return true;
+    }
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      const SurfaceSelector& selector = setup.getSelector(i);
+
+      if (setup.getSurfaceGroupOfSelector(i) == a_group && (selector.m_regionA == only || selector.m_regionB == only)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  const RegionSettings& regions = a_viewer.settings().m_regions;
+
+  uint32_t hidden = 0;
+
+  const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+
+  if (ImGui::BeginTable("groups", 3, flags)) {
+    ImGui::TableSetupColumn("Shown");
+    ImGui::TableSetupColumn("Surface group", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Holds");
+    ImGui::TableHeadersRow();
+
+    for (uint32_t g = 0; g < numGroups; g++) {
+      if (!ofRegion(g)) {
+        hidden++;
+
+        continue;
+      }
+
+      ImGui::PushID(int(g));
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+
+      // Shown, faded or hidden: a click steps to the next.
+      const char* state = regions.isSurfaceGroupHidden(g)        ? "Hidden"
+                          : regions.isSurfaceGroupSeenThrough(g) ? "Faded"
+                                                                 : "Shown";
+
+      if (ImGui::SmallButton(state)) {
+        a_viewer.act(Render::PanelAction::HideGroup, g);
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Shown, faded or hidden in the frame: click for the next");
+      }
+
+      ImGui::TableNextColumn();
+
+      // The current group (the one added to) is selected; a click makes another current and highlights its surfaces,
+      // a double-click renames it, and its menu renames, copies or deletes it.
+      const bool current = g == selection.m_currentGroup;
+
+      if (ImGui::Selectable(group(g).c_str(),
+                            current,
+                            ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap |
+                              ImGuiSelectableFlags_AllowDoubleClick)) {
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+          PanelsDetail::act(a_viewer, Render::PanelAction::RenameGroup, g);
+        }
+        else if (!current) {
+          a_viewer.act(Render::PanelAction::CurrentGroup, g);
+        }
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Click: add to this group and highlight it; double-click: rename; right-click: more");
+      }
+
+      if (ImGui::BeginPopupContextItem("group menu")) {
+        if (ImGui::MenuItem("Rename")) {
+          PanelsDetail::act(a_viewer, Render::PanelAction::RenameGroup, g);
+        }
+
+        if (ImGui::MenuItem("Copy")) {
+          a_viewer.act(Render::PanelAction::CopyGroup, g);
+        }
+
+        if (ImGui::MenuItem("Delete")) {
+          a_viewer.act(Render::PanelAction::DeleteGroup, g);
+        }
+
+        ImGui::EndPopup();
+      }
+
+      ImGui::TableNextColumn();
+
+      const uint32_t count = selectorsOf(g);
+
+      ImGui::TextDisabled("%u %s", count, count == 1U ? "entry" : "entries");
+
+      ImGui::PopID();
+    }
+
+    ImGui::EndTable();
+  }
+
+  if (hidden > 0U) {
+    ImGui::TextDisabled("%u group(s) not of %s (or naming no region)", hidden, names.region(only, false).c_str());
+  }
+
+  // The current group: what it holds, and what is picked to add to it.
+  if (haveGroup) {
+    PanelsDetail::heading(group(selection.m_currentGroup).c_str());
+
+    bool holds = false;
+
+    // An entry taken out once the list is drawn: taking it out changes the selectors the loop reads.
+    uint32_t remove = SurfaceSelector::Any;
+
+    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
+      if (setup.getSurfaceGroupOfSelector(i) != selection.m_currentGroup) {
+        continue;
+      }
+
+      holds = true;
+
+      // The entries and the picked pieces each have a button "x" in a numbered row: told apart by the list.
+      ImGui::PushID("entry");
+      ImGui::PushID(int(i));
+
+      if (ImGui::SmallButton("x")) {
+        remove = i;
+      }
+
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        ImGui::SetTooltip("Take this entry out of the group");
+      }
+
+      ImGui::SameLine();
+      ImGui::TextWrapped("%s", selectorText(setup.getSelector(i), names).c_str());
+      ImGui::PopID();
+      ImGui::PopID();
+    }
+
+    if (remove != SurfaceSelector::Any) {
+      a_viewer.act(Render::PanelAction::RemoveSelector, remove);
+    }
+
+    if (!holds) {
+      hint("Empty: pick surfaces in the model and add them below");
+    }
+
+    ImGui::Spacing();
+
+    if (selection.m_pieces.empty()) {
+      hint("Click a surface in the model to pick it (Ctrl + click picks several; ] and [ step the last out to the "
+           "levels above it and back)");
+    }
+    else {
+      ImGui::Text("Picked: %zu", selection.m_pieces.size());
 
       for (std::size_t i = 0; i < selection.m_pieces.size(); i++) {
         const SurfaceRef<ShapePrecision<S>>& piece = selection.m_pieces[i].m_piece;
 
+        ImGui::PushID("picked");
         ImGui::PushID(int(i));
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
 
-        if (selection.m_pickRegions) {
-          ImGui::TextUnformatted(
-            (names.region(selection.m_pieces[i].m_selector.m_regionA, false) + ", all its surfaces").c_str());
-        }
-        else {
-          ImGui::Text("%s, part %u, between %s and %s",
-                      names.surface(piece.m_surface, false).c_str(),
-                      piece.m_part,
-                      names.region(piece.m_ownerRegion, false).c_str(),
-                      names.region(piece.m_neighborRegion, false).c_str());
-        }
-
-        ImGui::TableNextColumn();
-
-        if (ImGui::SmallButton("Unpick")) {
+        if (ImGui::SmallButton("x")) {
           a_viewer.act(Render::PanelAction::Unpick, uint32_t(i));
         }
 
+        ImGui::SameLine();
+
+        if (selection.m_pickRegions) {
+          ImGui::TextWrapped(
+            "%s", (names.region(selection.m_pieces[i].m_selector.m_regionA, false) + ", all its surfaces").c_str());
+        }
+        else {
+          ImGui::TextWrapped("%s, part %u, between %s and %s",
+                             names.surface(piece.m_surface, false).c_str(),
+                             piece.m_part,
+                             names.region(piece.m_ownerRegion, false).c_str(),
+                             names.region(piece.m_neighborRegion, false).c_str());
+        }
+
+        ImGui::PopID();
         ImGui::PopID();
       }
 
-      ImGui::EndTable();
-    }
+      // What of it is added: the choice is kept between picks.
+      static int way = 0;
 
-    if (ImGui::SmallButton("Pick nothing")) {
-      a_viewer.act(Render::PanelAction::UnpickAll);
-    }
+      const std::vector<std::string> ways{
+        "What is picked", "All its parts", "Whole surfaces", "Their regions", "The interfaces"};
+      const Render::PanelAction actions[] = {Render::PanelAction::AddPicked,
+                                             Render::PanelAction::AddPiece,
+                                             Render::PanelAction::AddSurface,
+                                             Render::PanelAction::AddRegion,
+                                             Render::PanelAction::AddInterface};
 
-    ImGui::Text("Add to %s:", group(selection.m_currentGroup).c_str());
-
-    const struct
-    {
-      const char*         m_label;
-      Render::PanelAction m_action;
-    } ways[] = {{"What is picked", Render::PanelAction::AddPicked},
-                {"All its parts", Render::PanelAction::AddPiece},
-                {"Whole surfaces", Render::PanelAction::AddSurface},
-                {"Their regions", Render::PanelAction::AddRegion},
-                {"The interfaces", Render::PanelAction::AddInterface}};
-
-    for (const auto& way : ways) {
-      if (ImGui::SmallButton(way.m_label)) {
-        a_viewer.act(way.m_action);
+      if (ImGui::Button("Add")) {
+        a_viewer.act(actions[way]);
       }
 
       ImGui::SameLine();
-    }
+      ImGui::SetNextItemWidth(ImGui::CalcTextSize("The interfaces").x + 2.0F * ImGui::GetFrameHeight());
+      PanelsDetail::combo("##way", way, ways);
+      ImGui::SameLine();
+      ImGui::Text("to %s", group(selection.m_currentGroup).c_str());
 
-    ImGui::NewLine();
-
-    if (ImGui::SmallButton(("Remove from " + group(selection.m_currentGroup)).c_str())) {
-      a_viewer.act(Render::PanelAction::RemovePiece);
-    }
-  }
-
-  // The surface groups: the current one (added to) marked; each shown, translucent or hidden; renamed, copied,
-  // deleted; with the selectors it holds.
-  PanelsDetail::heading("Surface groups");
-
-  const RegionSettings& regions = a_viewer.settings().m_regions;
-
-  for (uint32_t g = 0; g < setup.getNumSurfaceGroups(); g++) {
-    ImGui::PushID(int(g));
-
-    const bool current = g == selection.m_currentGroup;
-
-    if (ImGui::Selectable(group(g).c_str(),
-                          current,
-                          ImGuiSelectableFlags_AllowOverlap,
-                          ImVec2(0.4F * ImGui::GetContentRegionAvail().x, 0.0F))) {
-      a_viewer.act(Render::PanelAction::CurrentGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    const char* state = regions.isSurfaceGroupHidden(g)        ? "Show"
-                        : regions.isSurfaceGroupSeenThrough(g) ? "Hide"
-                                                               : "Fade";
-
-    if (ImGui::SmallButton(state)) {
-      a_viewer.act(Render::PanelAction::HideGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    if (ImGui::SmallButton("Rename")) {
-      PanelsDetail::act(a_viewer, Render::PanelAction::RenameGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    if (ImGui::SmallButton("Copy")) {
-      a_viewer.act(Render::PanelAction::CopyGroup, g);
-    }
-
-    ImGui::SameLine();
-
-    if (ImGui::SmallButton("Delete")) {
-      a_viewer.act(Render::PanelAction::DeleteGroup, g);
-    }
-
-    for (uint32_t i = 0; i < setup.getNumSelectors(); i++) {
-      if (setup.getSurfaceGroupOfSelector(i) != g) {
-        continue;
+      if (ImGui::SmallButton(("Remove them from " + group(selection.m_currentGroup)).c_str())) {
+        a_viewer.act(Render::PanelAction::RemovePiece);
       }
 
-      ImGui::PushID(int(i));
-      ImGui::Indent();
-      ImGui::BulletText("%s", selectorText(setup.getSelector(i), names).c_str());
       ImGui::SameLine();
 
-      if (ImGui::SmallButton("x")) {
-        a_viewer.act(Render::PanelAction::RemoveSelector, i);
+      if (ImGui::SmallButton("Pick nothing")) {
+        a_viewer.act(Render::PanelAction::UnpickAll);
       }
-
-      ImGui::Unindent();
-      ImGui::PopID();
     }
 
-    ImGui::PopID();
+    if (ImGui::SmallButton(("Add every surface in no group to " + group(selection.m_currentGroup)).c_str())) {
+      a_viewer.act(Render::PanelAction::AddRest);
+    }
   }
 
-  if (ImGui::SmallButton("+ New surface group")) {
-    PanelsDetail::act(a_viewer, Render::PanelAction::NewGroup);
-  }
-
-  ImGui::SameLine();
-
-  if (ImGui::SmallButton(("Add the remaining surfaces to " + group(selection.m_currentGroup)).c_str())) {
-    a_viewer.act(Render::PanelAction::AddRest);
-  }
-
-  // The coloring.
-  PanelsDetail::heading("Color by");
-
-  Render::Settings<ShapePrecision<S>> settings = a_viewer.settings();
-
-  if (PanelsDetail::colorBy<S>(settings)) {
-    a_viewer.setSettings(settings);
-  }
-
-  // The regions, as in the Regions tab.
-  PanelsDetail::heading("Regions");
-  regionsPane(a_viewer, a_numRegions, a_session, a_note);
-
-  // The rest of the viewer's panel: the domains, the probe, the pieces.
-  PanelsDetail::heading("More");
-  pickingPane(a_viewer, {"Color by", "Pick", "Regions", "Surface groups"});
+  // How much of the surface the groups cover, and the next piece in none.
+  ImGui::Spacing();
+  pickingPane(a_viewer, {}, {"Pieces of surface"});
 }
 
 // The key menus, as the viewer lists them.

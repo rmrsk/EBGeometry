@@ -384,7 +384,7 @@ struct Build
     AddShape,    // m_value, a call, added as a value named m_name, into m_node (or the object's top level).
     Wrap,        // m_node (or each of m_nodes) wrapped in operation m_name, with m_arguments after it.
     Unwrap,      // m_node's operation taken away, what it holds kept in its place.
-    Remove,      // m_node taken out of what holds it.
+    Remove,      // m_node (or each of m_nodes, together) taken out of what holds it.
     Rename,      // m_name renamed m_value: a region, a material, a surface group, a param or a label (m_rename).
     AddParam,    // A param m_name = m_value, in group m_group.
     RemoveParam, // The param m_name, read nowhere.
@@ -476,6 +476,9 @@ struct Session
   // written, else why not.
   std::function<std::string(const std::string&, const std::string&)>           m_writeParam;
   std::function<std::string(const std::string&, const std::array<double, 3>&)> m_writeColor;
+
+  // A name's color taken out of the view block (its color.NAME entry), as one step undo takes back; why not, or "".
+  std::function<std::string(const std::string&)> m_clearColor;
 
   // Build a change into the text, as one step undo takes back; "" when written, else why not.
   std::function<std::string(const Build&)> m_build;
