@@ -370,7 +370,8 @@ enum class Request
   Open,
   New,
   Close,
-  Switch
+  Switch,
+  Revert
 };
 
 // A change the window asks the program to build into the model's text, from the model as it was read: an argument of
@@ -381,9 +382,10 @@ struct Build
   {
     SetArgument, // m_node's call: argument m_name set to m_value.
     AddShape,    // m_value, a call, added as a value named m_name, into m_node (or the object's top level).
-    Wrap,        // m_node wrapped in operation m_name, with m_arguments after it.
+    Wrap,        // m_node (or each of m_nodes) wrapped in operation m_name, with m_arguments after it.
+    Unwrap,      // m_node's operation taken away, what it holds kept in its place.
     Remove,      // m_node taken out of what holds it.
-    Rename,      // m_name renamed m_value: a region, a material, a surface group or a param (m_rename).
+    Rename,      // m_name renamed m_value: a region, a material, a surface group, a param or a label (m_rename).
     AddParam,    // A param m_name = m_value, in group m_group.
     RemoveParam, // The param m_name, read nowhere.
     MakeParam,   // A param m_param = m_value, in group m_group, read by m_node's argument m_name in place of the value.
@@ -393,7 +395,13 @@ struct Build
     TidyParams,  // The params gathered into a block per group.
     MoveNode,    // m_node moved into m_into (a combination or an overlay), at place m_index among its operands.
     AddValue,    // m_value, a call, added as a part (a value the object does not use) named m_name.
-    Combine // m_nodes and the parts m_parts combined by operation m_name, with m_arguments after them; named m_param.
+    Combine, // m_nodes and the parts m_parts combined by operation m_name, with m_arguments after them; named m_param.
+    AddBody, // m_value, a call, added as a value named m_name, and the value added to the scene as a body.
+    AddToScene,  // The value m_name added to the scene as a body.
+    AddMaterial, // A material m_name with the properties m_arguments.
+    SetMaterial, // The region m_name given the material m_value ("" for none).
+    SetProperty, // The property m_param of m_name (an m_of, in the domain m_group) set to m_value ("" takes it out).
+    LabelShape   // The shape value m_name's surfaces labeled m_value: a label statement after its definition.
   };
 
   enum class Renamed
@@ -401,7 +409,17 @@ struct Build
     Region,
     Material,
     SurfaceGroup,
-    Param
+    Param,
+    Label
+  };
+
+  // What a property set belongs to (Language::PropertyOf's order).
+  enum class Of
+  {
+    Material,
+    Subdomain,
+    SurfaceGroup,
+    Coupling
   };
 
   Action                                           m_action = Action::SetArgument;
@@ -417,6 +435,7 @@ struct Build
   uint32_t                                         m_index = 0;
   std::vector<uint32_t>                            m_nodes;
   std::vector<std::string>                         m_parts;
+  Of                                               m_of = Of::Material;
 };
 
 // What the window and the program share: the document, what is changed live while a control is dragged (params, by
@@ -432,8 +451,13 @@ struct Session
   std::map<std::string, std::array<double, 3>> m_liveColors;
   uint64_t                                     m_live = 0;
 
-  // A file to open, a new model, the shown model closed or another tab shown, asked for.
-  Request     m_request = Request::None;
+  // A file to open, a new model, the shown model closed, another tab shown, or the last text that read put back, asked
+  // for.
+  Request m_request = Request::None;
+
+  // Why the document's text does not read ("" when it does): the model shown is then the last that read, and the
+  // builder waits. Request::Revert puts the last text that read back, as one step undo takes back.
+  std::string m_unread;
   std::string m_requestPath;
   size_t      m_requestTab = 0;
 

@@ -963,6 +963,114 @@ shownObject(const Language::Model<T>& a_model)
 }
 
 // A model read, with what the viewer shows of it: everything lives in the model's own pool.
+// How the object holds its bodies: a union written in the object statement (its operands), an overlay (its regions),
+// or none (the object, any other expression, is one body); with the object statement and its file.
+enum class SceneKind
+{
+  Empty,
+  Union,
+  Overlay,
+  One
+};
+
+struct Scene
+{
+  SceneKind                          m_kind      = SceneKind::Empty;
+  const Language::Syntax::File*      m_file      = nullptr;
+  const Language::Syntax::Statement* m_statement = nullptr;
+};
+
+Scene
+sceneOf(const Language::Model<T>& a_model)
+{
+  using NK = Language::Syntax::NodeKind;
+
+  Scene scene;
+
+  if (!a_model.hasObject()) {
+    return scene;
+  }
+
+  for (const Language::Syntax::File& f : a_model.sources()) {
+    for (const Language::Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_kind != Language::Syntax::StatementKind::Object || scene.m_statement != nullptr) {
+        continue;
+      }
+
+      const Language::Syntax::Node& expr = statement.m_expr;
+
+      bool keyed = false;
+
+      for (const std::string& key : expr.m_keys) {
+        keyed = keyed || !key.empty();
+      }
+
+      scene.m_file      = &f;
+      scene.m_statement = &statement;
+      scene.m_kind      = expr.m_kind == NK::Overlay                                      ? SceneKind::Overlay
+                          : (expr.m_kind == NK::Call && expr.m_text == "union" && !keyed) ? SceneKind::Union
+                                                                                          : SceneKind::One;
+    }
+  }
+
+  return scene;
+}
+
+// The edits adding a value to the scene as a body: an operand of the object's union, a region of its overlay, or, for an
+// object of one body, the object made a union of it and the value. Nothing, with the reason, when it cannot be.
+std::vector<Language::TextEdit>
+toScene(const Language::Model<T>& a_model, const std::string& a_name, std::string& a_refusal)
+{
+  const Scene scene = sceneOf(a_model);
+
+  switch (scene.m_kind) {
+  case SceneKind::Union: {
+    const Language::EditResult result = Language::combine(a_model, {0}, {a_name}, "union", "", {});
+
+    a_refusal = result.m_refusal;
+
+    return result.m_edits;
+  }
+  case SceneKind::Overlay: {
+    const Language::Syntax::Node& overlay = scene.m_statement->m_expr;
+
+    for (const Language::Syntax::Node& region : overlay.m_children) {
+      if (region.m_text == a_name) {
+        a_refusal = "the object has a region named " + a_name + " already";
+
+        return {};
+      }
+    }
+
+    if (overlay.m_children.empty()) {
+      a_refusal = "the object's overlay has no region to put it after";
+
+      return {};
+    }
+
+    const Language::Syntax::Node& last   = overlay.m_children.back();
+    const uint32_t                column = last.m_span.m_column > 0 ? last.m_span.m_column - 1 : 2;
+
+    return {Language::TextEdit{scene.m_file->m_name,
+                               last.m_span.m_end,
+                               last.m_span.m_end,
+                               "\n" + std::string(column, ' ') + "region " + a_name + " = " + a_name}};
+  }
+  case SceneKind::One: {
+    const Language::Span& expr = scene.m_statement->m_expr.m_span;
+    const std::string     text = scene.m_file->m_text.substr(expr.m_begin, expr.m_end - expr.m_begin);
+
+    return {Language::TextEdit{scene.m_file->m_name, expr.m_begin, expr.m_end, "union(" + text + ", " + a_name + ")"}};
+  }
+  case SceneKind::Empty:
+  default: {
+    a_refusal = "the model has no object";
+
+    return {};
+  }
+  }
+}
+
 // What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
 // where it is written), its files, its number of regions and its params.
 Studio::ModelPanes
@@ -990,6 +1098,38 @@ panesOf(const Language::Model<T>& a_model,
     std::cerr << "ebgstudio: " << e.what() << " (the rulers show no units)\n";
   }
 
+  // The scene: whether the object's top level lists bodies; its regions and their materials; the materials declared.
+  const Scene scene = sceneOf(a_model);
+
+  panes.m_scene   = scene.m_kind == SceneKind::Union || scene.m_kind == SceneKind::Overlay;
+  panes.m_overlay = scene.m_kind == SceneKind::Overlay;
+
+  if (scene.m_kind == SceneKind::Overlay) {
+    for (const Language::Syntax::Node& region : scene.m_statement->m_expr.m_children) {
+      panes.m_regions.emplace_back(region.m_text, region.m_material);
+    }
+  }
+
+  for (const Language::Syntax::File& f : a_model.sources()) {
+    for (const Language::Syntax::Statement& statement : f.m_statements) {
+      if (statement.m_kind != Language::Syntax::StatementKind::Material) {
+        continue;
+      }
+
+      Studio::MaterialItem item;
+
+      item.m_name = statement.m_name;
+
+      for (const Language::Syntax::Property& property : statement.m_properties.m_entries) {
+        const Language::Span& at = property.m_value.m_span;
+
+        item.m_properties.emplace_back(property.m_key, f.m_text.substr(at.m_begin, at.m_end - at.m_begin));
+      }
+
+      panes.m_materials.push_back(item);
+    }
+  }
+
   // The document's own file first (the model reads it from memory, and lists only the files it reads from disk).
   panes.m_files.insert(panes.m_files.begin(), a_session.m_document.path());
 
@@ -1011,6 +1151,13 @@ panesOf(const Language::Model<T>& a_model,
     }
 
     panes.m_params.push_back(item);
+  }
+
+  for (uint32_t leaf = 0; a_model.hasObject() && leaf < index.getNumLeaves(); leaf++) {
+    const SurfaceLabelId label = index.getSurfaceLabel(leaf);
+
+    panes.m_leafNodes.push_back(index.getLeafNode(leaf));
+    panes.m_leafLabels.push_back(label.isNone() ? std::string() : index.getSurfaceLabelName(label));
   }
 
   for (uint32_t n = 0; n < panes.m_tree.size(); n++) {
@@ -1418,8 +1565,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     // The edits are made from the model's spans, which index the text it was read from: a model shown while the text
     // does not read, or before a change to it reads, would put them in the wrong places.
     if (current->m_text != session.m_document.text()) {
-      return std::string("the text has changed since the model was last read: the change can be made once it reads ") +
-             "again (an error in it is shown in Messages)";
+      return std::string("the text does not read yet (the bar over the frame says why): fix it, or go back to the ") +
+             "last text that read, and the change can be made";
     }
 
     const Language::Model<T>& model = *current->m_model;
@@ -1445,8 +1592,45 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       break;
     }
     case Action::Wrap: {
-      edits   = Language::wrap(model, a_build.m_node, a_build.m_name, a_build.m_arguments);
       refusal = "no call of the text makes that node";
+
+      // Several nodes: each wrapped, once (two picks of one named value change its definition once), none inside
+      // another (the edits would overlap).
+      const std::vector<uint32_t> nodes =
+        a_build.m_nodes.empty() ? std::vector<uint32_t>{a_build.m_node} : a_build.m_nodes;
+
+      for (const uint32_t node : nodes) {
+        for (const Language::TextEdit& edit : Language::wrap(model, node, a_build.m_name, a_build.m_arguments)) {
+          bool same    = false;
+          bool overlap = false;
+
+          for (const Language::TextEdit& other : edits) {
+            same = same || (other.m_file == edit.m_file && other.m_begin == edit.m_begin && other.m_end == edit.m_end);
+            overlap =
+              overlap || (other.m_file == edit.m_file && edit.m_begin < other.m_end && other.m_begin < edit.m_end);
+          }
+
+          if (same) {
+            continue;
+          }
+          if (overlap) {
+            edits.clear();
+            refusal = "one shape picked is inside another: pick one of them";
+
+            return refusal;
+          }
+
+          edits.push_back(edit);
+        }
+      }
+
+      break;
+    }
+    case Action::Unwrap: {
+      const Language::EditResult result = Language::unwrap(model, a_build.m_node);
+
+      edits   = result.m_edits;
+      refusal = result.m_refusal;
 
       break;
     }
@@ -1463,16 +1647,17 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       const Language::NameKind kind = (a_build.m_rename == Renamed::Region)     ? Language::NameKind::Region
                                       : (a_build.m_rename == Renamed::Material) ? Language::NameKind::Material
                                       : (a_build.m_rename == Renamed::Param)    ? Language::NameKind::Param
+                                      : (a_build.m_rename == Renamed::Label)    ? Language::NameKind::Label
                                                                                 : Language::NameKind::SurfaceGroup;
 
-      // A name is one word: letters, digits and underscores, not starting with a digit.
+      // A name is one word: letters, digits and underscores, not starting with a digit (a label is any text).
       const std::string& to   = a_build.m_value;
       const bool         word = !to.empty() && std::isdigit(static_cast<unsigned char>(to.front())) == 0 &&
                         std::all_of(to.begin(), to.end(), [](const char c) {
                           return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
                         });
 
-      if (!word) {
+      if (kind != Language::NameKind::Label && !word) {
         refusal = "'" + a_build.m_name + "' is not renamed '" + to +
                   "': a name is one word of letters, digits and underscores, not starting with a digit";
 
@@ -1579,10 +1764,148 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       break;
     }
+    case Action::AddBody: {
+      // Into the object's union or overlay, or the first shape the object: addShape() places it. Else the value, and
+      // the object made a union of its body and the new one.
+      const SceneKind kind = sceneOf(model).m_kind;
+
+      refusal = "'" + a_build.m_name + "' cannot name a new shape: it is a value's or a region's already, a word of " +
+                "the language, or not a name";
+
+      if (kind != SceneKind::One) {
+        edits = Language::addShape(model, a_build.m_value, a_build.m_name, Language::NoNode);
+      }
+      else if (const auto value = Language::addValue(model, a_build.m_value, a_build.m_name)) {
+        std::string why;
+
+        edits = toScene(model, a_build.m_name, why);
+
+        if (edits.empty()) {
+          refusal = why;
+        }
+        else {
+          edits.push_back(*value);
+        }
+      }
+
+      break;
+    }
+    case Action::AddToScene: {
+      edits = toScene(model, a_build.m_name, refusal);
+
+      break;
+    }
+    case Action::AddMaterial: {
+      // The material, and the region given it (m_value), in one step.
+      if (const auto material = Language::addMaterial(model, a_build.m_name, a_build.m_arguments)) {
+        edits.push_back(*material);
+
+        if (!a_build.m_value.empty()) {
+          if (const auto region = Language::setMaterial(model, a_build.m_value, a_build.m_name)) {
+            edits.push_back(*region);
+          }
+        }
+      }
+
+      refusal = "'" + a_build.m_name +
+                "' cannot name a new material: it is one already, a word of the language, or not "
+                "a name";
+
+      break;
+    }
+    case Action::SetMaterial: {
+      if (const auto edit = Language::setMaterial(model, a_build.m_name, a_build.m_value)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the region '" + a_build.m_name + "' is not given the material '" + a_build.m_value +
+                "': no overlay has the region, or it has that material already";
+
+      break;
+    }
+    case Action::LabelShape: {
+      // A label statement, `name.label("label")`, on the line after the value's definition.
+      refusal = "'" + a_build.m_name +
+                "' is not labeled: no value of that name, or the label holds a quote, a backslash "
+                "or a line break";
+
+      const bool text = !a_build.m_value.empty() && a_build.m_value.find_first_of("\"\\\n") == std::string::npos;
+
+      for (const Language::Syntax::File& f : model.sources()) {
+        for (const Language::Syntax::Statement& statement : f.m_statements) {
+          const bool value = statement.m_kind == Language::Syntax::StatementKind::Value && !statement.m_param &&
+                             statement.m_name == a_build.m_name;
+
+          if (value && text && edits.empty()) {
+            edits.push_back(Language::TextEdit{f.m_name,
+                                               statement.m_span.m_end,
+                                               statement.m_span.m_end,
+                                               "\n" + a_build.m_name + ".label(\"" + a_build.m_value + "\")"});
+          }
+        }
+      }
+
+      break;
+    }
+    case Action::SetProperty: {
+      if (const auto edit = Language::setProperty(model,
+                                                  static_cast<Language::PropertyOf>(a_build.m_of),
+                                                  a_build.m_group,
+                                                  a_build.m_name,
+                                                  a_build.m_param,
+                                                  a_build.m_value)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the property '" + a_build.m_param + "' of '" + a_build.m_name +
+                "' is not set: no such owner, not a "
+                "property's name, or nothing to take out";
+
+      break;
+    }
     }
 
     if (edits.empty()) {
       return refusal;
+    }
+
+    // Every file the edits touch, as they leave it, must still parse: an edit that does not is not written. (An edit
+    // that parses but does not read, a param named nowhere, is written and then taken back once read; see the reload.)
+    {
+      std::map<std::string, std::vector<Language::TextEdit>> byFile;
+
+      for (const Language::TextEdit& edit : edits) {
+        byFile[edit.m_file].push_back(edit);
+      }
+
+      for (auto& [path, own] : byFile) {
+        const Language::Syntax::File* file = nullptr;
+
+        for (const Language::Syntax::File& f : model.sources()) {
+          file = f.m_name == path ? &f : file;
+        }
+
+        if (file == nullptr) {
+          continue;
+        }
+
+        std::string text = file->m_text;
+
+        std::stable_sort(
+          own.begin(), own.end(), [](const Language::TextEdit& a_first, const Language::TextEdit& a_second) {
+            return a_first.m_begin > a_second.m_begin;
+          });
+
+        for (const Language::TextEdit& edit : own) {
+          text.replace(edit.m_begin, edit.m_end - edit.m_begin, edit.m_text);
+        }
+
+        try {
+          (void)Language::Syntax::parse(text, path);
+        } catch (const Language::Error& e) {
+          return "not changed: the change would not parse (" + e.diagnostics().front().str() + ")";
+        }
+      }
     }
 
     std::vector<Studio::Edit> written;
@@ -1698,6 +2021,19 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     // Saved under another name: the writer follows it.
     if (writer.path() != document.path()) {
       writer.moveTo(document.path());
+    }
+
+    // The last text that read, put back over text that does not read: one step, which undo takes back.
+    if (session.m_request == Studio::Request::Revert) {
+      session.m_request = Studio::Request::None;
+
+      if (current->m_text != document.text() && !current->m_model->sources().empty()) {
+        const std::string path = current->m_model->sources().front().m_name;
+
+        writer.restore(path, current->m_text);
+
+        note = writer.note();
+      }
     }
 
     // The last model closed: the window is left empty. Another tab's model is shown instead of one closed.
@@ -1835,6 +2171,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
 
     const bool read = readInto(document, fromDisk ? "reloading" : nullptr, files);
+
+    session.m_unread = read ? std::string() : readError;
 
     // A build that leaves the model unreadable (an argument naming no param, say) is taken back, so that the text stays
     // one the model is read from and the next build has spans to edit.
@@ -2051,6 +2389,11 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       tabOpened = false;
       readText  = session.m_document.generation();
       readLive  = session.m_live;
+
+      // The bar over the frame follows the model shown: one shown from the last text that read has text that does not.
+      session.m_unread = current->m_text != session.m_document.text()
+                           ? std::string("the text changed since the model last read, and does not read")
+                           : std::string();
 
       listTabs();
     }

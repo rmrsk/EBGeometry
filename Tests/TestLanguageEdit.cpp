@@ -891,13 +891,239 @@ TEMPLATE_TEST_CASE("LanguageEdit: nodes reordered, moved between combinations an
           "0), 1)  # A\n}\n");
   }
   {
-    // A value used where it is not yet defined.
-    const std::string text =
-      "ebg 1\nu = union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)))\nlate = sphere((5, 0, 0), 1)\nobject union(u, "
-      "late)\n";
-    const auto model = Language::parse<T>(text, "test.ebg", pool);
+    // A value used where it is not yet defined is moved up, with the values it reads that are defined there too.
+    const std::string text = "ebg 1\nu = union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)))\nr = sphere((5, 0, 0), "
+                             "1)\nlate = translate(r, (1, 0, 0))\nobject union(u, late)\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
 
-    CHECK_THAT(Language::moveNode(model, leafNode(model, 2), parentOf(model, leafNode(model, 0)), 0).m_refusal,
+    CHECK(appliedAndRead<T>(
+            text,
+            Language::moveNode(model, parentOf(model, leafNode(model, 2)), parentOf(model, leafNode(model, 0)), 0)
+              .m_edits) ==
+          "ebg 1\nr = sphere((5, 0, 0), 1)\nlate = translate(r, (1, 0, 0))\nu = union(late, sphere((0, 0, 0), 1), "
+          "box((0, 0, 0), (1, 1, 1)))\nobject u\n");
+
+    // A param is not moved.
+    const std::string withParam = "ebg 1\nu = union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)))\nparam s = "
+                                  "1\nobject union(u, sphere((5, 0, 0), s))\n";
+    const auto        m         = Language::parse<T>(withParam, "test.ebg", pool);
+
+    CHECK_THAT(Language::moveNode(m, leafNode(m, 2), parentOf(m, leafNode(m, 0)), 0).m_refusal,
                Catch::Matchers::ContainsSubstring("used before it is defined"));
   }
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: shapes combined into a combination given, with the values they read moved up",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  {
+    // A union given takes the other shapes, where its value is defined; the name given is not used.
+    const std::string text  = "ebg 1\nball = sphere((0, 0, 0), 1)\nlid = box((0, 0, 0), (1, 1, 1))\nu1 = "
+                              "union(sphere((3, 0, 0), 1), sphere((4, 0, 0), 1))\nobject union(ball, lid, u1)\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+    const uint32_t    ball  = leafNode(model, 0);
+    const uint32_t    u1    = parentOf(model, leafNode(model, 2));
+
+    CHECK(appliedAndRead<T>(text, Language::combine(model, {ball, u1}, {}, "union", "ignored", {}).m_edits) ==
+          "ebg 1\nball = sphere((0, 0, 0), 1)\nlid = box((0, 0, 0), (1, 1, 1))\nu1 = union(sphere((3, 0, 0), 1), "
+          "sphere((4, 0, 0), 1), ball)\nobject union(lid, u1)\n");
+
+    // Not a union: an intersection of the two, where the first is.
+    CHECK(appliedAndRead<T>(text, Language::combine(model, {ball, u1}, {}, "intersection", "", {}).m_edits) ==
+          "ebg 1\nball = sphere((0, 0, 0), 1)\nlid = box((0, 0, 0), (1, 1, 1))\nu1 = union(sphere((3, 0, 0), 1), "
+          "sphere((4, 0, 0), 1))\nobject union(intersection(ball, u1), lid)\n");
+  }
+  {
+    // A shape defined after the union it joins is moved up; the object left with one shape becomes it.
+    const std::string text  = "ebg 1\nu1 = union(sphere((3, 0, 0), 1), sphere((4, 0, 0), 1))\nball = sphere((0, 0, 0), "
+                              "1)\nobject union(u1, ball)\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(
+            text,
+            Language::combine(model, {leafNode(model, 2), parentOf(model, leafNode(model, 0))}, {}, "union", "", {})
+              .m_edits) ==
+          "ebg 1\nball = sphere((0, 0, 0), 1)\nu1 = union(sphere((3, 0, 0), 1), sphere((4, 0, 0), 1), ball)\nobject "
+          "u1\n");
+  }
+  {
+    // A smooth union takes others only with the same radius.
+    const std::string text   = "ebg 1\nobject union(smooth_union(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1), smooth = "
+                               "0.2), box((0, 0, 0), (1, 1, 1)))\n";
+    const auto        model  = Language::parse<T>(text, "test.ebg", pool);
+    const uint32_t    smooth = parentOf(model, leafNode(model, 0));
+    const uint32_t    box    = leafNode(model, 2);
+
+    CHECK(appliedAndRead<T>(
+            text, Language::combine(model, {smooth, box}, {}, "smooth_union", "", {{"smooth", "0.2"}}).m_edits) ==
+          "ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1), box((0, 0, 0), (1, 1, 1)), smooth = "
+          "0.2)\n");
+    CHECK(appliedAndRead<T>(
+            text, Language::combine(model, {smooth, box}, {}, "smooth_union", "", {{"smooth", "0.3"}}).m_edits) ==
+          "ebg 1\nobject smooth_union(smooth_union(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1), smooth = 0.2), box((0, "
+          "0, 0), (1, 1, 1)), smooth = 0.3)\n");
+  }
+  {
+    // A difference first takes the others away too; given second, it is an operand of a new one.
+    const std::string text =
+      "ebg 1\nobject union(difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1)), sphere((2, 2, 2), 1))\n";
+    const auto     model = Language::parse<T>(text, "test.ebg", pool);
+    const uint32_t cut   = parentOf(model, leafNode(model, 0));
+    const uint32_t ball  = leafNode(model, 2);
+
+    CHECK(appliedAndRead<T>(text, Language::combine(model, {cut, ball}, {}, "difference", "", {}).m_edits) ==
+          "ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1), sphere((2, 2, 2), 1))\n");
+    CHECK(appliedAndRead<T>(text, Language::combine(model, {ball, cut}, {}, "difference", "", {}).m_edits) ==
+          "ebg 1\nobject difference(sphere((2, 2, 2), 1), difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), "
+          "1)))\n");
+  }
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: an operation taken away, keeping what it holds in its place",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const auto unwrapped = [&](const std::string& a_text, const auto& a_node) {
+    const auto     model = Language::parse<T>(a_text, "test.ebg", pool);
+    const uint32_t node  = a_node(model);
+
+    return appliedAndRead<T>(a_text, Language::unwrap(model, node).m_edits);
+  };
+  const auto refusal = [&](const std::string& a_text, const auto& a_node) {
+    const auto model = Language::parse<T>(a_text, "test.ebg", pool);
+
+    return Language::unwrap(model, a_node(model)).m_refusal;
+  };
+  const auto firstParent = [](const auto& a_model) { return parentOf(a_model, leafNode(a_model, 0)); };
+
+  // A move: its shape in its place; a named one, where its value is defined.
+  CHECK(unwrapped("ebg 1\nobject union(translate(sphere((0, 0, 0), 1), (1, 0, 0)), box((0, 0, 0), (1, 1, 1)))\n",
+                  firstParent) == "ebg 1\nobject union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)))\n");
+  CHECK(unwrapped("ebg 1\nball = sphere((0, 0, 0), 1)\nmoved = translate(ball, (1, 0, 0))\nobject union(moved, "
+                  "box((0, 0, 0), (1, 1, 1)))\n",
+                  firstParent) ==
+        "ebg 1\nball = sphere((0, 0, 0), 1)\nmoved = ball\nobject union(moved, box((0, 0, 0), (1, 1, 1)))\n");
+
+  // A named union in the scene: its operands become bodies; its value stays defined.
+  const std::string scene = "ebg 1\nball = sphere((0, 0, 0), 1)\nlid = box((0, 0, 0), (1, 1, 1))\nu1 = union(ball, "
+                            "lid)\ncyl = cylinder((0, 0, 0), (0, 1, 0), 1)\nobject union(u1, cyl)\n";
+
+  CHECK(unwrapped(scene, firstParent) == "ebg 1\nball = sphere((0, 0, 0), 1)\nlid = box((0, 0, 0), (1, 1, "
+                                         "1))\nu1 = union(ball, lid)\ncyl = cylinder((0, 0, 0), (0, 1, 0), "
+                                         "1)\nobject union(ball, lid, cyl)\n");
+
+  // The object, a smooth union: its keyed radius goes with it, its operands a plain union.
+  CHECK(unwrapped("ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1), smooth = 0.2)\n",
+                  [](const auto&) { return 0U; }) ==
+        "ebg 1\nobject union(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1))\n");
+
+  // The object, a difference: a union of its operands.
+  CHECK(unwrapped("ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1))\n", [](const auto&) {
+          return 0U;
+        }) == "ebg 1\nobject union(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1))\n");
+
+  // In an overlay: the first in the region, the others regions after it.
+  CHECK(
+    unwrapped("ebg 1\nobject overlay {\n  region a = union(sphere((0, 0, 0), 1), box((2, 0, 0), (3, 1, 1))) "
+              "material steel\n}\nmaterial steel\n",
+              firstParent) ==
+    "ebg 1\nobject overlay {\n  region a = sphere((0, 0, 0), 1) material steel\n  region region1 = box((2, 0, 0), (3, "
+    "1, 1))\n}\nmaterial steel\n");
+
+  // Refused: the scene's union, a shape, a union a move holds, a difference's first operand of several.
+  CHECK_FALSE(refusal(scene, [](const auto&) { return 0U; }).empty());
+  CHECK_FALSE(refusal(scene, [](const auto& a_model) { return leafNode(a_model, 0); }).empty());
+  CHECK_FALSE(
+    refusal("ebg 1\nobject translate(union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1))), (1, 0, 0))\n", firstParent)
+      .empty());
+  CHECK_FALSE(refusal("ebg 1\nobject difference(union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1))), sphere((3, 0, "
+                      "0), 1))\n",
+                      firstParent)
+                .empty());
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: materials added and given to regions, properties set, and labels renamed",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string text  = "ebg 1\nball = sphere((0, 0, 0), 1)\nball.label(\"skin\")\nobject overlay {\n  region a = "
+                            "ball\n  region b = box((2, 0, 0), (3, 1, 1)) material steel\n}\nmaterial steel { density = "
+                            "7850 }\ndomain d {\n  subdomain s = a {\n    k = 1\n  }\n  group g = label(\"skin\")\n}\n";
+  const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+  const auto edited = [&](const std::optional<Language::TextEdit>& a_edit) {
+    return appliedAndRead<T>(text, one(a_edit));
+  };
+  const auto replaced = [&](const std::string& a_from, const std::string& a_to) {
+    std::string expected = text;
+
+    expected.replace(expected.find(a_from), a_from.size(), a_to);
+
+    return expected;
+  };
+
+  // A material: after the last one; refused when taken or not a name, or a key not a property's name.
+  CHECK(edited(Language::addMaterial(model, "air", {{"density", "1.2"}, {"color", "(1, 1, 1)"}})) ==
+        replaced("7850 }\n", "7850 }\nmaterial air { density = 1.2, color = (1, 1, 1) }\n"));
+  CHECK(edited(Language::addMaterial(model, "air", {})) == replaced("7850 }\n", "7850 }\nmaterial air\n"));
+  CHECK_FALSE(Language::addMaterial(model, "steel", {}).has_value());
+  CHECK_FALSE(Language::addMaterial(model, "2x", {}).has_value());
+  CHECK_FALSE(Language::addMaterial(model, "air", {{"bad key", "1"}}).has_value());
+  CHECK_FALSE(Language::addMaterial(model, "air", {{"density", "1 }"}}).has_value());
+
+  // With no material yet: before the object.
+  {
+    const std::string bare = "ebg 1\nobject sphere((0, 0, 0), 1)\n";
+    const auto        m    = Language::parse<T>(bare, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(bare, one(Language::addMaterial(m, "air", {}))) ==
+          "ebg 1\nmaterial air\n\nobject sphere((0, 0, 0), 1)\n");
+  }
+
+  // A region's material: written, replaced, taken away; refused for no such region, or no change.
+  CHECK(edited(Language::setMaterial(model, "a", "steel")) ==
+        replaced("region a = ball", "region a = ball material steel"));
+  CHECK(edited(Language::setMaterial(model, "b", "copper")) == replaced("material steel\n}", "material copper\n}"));
+  CHECK(edited(Language::setMaterial(model, "b", "")) == replaced(" material steel\n}", "\n}"));
+  CHECK_FALSE(Language::setMaterial(model, "nowhere", "steel").has_value());
+  CHECK_FALSE(Language::setMaterial(model, "b", "steel").has_value());
+
+  using Language::PropertyOf;
+
+  // A property: replaced, added as the others are separated, taken out (the braces with the last one).
+  CHECK(edited(Language::setProperty(model, PropertyOf::Material, "", "steel", "density", "8000")) ==
+        replaced("density = 7850", "density = 8000"));
+  CHECK(edited(Language::setProperty(model, PropertyOf::Material, "", "steel", "conductivity", "45")) ==
+        replaced("density = 7850", "density = 7850, conductivity = 45"));
+  CHECK(edited(Language::setProperty(model, PropertyOf::Material, "", "steel", "density", "")) ==
+        replaced("material steel { density = 7850 }", "material steel"));
+  CHECK(edited(Language::setProperty(model, PropertyOf::Subdomain, "d", "s", "c", "2")) ==
+        replaced("    k = 1\n", "    k = 1\n    c = 2\n"));
+  CHECK(edited(Language::setProperty(model, PropertyOf::SurfaceGroup, "d", "g", "temperature", "300")) ==
+        replaced("label(\"skin\")\n}", "label(\"skin\") { temperature = 300 }\n}"));
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "absent", "").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "density", "1 }").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "density", "1\n2").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "steel", "name", "\"open").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::Material, "", "copper", "density", "1").has_value());
+  CHECK_FALSE(Language::setProperty(model, PropertyOf::SurfaceGroup, "other", "g", "t", "1").has_value());
+
+  // A label: in the label statement and the selector.
+  CHECK(appliedAndRead<T>(text, Language::rename(model, Language::NameKind::Label, "skin", "hull")) ==
+        replaced("ball.label(\"skin\")", "ball.label(\"hull\")").replace(text.find("group g = label") + 17, 4, "hull"));
+  CHECK(Language::rename(model, Language::NameKind::Label, "skin", "with \"quote").empty());
+  CHECK(Language::rename(model, Language::NameKind::Label, "nothing", "hull").empty());
 }

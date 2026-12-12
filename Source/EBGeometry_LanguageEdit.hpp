@@ -5,8 +5,8 @@
 /**
  * @file   EBGeometry_LanguageEdit.hpp
  * @brief  Edits of a model's text: a param's value, a call's argument, a shape added, a node wrapped in an operation,
- *         taken out, moved or combined with others, a name changed, params moved and tidied. What a modeler builds a
- *         model with. Opt-in: EBGeometry.hpp does not include it.
+ *         taken out, moved or combined with others, a name changed, params moved and tidied, materials and properties
+ *         set. What a modeler builds a model with. Opt-in: EBGeometry.hpp does not include it.
  * @author Robert Marskar
  */
 
@@ -108,7 +108,19 @@ enum class NameKind : uint8_t
   Region,       ///< A region of an overlay.
   Material,     ///< A material.
   SurfaceGroup, ///< A surface group of a domain.
-  Param         ///< A param: its statement and every expression reading it.
+  Param,        ///< A param: its statement and every expression reading it.
+  Label         ///< A surface label: in the label statements and calls, the label() selectors and the view's colors.
+};
+
+/**
+ * @brief What a property belongs to, for setProperty().
+ */
+enum class PropertyOf : uint8_t
+{
+  Material,     ///< A material.
+  Subdomain,    ///< A subdomain of a domain.
+  SurfaceGroup, ///< A surface group of a domain.
+  Coupling      ///< A coupling.
 };
 
 /**
@@ -334,9 +346,12 @@ tidyParams(const Model<T>& a_model);
  * @param[in] a_node  The node (ExprIndex's numbering).
  * @param[in] a_into  The combination or overlay it goes into (ExprIndex's numbering): what holds it, to reorder.
  * @param[in] a_index Its place among a_into's operands (regions) afterwards; past the last, at the end.
+ * A value the node reads that is defined at or after the statement it goes into is moved up, its statement put before
+ * that statement (with the values it reads that are defined there too), unless it is defined in another file or its
+ * statement is one the move changes.
  * @return The edits. Refused for the object itself, a node in no combination or overlay, a difference's first operand
  * (or a place before it), a node into itself or a node under it, a target that is neither a combination nor an
- * overlay, a value used where it is not yet defined, and an overlay's last region.
+ * overlay, a value used where it is not yet defined and that cannot be moved up, and an overlay's last region.
  */
 template <class T>
 [[nodiscard]] EBGEOMETRY_HOST
@@ -376,6 +391,15 @@ unusedValues(const Model<T>& a_model);
  * nodes are taken out of where they are, as remove() takes them out. With no node, it is a new value (named
  * a_name, else after the operation: union1, union2, ...), placed as addValue() places one. With a name and nodes, it
  * is defined as that value, and the name goes where the first node is.
+ *
+ * A node that is already a combination of the operation, with the same other arguments (a smooth union with the same
+ * radius), takes the other shapes instead: they are added after its operands, where it is (where its value is defined,
+ * for a named one), and a_name is ignored. For a difference, only the first node does: the others are added to what it
+ * takes away. The first such node given takes them.
+ *
+ * A value a shape reads that is defined at or after the statement the combination is written in is moved up, its
+ * statement put before that statement (with the values it reads that are defined there too), unless it is defined in
+ * another file or its statement is one the combination changes.
  * @tparam T Precision.
  * @param[in] a_model     The model.
  * @param[in] a_nodes     The nodes (ExprIndex's numbering), the first where the combination goes.
@@ -387,7 +411,7 @@ unusedValues(const Model<T>& a_model);
  * @return The edits. Refused when the operation is not a combination, fewer than two shapes are given, a part is not a
  * value, the name is not a name or is taken, a node is under another one given, a node other than the first is the
  * object, a difference's first operand or in no combination or overlay, or a shape would be used where it is not yet
- * defined.
+ * defined and cannot be moved up.
  */
 template <class T>
 [[nodiscard]] EBGEOMETRY_HOST
@@ -416,8 +440,9 @@ makeRegions(const Model<T>& a_model);
  * @brief Rename a region, a material, a surface group or a param wherever the model's files use it as that.
  * @details A region's name in its overlay, the subdomains and the selectors; a material's in its statement, the
  * regions and the selectors; a surface group's in every domain having one of that name, and the couplings; a param's
- * in its statement and wherever it is read (usesOf()). A color in the view block is renamed when no name of another
- * kind is the same. A region and a material of the same name are
+ * in its statement and wherever it is read (usesOf()); a surface label's in the label statements and label calls
+ * (`.label("inlet")`, `.label(xmin = "inlet")`) and the label() selectors. A color in the view block is renamed when no
+ * name of another kind is the same. A region and a material of the same name are
  * told apart. Files that include the model are not seen.
  * @tparam T Precision.
  * @param[in] a_model The model.
@@ -431,6 +456,84 @@ template <class T>
 [[nodiscard]] EBGEOMETRY_HOST
 std::vector<TextEdit>
 rename(const Model<T>& a_model, NameKind a_kind, std::string_view a_from, std::string_view a_to);
+
+/**
+ * @brief Take an operation away and keep what it holds, in its place.
+ * @details A move or a modifier (translate, rotate, offset, ...) is replaced by its shape, where the operation is
+ * written (where its value is defined, for a named one, so every use of it changes). A combination's operands (a
+ * union's, an intersection's, a difference's) each take its place among the operands of the combination holding it,
+ * where the node is used (a named combination's value stays defined, unused); in an overlay, the first stays in the
+ * node's region and the others become regions after it, named after their values (else region1, ...); the object
+ * itself, a combination other than the scene's union (a union written in the object statement), becomes a union of
+ * them. A value an operand reads that is defined after the statement it goes into is moved up, as combine() moves one.
+ * @tparam T Precision.
+ * @param[in] a_model The model.
+ * @param[in] a_node  The node (ExprIndex's numbering).
+ * @return The edits. Refused for a shape (it holds nothing), the scene's union, a combination held by a move or a
+ * modifier (which holds one shape), a combination of several operands that is a difference's first operand (the
+ * others would be taken from all of them), and an operand reading a value that cannot be moved up.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+EditResult
+unwrap(const Model<T>& a_model, uint32_t a_node);
+
+/**
+ * @brief Add a material, `material name { key = value, ... }` (no braces without properties): after the last material
+ * statement of the model's own file, else before its object statement, else at the file's end.
+ * @tparam T Precision.
+ * @param[in] a_model      The model.
+ * @param[in] a_name       The material's name.
+ * @param[in] a_properties Its properties in order, each a key and its value as text in the language.
+ * @return The edit; nothing when the name is not a name, is reserved, or is already a material's, a key is not a
+ * property's name, or a value is not one expression.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<TextEdit>
+addMaterial(const Model<T>&                                         a_model,
+            std::string_view                                        a_name,
+            const std::vector<std::pair<std::string, std::string>>& a_properties);
+
+/**
+ * @brief Set a region's material: `region a = shape material m`, written, replaced, or taken away ("").
+ * @details The material need not be declared: the model then reads with the warning a typed one gives.
+ * @tparam T Precision.
+ * @param[in] a_model    The model.
+ * @param[in] a_region   The region's name.
+ * @param[in] a_material The material's name; "" for none.
+ * @return The edit; nothing when no overlay has the region, the material is not a name, or the region has that
+ * material already.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<TextEdit>
+setMaterial(const Model<T>& a_model, std::string_view a_region, std::string_view a_material);
+
+/**
+ * @brief Set a property, `key = value`, in the braces of a material, a subdomain, a surface group or a coupling:
+ * replaced where it is given, added after the others when it is not, or taken out (value "").
+ * @details Braces are written after the owner when it has none, and taken away with the last property taken out. A
+ * property added is separated from the others as they are (a comma, or a new line).
+ * @tparam T Precision.
+ * @param[in] a_model  The model.
+ * @param[in] a_of     What the property belongs to.
+ * @param[in] a_domain The domain of a subdomain or a surface group; ignored for a material and a coupling.
+ * @param[in] a_name   The owner's name.
+ * @param[in] a_key    The property's name (names joined by dots, as color.inlet).
+ * @param[in] a_value  Its value, as text in the language; "" to take it out.
+ * @return The edit; nothing when no such owner is found, the key is not a property's name, the value is not one
+ * expression, or nothing changes (a property taken out that is not given).
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST
+std::optional<TextEdit>
+setProperty(const Model<T>&  a_model,
+            PropertyOf       a_of,
+            std::string_view a_domain,
+            std::string_view a_name,
+            std::string_view a_key,
+            std::string_view a_value);
 
 } // namespace Language
 } // namespace EBGeometry
