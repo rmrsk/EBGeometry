@@ -628,7 +628,15 @@ struct RayForm<Fused::Node<Op, Cs...>, std::enable_if_t<Fused::Detail::TracedExa
       const CSGOps::AffineCoefficients<T> map    = CSGOps::affineCoefficients(a_shape.layout().m_op.m_map);
       const RayDetail::MappedRay<T>       mapped = RayDetail::mapRay(map.m_values, a_ray, a_tMin, a_tMax);
 
-      RayDetail::fusedOperandSpans<0>(a_shape, mapped.m_ray, mapped.m_t0, mapped.m_t1, a_options, a_firstOnly, a_spans);
+      RayDetail::OptionsSlot<T> slot;
+
+      RayDetail::fusedOperandSpans<0>(a_shape,
+                                      mapped.m_ray,
+                                      mapped.m_t0,
+                                      mapped.m_t1,
+                                      RayDetail::scaledOptions(a_options, mapped.m_scale, slot),
+                                      a_firstOnly,
+                                      a_spans);
       RayDetail::mapBack(mapped, a_tMin, a_tMax, a_spans);
     }
   }
@@ -655,8 +663,14 @@ struct RayForm<Fused::Node<Op, Cs...>, std::enable_if_t<Fused::Detail::TracedExa
       const CSGOps::AffineCoefficients<T> map    = CSGOps::affineCoefficients(a_shape.layout().m_op.m_map);
       const RayDetail::MappedRay<T>       mapped = RayDetail::mapRay(map.m_values, a_ray, a_t, a_t);
 
-      HitT<T> hit = RayDetail::fusedLeafHit(
-        a_shape, mapped.m_ray, mapped.m_t0, a_leaf, a_options, std::index_sequence_for<Cs...>{});
+      RayDetail::OptionsSlot<T> slot;
+
+      HitT<T> hit = RayDetail::fusedLeafHit(a_shape,
+                                            mapped.m_ray,
+                                            mapped.m_t0,
+                                            a_leaf,
+                                            RayDetail::scaledOptions(a_options, mapped.m_scale, slot),
+                                            std::index_sequence_for<Cs...>{});
 
       hit.m_normal = RayDetail::mapNormalBack(map.m_values, hit.m_normal);
 
