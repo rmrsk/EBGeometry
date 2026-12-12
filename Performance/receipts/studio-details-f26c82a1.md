@@ -16,21 +16,21 @@ SPDX-License-Identifier: BSD-3-Clause
 version: 3
 side: host
 verdict: green
-base: 4777681e
+base: f4362480
 base-fingerprint: 52fa21984eb26d39750fe500ad258131f8376a89
-head: 61da346f
+head: ab2802af
 head-fingerprint: f26c82a179fcfa59e37df47a7fff71461f9bb6d3
 cases: 0
 rounds: 2
 reps: 3
-date: 2026-12-08
+date: 2026-12-12
 -->
 
 ## Host comparison: green
 
 **Accepted:** -
 
-`61da346f` against `4777681e` (4777681eaa4673b29fceb1a6b6eb65706cd9936e), 2026-12-08.
+`ab2802af` against `f4362480` (f4362480018496ef358f512191e9523c5537444d), 2026-12-12.
 
 ### Performance comparison
 
@@ -40,54 +40,52 @@ Every probe compiled to the same code on both sides; no case was run.
 
 Machine: 16 cores, 24 hardware threads, 63 GB. Compiled on hardware threads 0,2,4,6,8,10,12,14 (one per fast core), 8 at a time.
 
-Reported, not judged: these flags do not enter the verdict. CPU time of each compile (user and system, every process the compiler ran) and its peak memory; minor at 10% more, MAJOR at 25% (and at least 2 s or 100 MB). Total CPU 921.4 s → 896.7 s (-2.7%), the largest peak 1635 MB → 1635 MB; 0 unit(s) flagged.
+Reported, not judged: these flags do not enter the verdict. CPU time of each compile (user and system, every process the compiler ran) and its peak memory; minor at 10% more, MAJOR at 25% (and at least 2 s or 100 MB). Total CPU 897.1 s → 903.7 s (+0.7%), the largest peak 1634 MB → 1634 MB; 0 unit(s) flagged.
 
 | unit | CPU base | CPU head | change | peak base | peak head | change | flag |
 |---|---:|---:|---:|---:|---:|---:|---|
-| `BVH` | 9.9 s | 9.8 s | -1.3% | 634 MB | 634 MB | +0.0% | ~ |
-| `BVHRefit` | 4.4 s | 4.4 s | -1.6% | 531 MB | 531 MB | +0.0% | ~ |
-| `BVHUnion` | 19.8 s | 19.2 s | -3.3% | 973 MB | 973 MB | +0.0% | ~ |
-| `BVHUnionMixed` | 8.2 s | 7.8 s | -5.0% | 586 MB | 586 MB | +0.0% | ~ |
-| `ClosestPrimitive` | 32.7 s | 31.6 s | -3.3% | 1319 MB | 1319 MB | -0.0% | ~ |
-| `ClosestSurface` | 30.6 s | 29.8 s | -2.6% | 1323 MB | 1323 MB | +0.0% | ~ |
-| `ConnectedComponents` | 17.2 s | 16.6 s | -3.8% | 915 MB | 914 MB | -0.1% | ~ |
-| `Domain` | 20.0 s | 19.4 s | -3.0% | 1040 MB | 1040 MB | -0.1% | ~ |
-| `DomainObject` | 17.8 s | 17.1 s | -4.0% | 944 MB | 944 MB | +0.1% | ~ |
-| `EBGrid` | 15.3 s | 14.4 s | -6.0% | 829 MB | 829 MB | +0.0% | ~ |
-| `Fused` | 26.8 s | 25.8 s | -3.6% | 1292 MB | 1291 MB | -0.0% | ~ |
-| `LaunchTuning` | 42.1 s | 40.7 s | -3.3% | 1330 MB | 1330 MB | -0.0% | ~ |
-| `Mesh` | 16.6 s | 15.6 s | -6.2% | 833 MB | 833 MB | -0.0% | ~ |
-| `MeshCSG` | 44.9 s | 43.1 s | -4.2% | 1351 MB | 1352 MB | +0.0% | ~ |
-| `MeshClosestPoint` | 14.6 s | 14.1 s | -3.7% | 831 MB | 831 MB | +0.0% | ~ |
-| `MeshIngest` | 7.4 s | 6.9 s | -6.0% | 586 MB | 586 MB | -0.0% | ~ |
-| `MeshReconcile` | 7.4 s | 6.9 s | -6.5% | 588 MB | 587 MB | -0.1% | ~ |
-| `MeshTape` | 46.8 s | 46.0 s | -1.8% | 1381 MB | 1382 MB | +0.0% | ~ |
-| `PointCloud` | 7.5 s | 7.4 s | -1.5% | 587 MB | 588 MB | +0.0% | ~ |
-| `PointCloudBVHBuild` | 3.9 s | 4.0 s | +4.0% | 496 MB | 496 MB | +0.0% | ~ |
-| `PointCloudHashGridBuild` | 3.4 s | 3.4 s | +0.7% | 470 MB | 470 MB | +0.0% | ~ |
-| `Profiles` | 4.8 s | 4.8 s | +0.0% | 523 MB | 523 MB | -0.0% | ~ |
-| `QueryOrder` | 11.8 s | 11.3 s | -4.6% | 755 MB | 755 MB | +0.0% | ~ |
-| `Ray` | 40.6 s | 40.6 s | +0.1% | 1339 MB | 1338 MB | -0.0% | ~ |
-| `RayCSG` | 37.4 s | 35.8 s | -4.1% | 1271 MB | 1271 MB | +0.0% | ~ |
-| `RayCrossing` | 51.1 s | 49.5 s | -3.0% | 1525 MB | 1525 MB | +0.0% | ~ |
-| `RayParticles` | 54.8 s | 53.8 s | -1.7% | 1540 MB | 1541 MB | +0.0% | ~ |
-| `RayShell` | 43.0 s | 41.6 s | -3.2% | 1320 MB | 1320 MB | +0.0% | ~ |
-| `Regions` | 34.3 s | 33.0 s | -3.9% | 1298 MB | 1298 MB | -0.0% | ~ |
-| `Render` | 40.7 s | 40.4 s | -0.7% | 1321 MB | 1322 MB | +0.0% | ~ |
-| `RenderSection` | 33.0 s | 32.6 s | -1.1% | 1270 MB | 1270 MB | -0.0% | ~ |
-| `ShapeFamilies` | 9.1 s | 8.8 s | -2.9% | 584 MB | 584 MB | +0.0% | ~ |
-| `Shapes` | 9.0 s | 9.1 s | +1.6% | 587 MB | 587 MB | +0.0% | ~ |
-| `SphereCloudBVH` | 5.3 s | 5.0 s | -4.9% | 549 MB | 549 MB | +0.0% | ~ |
-| `SphereCloudRays` | 32.1 s | 31.5 s | -1.8% | 1296 MB | 1297 MB | +0.0% | ~ |
-| `SphereContacts` | 4.5 s | 4.4 s | -2.8% | 515 MB | 515 MB | +0.1% | ~ |
-| `SurfaceParts` | 46.4 s | 45.5 s | -2.0% | 1635 MB | 1635 MB | +0.0% | ~ |
-| `Tape` | 18.8 s | 18.6 s | -1.1% | 1006 MB | 1007 MB | +0.1% | ~ |
-| `TapeBVHUnion` | 16.9 s | 16.4 s | -3.2% | 886 MB | 886 MB | +0.0% | ~ |
-| `Weld` | 30.7 s | 30.1 s | -2.0% | 1280 MB | 1280 MB | +0.0% | ~ |
-| **all, in both** | 921.4 s | 896.7 s | -2.7% | 1635 MB | 1635 MB | +0.0% | ~ |
+| `BVH` | 9.7 s | 9.8 s | +0.7% | 634 MB | 634 MB | +0.0% | ~ |
+| `BVHRefit` | 4.4 s | 4.4 s | +0.3% | 531 MB | 531 MB | -0.0% | ~ |
+| `BVHUnion` | 19.2 s | 19.2 s | -0.1% | 973 MB | 974 MB | +0.1% | ~ |
+| `BVHUnionMixed` | 7.8 s | 7.8 s | -0.2% | 587 MB | 587 MB | +0.0% | ~ |
+| `ClosestPrimitive` | 31.9 s | 32.4 s | +1.5% | 1318 MB | 1318 MB | -0.0% | ~ |
+| `ClosestSurface` | 29.7 s | 30.3 s | +2.1% | 1323 MB | 1323 MB | +0.0% | ~ |
+| `ConnectedComponents` | 16.6 s | 16.6 s | -0.3% | 915 MB | 914 MB | -0.0% | ~ |
+| `Domain` | 19.5 s | 19.5 s | +0.2% | 1039 MB | 1039 MB | +0.0% | ~ |
+| `DomainObject` | 17.2 s | 17.4 s | +0.8% | 943 MB | 943 MB | -0.0% | ~ |
+| `EBGrid` | 14.5 s | 14.7 s | +1.5% | 829 MB | 830 MB | +0.1% | ~ |
+| `Fused` | 25.9 s | 26.3 s | +1.4% | 1291 MB | 1291 MB | -0.0% | ~ |
+| `LaunchTuning` | 40.7 s | 41.4 s | +1.8% | 1329 MB | 1329 MB | +0.0% | ~ |
+| `Mesh` | 15.6 s | 15.9 s | +1.9% | 833 MB | 832 MB | -0.1% | ~ |
+| `MeshCSG` | 43.1 s | 43.5 s | +0.8% | 1351 MB | 1351 MB | -0.0% | ~ |
+| `MeshClosestPoint` | 14.1 s | 14.2 s | +1.3% | 831 MB | 832 MB | +0.1% | ~ |
+| `MeshIngest` | 7.0 s | 7.2 s | +2.9% | 586 MB | 586 MB | +0.1% | ~ |
+| `MeshReconcile` | 7.0 s | 7.1 s | +1.5% | 588 MB | 587 MB | -0.1% | ~ |
+| `MeshTape` | 46.1 s | 46.5 s | +0.9% | 1382 MB | 1382 MB | +0.0% | ~ |
+| `PointCloud` | 7.4 s | 7.5 s | +1.1% | 587 MB | 587 MB | +0.1% | ~ |
+| `PointCloudBVHBuild` | 3.9 s | 3.9 s | -0.1% | 496 MB | 496 MB | +0.0% | ~ |
+| `PointCloudHashGridBuild` | 3.4 s | 3.3 s | -1.7% | 470 MB | 470 MB | -0.0% | ~ |
+| `Profiles` | 4.7 s | 4.9 s | +2.9% | 524 MB | 523 MB | -0.1% | ~ |
+| `QueryOrder` | 11.5 s | 11.6 s | +0.5% | 755 MB | 755 MB | +0.0% | ~ |
+| `Ray` | 39.7 s | 39.8 s | +0.3% | 1338 MB | 1338 MB | +0.0% | ~ |
+| `RayCSG` | 35.9 s | 36.0 s | +0.4% | 1271 MB | 1270 MB | -0.0% | ~ |
+| `RayCrossing` | 50.0 s | 49.9 s | -0.4% | 1525 MB | 1525 MB | -0.0% | ~ |
+| `RayParticles` | 53.6 s | 53.9 s | +0.6% | 1540 MB | 1540 MB | -0.0% | ~ |
+| `RayShell` | 41.7 s | 42.6 s | +2.1% | 1320 MB | 1320 MB | +0.0% | ~ |
+| `Regions` | 33.4 s | 33.5 s | +0.4% | 1298 MB | 1298 MB | +0.0% | ~ |
+| `Render` | 40.1 s | 40.5 s | +0.9% | 1322 MB | 1322 MB | -0.0% | ~ |
+| `RenderSection` | 32.7 s | 32.9 s | +0.5% | 1270 MB | 1270 MB | -0.0% | ~ |
+| `ShapeFamilies` | 8.7 s | 8.9 s | +2.4% | 584 MB | 584 MB | +0.0% | ~ |
+| `Shapes` | 9.0 s | 8.9 s | -0.1% | 587 MB | 586 MB | -0.1% | ~ |
+| `SphereCloudBVH` | 4.9 s | 5.0 s | +1.6% | 549 MB | 549 MB | +0.0% | ~ |
+| `SphereCloudRays` | 31.3 s | 31.6 s | +1.0% | 1296 MB | 1296 MB | -0.0% | ~ |
+| `SphereContacts` | 4.4 s | 4.6 s | +4.3% | 514 MB | 515 MB | +0.1% | ~ |
+| `SurfaceParts` | 45.7 s | 45.4 s | -0.6% | 1634 MB | 1634 MB | +0.0% | ~ |
+| `Tape` | 18.5 s | 18.3 s | -0.8% | 1006 MB | 1006 MB | +0.1% | ~ |
+| `TapeBVHUnion` | 16.4 s | 16.4 s | -0.2% | 885 MB | 885 MB | +0.0% | ~ |
+| `Weld` | 30.0 s | 29.9 s | -0.3% | 1280 MB | 1280 MB | +0.0% | ~ |
+| **all, in both** | 897.1 s | 903.7 s | +0.7% | 1634 MB | 1634 MB | +0.0% | ~ |
 
-
-The base's build was reused from the cache (the same code, compilers and settings); its build costs are those recorded when it was built.
 
 These probes compiled to the same code on both sides and were not run (376 cases): BVH (6), BVHRefit (2), BVHUnion (12), BVHUnionMixed (4), ClosestPrimitive (6), ClosestSurface (8), ConnectedComponents (4), Domain (6), DomainObject (8), EBGrid (12), Fused (10), Mesh (12), MeshCSG (12), MeshClosestPoint (8), MeshIngest (8), MeshReconcile (4), MeshTape (16), PointCloud (40), PointCloudBVHBuild (2), PointCloudHashGridBuild (2), Profiles (8), QueryOrder (6), Ray (14), RayCSG (10), RayCrossing (16), RayParticles (10), RayShell (6), Regions (12), Render (6), RenderSection (2), ShapeFamilies (24), Shapes (20), SphereCloudBVH (6), SphereCloudRays (6), SphereContacts (2), SurfaceParts (12), Tape (20), TapeBVHUnion (4), Weld (10)
 
@@ -98,21 +96,21 @@ These probes compiled to the same code on both sides and were not run (376 cases
 version: 3
 side: cuda
 verdict: green
-base: 4777681e
+base: f4362480
 base-fingerprint: 52fa21984eb26d39750fe500ad258131f8376a89
-head: 61da346f
+head: ab2802af
 head-fingerprint: f26c82a179fcfa59e37df47a7fff71461f9bb6d3
 cases: 0
 rounds: 2
 reps: 3
-date: 2026-12-08
+date: 2026-12-12
 -->
 
 ## Device comparison (CUDA): green
 
 **Accepted:** -
 
-`61da346f` against `4777681e` (4777681eaa4673b29fceb1a6b6eb65706cd9936e), 2026-12-08.
+`ab2802af` against `f4362480` (f4362480018496ef358f512191e9523c5537444d), 2026-12-12.
 
 ### Performance comparison
 
@@ -122,51 +120,51 @@ Every probe compiled to the same code on both sides; no case was run.
 
 Machine: 16 cores, 24 hardware threads, 63 GB. Compiled on hardware threads 0,2,4,6,8,10,12,14 (one per fast core), 8 at a time.
 
-Reported, not judged: these flags do not enter the verdict. CPU time of each compile (user and system, every process the compiler ran) and its peak memory; minor at 10% more, MAJOR at 25% (and at least 2 s or 100 MB). Total CPU 5938.5 s → 5948.7 s (+0.2%), the largest peak 6160 MB → 6160 MB; 0 unit(s) flagged.
+Reported, not judged: these flags do not enter the verdict. CPU time of each compile (user and system, every process the compiler ran) and its peak memory; minor at 10% more, MAJOR at 25% (and at least 2 s or 100 MB). Total CPU 5927.6 s → 5919.5 s (-0.1%), the largest peak 6160 MB → 6160 MB; 0 unit(s) flagged.
 
 | unit | CPU base | CPU head | change | peak base | peak head | change | flag |
 |---|---:|---:|---:|---:|---:|---:|---|
-| `BVH` | 13.9 s | 14.1 s | +1.5% | 659 MB | 658 MB | -0.0% | ~ |
-| `BVHRefit` | 7.5 s | 7.5 s | +0.6% | 566 MB | 566 MB | +0.0% | ~ |
-| `BVHUnion` | 26.0 s | 26.2 s | +1.0% | 1082 MB | 1082 MB | +0.0% | ~ |
-| `BVHUnionMixed` | 11.7 s | 11.8 s | +1.0% | 676 MB | 676 MB | +0.0% | ~ |
-| `ClosestPrimitive` | 112.9 s | 113.2 s | +0.2% | 1527 MB | 1527 MB | +0.0% | ~ |
-| `ClosestSurface` | 146.7 s | 145.5 s | -0.8% | 1415 MB | 1415 MB | +0.0% | ~ |
-| `ConnectedComponents` | 22.5 s | 22.9 s | +1.5% | 1084 MB | 1084 MB | +0.0% | ~ |
-| `Domain` | 56.6 s | 56.7 s | +0.2% | 1131 MB | 1131 MB | +0.0% | ~ |
-| `DomainObject` | 54.7 s | 54.9 s | +0.5% | 1092 MB | 1092 MB | +0.0% | ~ |
-| `EBGrid` | 20.3 s | 21.1 s | +3.5% | 806 MB | 806 MB | -0.0% | ~ |
-| `Fused` | 55.0 s | 55.7 s | +1.3% | 1312 MB | 1312 MB | -0.0% | ~ |
-| `LaunchTuning` | 531.6 s | 527.7 s | -0.7% | 3543 MB | 3542 MB | -0.0% | ~ |
-| `Mesh` | 22.6 s | 23.0 s | +1.5% | 864 MB | 864 MB | -0.0% | ~ |
-| `MeshCSG` | 409.7 s | 410.4 s | +0.2% | 5368 MB | 5368 MB | +0.0% | ~ |
-| `MeshClosestPoint` | 20.0 s | 20.3 s | +1.2% | 816 MB | 816 MB | -0.0% | ~ |
-| `MeshIngest` | 11.3 s | 11.2 s | -0.6% | 590 MB | 590 MB | +0.0% | ~ |
-| `MeshReconcile` | 11.0 s | 11.3 s | +1.9% | 568 MB | 568 MB | +0.0% | ~ |
-| `MeshTape` | 778.1 s | 781.2 s | +0.4% | 6160 MB | 6160 MB | +0.0% | ~ |
-| `PointCloud` | 13.4 s | 13.2 s | -1.1% | 620 MB | 620 MB | +0.0% | ~ |
-| `PointCloudBVHBuild` | 8.0 s | 8.0 s | -0.1% | 566 MB | 566 MB | +0.0% | ~ |
-| `PointCloudHashGridBuild` | 6.9 s | 7.2 s | +5.4% | 566 MB | 566 MB | +0.0% | ~ |
-| `Profiles` | 11.6 s | 11.9 s | +2.7% | 566 MB | 566 MB | +0.0% | ~ |
-| `QueryOrder` | 16.4 s | 16.4 s | -0.2% | 747 MB | 747 MB | -0.0% | ~ |
-| `Ray` | 190.0 s | 189.7 s | -0.2% | 3454 MB | 3454 MB | +0.0% | ~ |
-| `RayCSG` | 219.3 s | 219.0 s | -0.1% | 3641 MB | 3641 MB | -0.0% | ~ |
-| `RayCrossing` | 451.2 s | 455.4 s | +0.9% | 3722 MB | 3721 MB | -0.0% | ~ |
-| `RayParticles` | 525.2 s | 521.6 s | -0.7% | 5253 MB | 5252 MB | -0.0% | ~ |
-| `RayShell` | 323.0 s | 323.0 s | -0.0% | 5015 MB | 5014 MB | -0.0% | ~ |
-| `Regions` | 364.6 s | 366.4 s | +0.5% | 3852 MB | 3852 MB | -0.0% | ~ |
-| `Render` | 265.4 s | 266.4 s | +0.4% | 5175 MB | 5175 MB | +0.0% | ~ |
-| `RenderSection` | 284.2 s | 287.9 s | +1.3% | 5708 MB | 5708 MB | -0.0% | ~ |
-| `ShapeFamilies` | 25.2 s | 24.8 s | -1.6% | 628 MB | 628 MB | +0.0% | ~ |
-| `Shapes` | 24.5 s | 24.7 s | +0.8% | 641 MB | 641 MB | +0.0% | ~ |
-| `SphereCloudBVH` | 9.6 s | 9.3 s | -3.0% | 566 MB | 566 MB | +0.0% | ~ |
-| `SphereCloudRays` | 178.2 s | 178.5 s | +0.2% | 3695 MB | 3694 MB | -0.0% | ~ |
-| `SphereContacts` | 8.8 s | 9.1 s | +2.9% | 566 MB | 566 MB | +0.0% | ~ |
-| `SurfaceParts` | 375.7 s | 376.9 s | +0.3% | 3985 MB | 3985 MB | -0.0% | ~ |
-| `Tape` | 62.3 s | 61.8 s | -0.9% | 1126 MB | 1126 MB | -0.0% | ~ |
-| `TapeBVHUnion` | 44.0 s | 44.1 s | +0.2% | 1066 MB | 1066 MB | -0.0% | ~ |
-| `Weld` | 218.8 s | 218.7 s | -0.1% | 3898 MB | 3898 MB | +0.0% | ~ |
-| **all, in both** | 5938.5 s | 5948.7 s | +0.2% | 6160 MB | 6160 MB | +0.0% | ~ |
+| `BVH` | 14.0 s | 14.0 s | +0.2% | 659 MB | 659 MB | +0.0% | ~ |
+| `BVHRefit` | 7.6 s | 7.5 s | -1.0% | 566 MB | 566 MB | +0.0% | ~ |
+| `BVHUnion` | 26.4 s | 26.2 s | -0.7% | 1082 MB | 1082 MB | -0.0% | ~ |
+| `BVHUnionMixed` | 11.7 s | 11.7 s | -0.1% | 676 MB | 676 MB | +0.0% | ~ |
+| `ClosestPrimitive` | 113.6 s | 113.4 s | -0.2% | 1526 MB | 1526 MB | -0.0% | ~ |
+| `ClosestSurface` | 145.7 s | 146.2 s | +0.4% | 1414 MB | 1414 MB | -0.0% | ~ |
+| `ConnectedComponents` | 22.9 s | 23.0 s | +0.4% | 1084 MB | 1083 MB | -0.0% | ~ |
+| `Domain` | 56.7 s | 56.4 s | -0.7% | 1131 MB | 1131 MB | +0.0% | ~ |
+| `DomainObject` | 54.8 s | 54.9 s | +0.2% | 1092 MB | 1092 MB | +0.0% | ~ |
+| `EBGrid` | 20.5 s | 20.6 s | +0.4% | 806 MB | 806 MB | +0.1% | ~ |
+| `Fused` | 54.7 s | 55.1 s | +0.7% | 1312 MB | 1312 MB | +0.0% | ~ |
+| `LaunchTuning` | 524.6 s | 524.9 s | +0.0% | 3542 MB | 3542 MB | +0.0% | ~ |
+| `Mesh` | 22.7 s | 23.0 s | +1.2% | 864 MB | 863 MB | -0.1% | ~ |
+| `MeshCSG` | 408.9 s | 407.5 s | -0.3% | 5368 MB | 5368 MB | +0.0% | ~ |
+| `MeshClosestPoint` | 20.0 s | 20.0 s | -0.4% | 816 MB | 816 MB | -0.0% | ~ |
+| `MeshIngest` | 11.5 s | 11.4 s | -0.3% | 590 MB | 590 MB | +0.0% | ~ |
+| `MeshReconcile` | 11.2 s | 11.2 s | +0.0% | 568 MB | 568 MB | -0.0% | ~ |
+| `MeshTape` | 778.2 s | 776.8 s | -0.2% | 6160 MB | 6160 MB | -0.0% | ~ |
+| `PointCloud` | 13.2 s | 13.6 s | +2.7% | 620 MB | 620 MB | -0.0% | ~ |
+| `PointCloudBVHBuild` | 7.9 s | 7.9 s | +0.3% | 566 MB | 566 MB | +0.0% | ~ |
+| `PointCloudHashGridBuild` | 7.0 s | 7.0 s | +0.1% | 566 MB | 566 MB | +0.0% | ~ |
+| `Profiles` | 11.7 s | 11.5 s | -1.3% | 566 MB | 566 MB | +0.0% | ~ |
+| `QueryOrder` | 16.6 s | 16.9 s | +1.9% | 747 MB | 747 MB | -0.0% | ~ |
+| `Ray` | 190.5 s | 189.1 s | -0.7% | 3454 MB | 3454 MB | -0.0% | ~ |
+| `RayCSG` | 218.5 s | 217.8 s | -0.3% | 3641 MB | 3641 MB | +0.0% | ~ |
+| `RayCrossing` | 453.6 s | 452.5 s | -0.3% | 3721 MB | 3722 MB | +0.0% | ~ |
+| `RayParticles` | 521.1 s | 519.9 s | -0.2% | 5252 MB | 5252 MB | +0.0% | ~ |
+| `RayShell` | 320.9 s | 321.4 s | +0.2% | 5014 MB | 5014 MB | -0.0% | ~ |
+| `Regions` | 363.5 s | 364.3 s | +0.2% | 3851 MB | 3852 MB | +0.0% | ~ |
+| `Render` | 266.1 s | 265.8 s | -0.1% | 5174 MB | 5175 MB | +0.0% | ~ |
+| `RenderSection` | 286.1 s | 284.8 s | -0.5% | 5708 MB | 5708 MB | -0.0% | ~ |
+| `ShapeFamilies` | 25.3 s | 25.4 s | +0.3% | 627 MB | 628 MB | +0.0% | ~ |
+| `Shapes` | 24.4 s | 24.3 s | -0.3% | 641 MB | 641 MB | +0.0% | ~ |
+| `SphereCloudBVH` | 9.6 s | 9.6 s | -0.4% | 566 MB | 566 MB | +0.0% | ~ |
+| `SphereCloudRays` | 177.9 s | 176.8 s | -0.6% | 3695 MB | 3695 MB | +0.0% | ~ |
+| `SphereContacts` | 9.0 s | 8.9 s | -0.9% | 566 MB | 566 MB | +0.0% | ~ |
+| `SurfaceParts` | 374.9 s | 374.4 s | -0.2% | 3984 MB | 3984 MB | +0.0% | ~ |
+| `Tape` | 62.0 s | 61.9 s | -0.1% | 1126 MB | 1125 MB | -0.0% | ~ |
+| `TapeBVHUnion` | 44.1 s | 44.1 s | +0.2% | 1065 MB | 1066 MB | +0.0% | ~ |
+| `Weld` | 218.0 s | 217.9 s | -0.0% | 3898 MB | 3898 MB | +0.0% | ~ |
+| **all, in both** | 5927.6 s | 5919.5 s | -0.1% | 6160 MB | 6160 MB | -0.0% | ~ |
 
 Device kernels: 246 in both, 0 changed (0 flagged: registers changed, spills grew, or the stack grew by more than 10% and 256 bytes), 0 new, 0 gone. Spills are bytes stored/loaded per thread.
 
