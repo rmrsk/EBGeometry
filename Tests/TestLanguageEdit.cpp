@@ -554,3 +554,350 @@ object cylinder((0, 0, 0), (0, flange_t, 0), flange_r).translate((0, flange_t, 0
                Catch::Matchers::ContainsSubstring("overlay(weld = weld_gap)"));
   }
 }
+
+TEMPLATE_TEST_CASE("LanguageEdit: a param edited in its group, moved to another, and refused where it would be read "
+                   "before it is defined",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string text  = R"(ebg 1
+
+# Flange
+param flange_r = 1.2   # outer radius
+param flange_t = 0.3
+
+# Bolt
+param bolt_r = flange_r / 4
+
+object cylinder((0, 0, 0), (0, flange_t, 0), flange_r)
+)";
+  const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+  // Its value, name and description where it is, the name changed where it is read.
+  {
+    const auto result = Language::editParam(model, "flange_r", "outer", "1.5", "Flange", "the rim");
+
+    REQUIRE(result.m_refusal.empty());
+    CHECK(appliedAndRead<T>(text, result.m_edits) == R"(ebg 1
+
+# Flange
+param outer = 1.5  # the rim
+param flange_t = 0.3
+
+# Bolt
+param bolt_r = outer / 4
+
+object cylinder((0, 0, 0), (0, flange_t, 0), outer)
+)");
+  }
+
+  // Into another group: at its end; the block it leaves empty goes with its heading.
+  {
+    const auto result = Language::editParam(model, "bolt_r", "bolt_r", "flange_r / 4", "Flange", "");
+
+    REQUIRE(result.m_refusal.empty());
+    CHECK(appliedAndRead<T>(text, result.m_edits) == R"(ebg 1
+
+# Flange
+param flange_r = 1.2   # outer radius
+param flange_t = 0.3
+param bolt_r = flange_r / 4
+
+object cylinder((0, 0, 0), (0, flange_t, 0), flange_r)
+)");
+  }
+
+  // Into a new group: a block of its own after the last param.
+  {
+    const auto result = Language::editParam(model, "flange_t", "flange_t", "0.3", "Plate", "");
+
+    REQUIRE(result.m_refusal.empty());
+    CHECK_THAT(appliedAndRead<T>(text, result.m_edits),
+               Catch::Matchers::ContainsSubstring("param bolt_r = flange_r / 4\n\n# Plate\nparam flange_t = 0.3\n"));
+  }
+
+  // Refused: read before it is defined, reading itself, a name taken, a line break.
+  CHECK_THAT(Language::moveParam(model, "flange_r", "Bolt", "").m_refusal,
+             Catch::Matchers::ContainsSubstring("read before it is defined"));
+  CHECK_THAT(Language::editParam(model, "flange_t", "flange_t", "flange_t * 2", "Flange", "").m_refusal,
+             Catch::Matchers::ContainsSubstring("read itself"));
+  CHECK_THAT(Language::editParam(model, "flange_t", "flange_t", "bolt_r", "Flange", "").m_refusal,
+             Catch::Matchers::ContainsSubstring("defined after it"));
+  CHECK_FALSE(Language::editParam(model, "flange_t", "bolt_r", "0.3", "Flange", "").m_refusal.empty());
+  CHECK_FALSE(Language::editParam(model, "flange_t", "flange_t", "0.3", "Two\nlines", "").m_refusal.empty());
+  CHECK_FALSE(Language::editParam(model, "nothing", "nothing", "1", "", "").m_refusal.empty());
+
+  // Moved before another param of its group; nothing when it is there already.
+  {
+    const auto result = Language::moveParam(model, "flange_t", "Flange", "flange_r");
+
+    REQUIRE(result.m_refusal.empty());
+    CHECK_THAT(appliedAndRead<T>(text, result.m_edits),
+               Catch::Matchers::ContainsSubstring(
+                 "# Flange\nparam flange_t = 0.3\nparam flange_r = 1.2   # outer radius\n\n# Bolt"));
+    CHECK(Language::moveParam(model, "flange_t", "Flange", "").m_edits.empty());
+    CHECK(Language::moveParam(model, "flange_r", "Flange", "flange_t").m_edits.empty());
+    CHECK_FALSE(Language::moveParam(model, "flange_t", "Flange", "bolt_r").m_refusal.empty());
+  }
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: params tidied into a block per group, after the groups they read",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string text  = R"(ebg 1
+
+# Sizes
+param r = 1
+
+param free = 2
+
+# A note on the holes.
+param hole = r / 2   # the hole
+
+# Sizes
+param h = 3
+
+object cylinder((0, 0, 0), (0, h, 0), r + free + hole)
+)";
+  const auto        model = Language::parse<T>(text, "test.ebg", pool);
+  const auto        tidy  = Language::tidyParams(model);
+
+  REQUIRE(tidy.m_refusal.empty());
+
+  const std::string tidied = appliedAndRead<T>(text, tidy.m_edits);
+
+  CHECK(tidied == R"(ebg 1
+
+# Sizes
+param r = 1
+param h = 3
+
+param free = 2
+
+# A note on the holes.
+param hole = r / 2   # the hole
+
+object cylinder((0, 0, 0), (0, h, 0), r + free + hole)
+)");
+
+  // Tidy already: nothing.
+  CHECK(Language::tidyParams(Language::parse<T>(tidied, "test.ebg", pool)).m_edits.empty());
+
+  // A group reading a later group's param goes after it; two reading each other's are refused.
+  {
+    const std::string later =
+      "ebg 1\n\n# A\nparam a = 1\n\n# B\nparam b = a * 2\n\n# A\nparam c = b\n\nobject sphere((0, 0, 0), c)\n";
+    const auto read = Language::parse<T>(later, "test.ebg", pool);
+
+    CHECK_FALSE(Language::tidyParams(read).m_refusal.empty());
+  }
+  {
+    const std::string later = "ebg 1\n\n# B\nparam b = 1\n\n# A\nparam a = b * 2\n\n# B\nparam d = 1\n\nobject "
+                              "sphere((0, 0, 0), a + d)\n";
+    const auto        read  = Language::parse<T>(later, "test.ebg", pool);
+    const auto        moved = Language::tidyParams(read);
+
+    REQUIRE(moved.m_refusal.empty());
+    CHECK_THAT(appliedAndRead<T>(later, moved.m_edits),
+               Catch::Matchers::ContainsSubstring("# B\nparam b = 1\nparam d = 1\n\n# A\nparam a = b * 2\n\nobject"));
+  }
+
+  // Params right under the version line: it stays the first line.
+  {
+    const std::string tight =
+      "ebg 1\nparam a = 1\n\n# G\nparam b = 2\n\nparam c = 3\n\nobject sphere((0, 0, 0), a + b + c)\n";
+    const auto read = Language::parse<T>(tight, "test.ebg", pool);
+    const auto tidy = Language::tidyParams(read);
+
+    REQUIRE(tidy.m_refusal.empty());
+
+    const std::string after = appliedAndRead<T>(tight, tidy.m_edits);
+
+    CHECK(after.rfind("ebg 1\n", 0) == 0);
+    CHECK_THAT(after, Catch::Matchers::ContainsSubstring("# G\nparam b = 2"));
+  }
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: parts added, listed, and combined with nodes of the object",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string text  = "ebg 1\nbody = box((0, 0, 0), (2, 2, 2))\nobject body\n";
+  const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+  // A part: a value the object does not use.
+  const std::string withPart = appliedAndRead<T>(text, one(Language::addValue(model, "sphere((2, 2, 2), 1)", "ball")));
+
+  CHECK(withPart == "ebg 1\nbody = box((0, 0, 0), (2, 2, 2))\nball = sphere((2, 2, 2), 1)\nobject body\n");
+  CHECK_FALSE(Language::addValue(model, "sphere((2, 2, 2), 1)", "body").has_value());
+
+  const auto parts = Language::parse<T>(withPart, "test.ebg", pool);
+
+  CHECK(Language::unusedValues(parts) == std::vector<std::string>{"ball"});
+  CHECK(Language::unusedValues(model).empty());
+
+  // The object and a part: the object becomes the combination; named, it is a value.
+  CHECK(appliedAndRead<T>(withPart, Language::combine(parts, {0}, {"ball"}, "union", "", {}).m_edits) ==
+        "ebg 1\nbody = box((0, 0, 0), (2, 2, 2))\nball = sphere((2, 2, 2), 1)\nobject union(body, ball)\n");
+  CHECK(appliedAndRead<T>(withPart, Language::combine(parts, {0}, {"ball"}, "difference", "cut", {}).m_edits) ==
+        "ebg 1\nbody = box((0, 0, 0), (2, 2, 2))\nball = sphere((2, 2, 2), 1)\ncut = difference(body, ball)\nobject "
+        "cut\n");
+
+  // Parts only: a new value, named after the operation when no name is given.
+  CHECK(appliedAndRead<T>(withPart, Language::combine(parts, {}, {"body", "ball"}, "intersection", "", {}).m_edits) ==
+        "ebg 1\nbody = box((0, 0, 0), (2, 2, 2))\nball = sphere((2, 2, 2), 1)\nintersection1 = intersection(body, "
+        "ball)\nobject body\n");
+
+  // Refused: one shape, not a combination, not a part, a name taken.
+  CHECK_FALSE(Language::combine(parts, {0}, {}, "union", "", {}).m_refusal.empty());
+  CHECK_FALSE(Language::combine(parts, {0}, {"ball"}, "translate", "", {}).m_refusal.empty());
+  CHECK_FALSE(Language::combine(parts, {0}, {"nothing"}, "union", "", {}).m_refusal.empty());
+  CHECK_FALSE(Language::combine(parts, {0}, {"ball"}, "union", "body", {}).m_refusal.empty());
+
+  // Two operands of a union: the first becomes the combination, the other leaves; a union left with one becomes it.
+  {
+    const std::string three =
+      "ebg 1\nobject union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)), sphere((3, 0, 0), 1))\n";
+    const auto m = Language::parse<T>(three, "test.ebg", pool);
+
+    CHECK(
+      appliedAndRead<T>(
+        three,
+        Language::combine(m, {leafNode(m, 0), leafNode(m, 2)}, {}, "smooth_union", "", {{"smooth", "0.2"}}).m_edits) ==
+      "ebg 1\nobject union(smooth_union(sphere((0, 0, 0), 1), sphere((3, 0, 0), 1), smooth = 0.2), box((0, 0, 0), "
+      "(1, 1, 1)))\n");
+
+    const std::string two = "ebg 1\nobject union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)))\n";
+    const auto        m2  = Language::parse<T>(two, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(
+            two, Language::combine(m2, {leafNode(m2, 1), leafNode(m2, 0)}, {}, "difference", "", {}).m_edits) ==
+          "ebg 1\nobject difference(box((0, 0, 0), (1, 1, 1)), sphere((0, 0, 0), 1))\n");
+
+    // A node under another one given.
+    CHECK_FALSE(Language::combine(m2, {0, leafNode(m2, 0)}, {}, "union", "", {}).m_refusal.empty());
+  }
+}
+
+TEMPLATE_TEST_CASE("LanguageEdit: nodes reordered, moved between combinations and overlays, and refused moves",
+                   "[LanguageEdit]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  {
+    const std::string text  = "ebg 1\nb = box((0, 0, 0), (1, 1, 1))\nobject union(sphere((0, 0, 0), 1), b, "
+                              "intersection(sphere((5, 0, 0), 1), box((4, 0, 0), (6, 1, 1))))\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    const uint32_t ball   = leafNode(model, 0);
+    const uint32_t named  = leafNode(model, 1);
+    const uint32_t inner  = parentOf(model, leafNode(model, 2));
+    const uint32_t corner = leafNode(model, 3);
+
+    // Reordered within its union; back where it is, nothing.
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, ball, 0, 2).m_edits) ==
+          "ebg 1\nb = box((0, 0, 0), (1, 1, 1))\nobject union(b, intersection(sphere((5, 0, 0), 1), box((4, 0, 0), (6, "
+          "1, 1))), sphere((0, 0, 0), 1))\n");
+    CHECK(Language::moveNode(model, ball, 0, 0).m_edits.empty());
+
+    // A named value moves its name, into the intersection.
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, named, inner, 99).m_edits) ==
+          "ebg 1\nb = box((0, 0, 0), (1, 1, 1))\nobject union(sphere((0, 0, 0), 1), intersection(sphere((5, 0, 0), 1), "
+          "box((4, 0, 0), (6, 1, 1)), b))\n");
+
+    // Out of the intersection, which is left with one shape and becomes it.
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, corner, 0, 0).m_edits) ==
+          "ebg 1\nb = box((0, 0, 0), (1, 1, 1))\nobject union(box((4, 0, 0), (6, 1, 1)), sphere((0, 0, 0), 1), b, "
+          "sphere((5, 0, 0), 1))\n");
+
+    // Refused: the object, into itself, into a shape.
+    CHECK_FALSE(Language::moveNode(model, 0, 0, 0).m_refusal.empty());
+    CHECK_FALSE(Language::moveNode(model, inner, inner, 0).m_refusal.empty());
+    CHECK_FALSE(Language::moveNode(model, ball, named, 0).m_refusal.empty());
+  }
+  {
+    // Reordered, each operand keeps its comments: the lines above it and the one ending its line.
+    const std::string text  = "ebg 1\nobject union(\n  # first\n  sphere((0, 0, 0), 1),  # A\n  box((2, 0, 0), (3, 1, "
+                              "1)),  # B\n  sphere((5, 0, 0), 1)  # C\n)\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 0), 0, 2).m_edits) ==
+          "ebg 1\nobject union(\n  box((2, 0, 0), (3, 1, 1)),  # B\n  sphere((5, 0, 0), 1),  # C\n  # first\n  "
+          "sphere((0, 0, 0), 1)  # A\n)\n");
+  }
+  {
+    // A keyed argument written between the operands is written once, after them.
+    const std::string text  = "ebg 1\nobject smooth_union(sphere((0, 0, 0), 1), smooth = 0.1, sphere((3, 0, 0), 1), "
+                              "sphere((6, 0, 0), 1))\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 2), 0, 0).m_edits) ==
+          "ebg 1\nobject smooth_union(sphere((6, 0, 0), 1), sphere((0, 0, 0), 1), sphere((3, 0, 0), 1), smooth = "
+          "0.1)\n");
+  }
+  {
+    const std::string text  = "ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((0, 0, 0), 1), sphere((2, 0, "
+                              "0), 1))\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK_FALSE(Language::moveNode(model, leafNode(model, 0), 0, 2).m_refusal.empty());
+    CHECK_FALSE(Language::moveNode(model, leafNode(model, 2), 0, 0).m_refusal.empty());
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 2), 0, 1).m_edits) ==
+          "ebg 1\nobject difference(box((0, 0, 0), (2, 2, 2)), sphere((2, 0, 0), 1), sphere((0, 0, 0), 1))\n");
+  }
+  {
+    const std::string text  = "ebg 1\nwheel = sphere((0, 0, 0), 1)\nobject overlay {\n  region a = union(wheel, "
+                              "box((3, 0, 0), (4, 1, 1)))\n  region b = sphere((9, 0, 0), 1)\n}\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    // Into the overlay: a region named after its value; out of it, a region's shape.
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 0), 0, 99).m_edits) ==
+          "ebg 1\nwheel = sphere((0, 0, 0), 1)\nobject overlay {\n  region a = box((3, 0, 0), (4, 1, 1))\n  region b = "
+          "sphere((9, 0, 0), 1)\n  region wheel = wheel\n}\n");
+    CHECK(appliedAndRead<T>(
+            text, Language::moveNode(model, leafNode(model, 2), parentOf(model, leafNode(model, 0)), 0).m_edits) ==
+          "ebg 1\nwheel = sphere((0, 0, 0), 1)\nobject overlay {\n  region a = union(sphere((9, 0, 0), 1), wheel, "
+          "box((3, 0, 0), (4, 1, 1)))\n}\n");
+
+    // Regions reordered.
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 2), 0, 0).m_edits) ==
+          "ebg 1\nwheel = sphere((0, 0, 0), 1)\nobject overlay {\n  region b = sphere((9, 0, 0), 1)\n  region a = "
+          "union(wheel, box((3, 0, 0), (4, 1, 1)))\n}\n");
+  }
+  {
+    // Regions reordered with their comments.
+    const std::string text = "ebg 1\nobject overlay {\n  # the first\n  region a = sphere((0, 0, 0), 1)  # A\n  region "
+                             "b = sphere((3, 0, 0), 1)  # B\n}\n";
+    const auto        model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK(appliedAndRead<T>(text, Language::moveNode(model, leafNode(model, 1), 0, 0).m_edits) ==
+          "ebg 1\nobject overlay {\n  region b = sphere((3, 0, 0), 1)  # B\n  # the first\n  region a = sphere((0, 0, "
+          "0), 1)  # A\n}\n");
+  }
+  {
+    // A value used where it is not yet defined.
+    const std::string text =
+      "ebg 1\nu = union(sphere((0, 0, 0), 1), box((0, 0, 0), (1, 1, 1)))\nlate = sphere((5, 0, 0), 1)\nobject union(u, "
+      "late)\n";
+    const auto model = Language::parse<T>(text, "test.ebg", pool);
+
+    CHECK_THAT(Language::moveNode(model, leafNode(model, 2), parentOf(model, leafNode(model, 0)), 0).m_refusal,
+               Catch::Matchers::ContainsSubstring("used before it is defined"));
+  }
+}
