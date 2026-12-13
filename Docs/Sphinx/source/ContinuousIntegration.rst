@@ -132,7 +132,7 @@ only lane that compiles the viewer window (:ref:`Sec:ConfigViewer`). It builds a
 tests (``TestRender``, ``TestRenderShading`` and ``TestRenderDevice``), builds every example that calls
 ``Render::view()`` and runs them without a display, where ``view()`` returns at once, and builds them again
 with ``make VIEWER=SDL2``. It builds ``ebgstudio``, whose window (its panels and modes) compiles only with SDL2,
-with GCC and again with Clang, both with ``-Werror``.
+with GCC and again with Clang (a Release build), both with the test builds' warnings as errors.
 
 Performance-smoke
 ~~~~~~~~~~~~~~~~~
@@ -195,7 +195,7 @@ On an aarch64 runner (``ubuntu-24.04-arm``, the system GCC), builds and runs the
 ``debug`` preset, then the unit tests and every example with the ``release-test`` preset, both with
 ``-DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON``. Both builds take the NEON code paths, which every aarch64
 compiler enables; the release build checks that ``EBGEOMETRY_SIMD`` defaulted to ``neon``. It then installs
-SDL2 and builds ``ebgstudio`` with its window (``-Werror``). It is the only lane on that processor, so it runs
+SDL2 and builds ``ebgstudio`` with its window (a Release build, with the test builds' warnings as errors). It is the only lane on that processor, so it runs
 in both tiers and is the one test of the NEON paths.
 
 Sanitizers

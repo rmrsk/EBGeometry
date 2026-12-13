@@ -372,10 +372,13 @@ jobs:
         uses: ./.github/actions/apt-install
         with:
           packages: clang-18 libstdc++-14-dev
+      # Without the tests, ebgstudio's own warnings are -Wall -Wextra only, so the flags add the rest of the test
+      # builds' set; Release, so that the warnings only the optimizer finds are seen too.
       - name: Build ebgstudio with its window with Clang
         run: |
-          cmake -S . -B build/studio-clang -DCMAKE_CXX_COMPILER=clang++-18 -DEBGEOMETRY_VIEWER=SDL2 \
-            -DEBGEOMETRY_BUILD_TESTS=OFF -DEBGEOMETRY_BUILD_STUDIO=ON -DCMAKE_CXX_FLAGS=-Werror
+          cmake -S . -B build/studio-clang -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release \
+            -DEBGEOMETRY_VIEWER=SDL2 -DEBGEOMETRY_BUILD_TESTS=OFF -DEBGEOMETRY_BUILD_STUDIO=ON \
+            -DCMAKE_CXX_FLAGS="-Wpedantic -Wdouble-promotion -Werror"
           cmake --build build/studio-clang --parallel $(nproc) --target ebgstudio
 
   # The performance probes (Performance/): built and run at their small --smoke sizes on every event,
@@ -609,10 +612,12 @@ jobs:
         run: |
           APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60"
           sudo apt-get $APT update && sudo apt-get $APT install -y libsdl2-dev
+      # The flags and the build type as in the Viewer-SDL2 lane's Clang build.
       - name: Build ebgstudio with its window
         run: |
-          cmake -S . -B build/studio-window -DEBGEOMETRY_VIEWER=SDL2 -DEBGEOMETRY_BUILD_TESTS=OFF \
-            -DEBGEOMETRY_BUILD_STUDIO=ON -DCMAKE_CXX_FLAGS=-Werror
+          cmake -S . -B build/studio-window -DCMAKE_BUILD_TYPE=Release -DEBGEOMETRY_VIEWER=SDL2 \
+            -DEBGEOMETRY_BUILD_TESTS=OFF -DEBGEOMETRY_BUILD_STUDIO=ON \
+            -DCMAKE_CXX_FLAGS="-Wpedantic -Wdouble-promotion -Werror"
           cmake --build build/studio-window --parallel $(nproc) --target ebgstudio
 
   Sanitizers:
