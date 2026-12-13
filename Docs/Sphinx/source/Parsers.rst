@@ -301,7 +301,8 @@ Reading spheres
 A cloud of spheres (see :ref:`Sec:SphereCloudBVH`), particles from a particle code say, is read from a text file
 with one sphere per line: its center's :math:`x`, :math:`y` and :math:`z`, then its radius. The numbers are
 separated by whitespace or commas, so a CSV file reads too; a line may be blank or a comment (from ``#`` to the end
-of the line), and a first line with no number in it is a header and is skipped (a CSV's ``x,y,z,r``):
+of the line), and a first line with no word written as a number in it is a header and is skipped (a CSV's
+``x,y,z,r``; a first line of ``nan`` or ``inf`` is a sphere, and an error):
 
 .. code-block:: text
 

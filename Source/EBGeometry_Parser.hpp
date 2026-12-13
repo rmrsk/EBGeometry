@@ -452,8 +452,8 @@ readIntoTriangles(const std::vector<std::string>& a_files, const OnDefect a_onDe
 /**
  * @brief Read spheres from a text file: one per line, its center's x, y and z, then its radius.
  * @details The numbers are separated by whitespace or commas, so a CSV file reads too. A line is blank, a comment
- * (from # to the end of the line), or one sphere. A first line with no number in it is a header and is skipped (a
- * CSV's "x,y,z,r"). The spheres keep the file's order: sphere i is the file's i-th, which is its cloud index.
+ * (from # to the end of the line), or one sphere. A first line with no word written as a number in it (a digit or a
+ * point after an optional sign, nan, inf or infinity) is a header and is skipped (a CSV's "x,y,z,r"). The spheres keep the file's order: sphere i is the file's i-th, which is its cloud index.
  * @tparam T Floating-point precision.
  * @param[in] a_filename The file.
  * @return The spheres.

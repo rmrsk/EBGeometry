@@ -13,6 +13,7 @@
 
 // Std includes
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -2419,6 +2420,25 @@ Parser::readSpheres(const std::string& a_filename)
     return (word >> a_value) && (word >> std::ws).eof();
   };
 
+  // Whether a word is written as a number, read or not: a digit or a point after an optional sign, or nan, inf or
+  // infinity in any case. Only a first line with no such word is a header, so that a first sphere of "nan" or
+  // "1e999" is reported like any other line's.
+  const auto numeric = [](const std::string& a_word) -> bool {
+    const size_t start = (a_word[0] == '+' || a_word[0] == '-') ? 1 : 0;
+
+    if (start < a_word.size() && (std::isdigit(static_cast<unsigned char>(a_word[start])) || a_word[start] == '.')) {
+      return true;
+    }
+
+    std::string rest = a_word.substr(start);
+
+    for (char& c : rest) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+
+    return rest == "nan" || rest == "inf" || rest == "infinity";
+  };
+
   std::vector<SphereCloud::Sphere<T>> spheres;
 
   std::string line;
@@ -2455,9 +2475,12 @@ Parser::readSpheres(const std::string& a_filename)
     double values[4] = {0.0, 0.0, 0.0, 0.0};
     size_t numbers   = 0;
     size_t bad       = words.size();
+    bool   header    = first;
 
     for (size_t i = 0; i < words.size(); i++) {
       double value = 0.0;
+
+      header = header && !numeric(words[i]);
 
       if (number(words[i], value)) {
         if (numbers < 4) {
@@ -2471,8 +2494,8 @@ Parser::readSpheres(const std::string& a_filename)
       }
     }
 
-    // A first line with no number at all is a header (a CSV's column names).
-    if (first && numbers == 0) {
+    // A first line with no word written as a number is a header (a CSV's column names).
+    if (header) {
       continue;
     }
 
