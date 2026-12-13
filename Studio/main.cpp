@@ -612,9 +612,50 @@ params(const Options& a_options, Pool& a_pool)
   return 0;
 }
 
+// Whether a box is bounded: not empty, and with a finite diagonal (a shape unbounded along a direction, a complement or
+// a plane, has the largest number there, finite itself).
+bool
+isBounded(const BoundingVolumes::AABBT<T>& a_box)
+{
+  const Vec3T<T> lo = a_box.getLowCorner();
+  const Vec3T<T> hi = a_box.getHighCorner();
+
+  return lo[0] <= hi[0] && lo[1] <= hi[1] && lo[2] <= hi[2] && std::isfinite(double((hi - lo).length()));
+}
+
+// The box the camera frames and the floor goes under, for an object unbounded along a direction: its bounded regions'
+// boxes together (empty when it has none). A bounded object needs none: its own box is.
+BoundingVolumes::AABBT<T>
+boundedPart(const Expr<T>& a_object, const BoundingVolumes::AABBT<T>& a_whole)
+{
+  BoundingVolumes::AABBT<T> part;
+
+  if (isBounded(a_whole)) {
+    return part;
+  }
+
+  for (const auto& box : Render::ViewerDetail::regionBoxes(a_object)) {
+    const BoundingVolumes::AABBT<T> one(box.m_lo, box.m_hi);
+
+    if (box.m_some && isBounded(one)) {
+      Vec3T<T> lo = part.getLowCorner();
+      Vec3T<T> hi = part.getHighCorner();
+
+      for (int k = 0; k < 3; k++) {
+        lo[k] = std::min(lo[k], box.m_lo[k]);
+        hi[k] = std::max(hi[k], box.m_hi[k]);
+      }
+
+      part = BoundingVolumes::AABBT<T>(lo, hi);
+    }
+  }
+
+  return part;
+}
+
 // A camera backed off along its line of sight, its target and direction kept, until the whole of a box is in view
-// (with a margin); a camera that sees it already, and a box that is not bounded, leave it as it is. The frame is
-// taken as at least as wide as it is tall, so the vertical field of view decides.
+// (with a margin); a camera that sees it already, and a box that is not bounded (or whose diagonal overflows), leave
+// it as it is. The frame is taken as at least as wide as it is tall, so the vertical field of view decides.
 template <class T, class Box>
 Render::Camera<T>
 seeingAll(Render::Camera<T> a_camera, const Box& a_box)
@@ -626,6 +667,12 @@ seeingAll(Render::Camera<T> a_camera, const Box& a_box)
     if (!std::isfinite(double(lo[k])) || !std::isfinite(double(hi[k])) || lo[k] > hi[k]) {
       return a_camera;
     }
+  }
+
+  // A shape unbounded along a direction (a complement, a plane) has the largest number there, finite, but its diagonal
+  // is not.
+  if (!std::isfinite(double((hi - lo).length()))) {
+    return a_camera;
   }
 
   Vec3T<T> forward = a_camera.m_target - a_camera.eye();
@@ -653,26 +700,33 @@ seeingAll(Render::Camera<T> a_camera, const Box& a_box)
     needed = std::max(needed, a_camera.m_orthographic ? lateral / tanHalf : lateral / tanHalf - dot(q, forward));
   }
 
-  a_camera.m_distance = std::max(a_camera.m_distance, needed);
+  if (std::isfinite(double(needed))) {
+    a_camera.m_distance = std::max(a_camera.m_distance, needed);
+  }
 
   return a_camera;
 }
 
-// The camera and settings a model's view block gives, over the viewer's defaults: regions colored by material.
+// The camera and settings a model's view block gives, over the viewer's defaults: regions colored by material, and the
+// camera fitted to the shape, or to its bounded part (a_part, see boundedPart()) when it has no bounds of its own.
 template <class S>
 void
-viewOf(const Language::Model<T>& a_model,
-       const S&                  a_shape,
-       Render::Camera<T>&        a_camera,
-       Render::Settings<T>&      a_settings)
+viewOf(const Language::Model<T>&        a_model,
+       const S&                         a_shape,
+       const BoundingVolumes::AABBT<T>& a_part,
+       Render::Camera<T>&               a_camera,
+       Render::Settings<T>&             a_settings)
 {
   const Language::Properties& view = a_model.view();
 
   a_settings.m_colorBy            = Render::ColorBy::Primitive;
   a_settings.m_regions.m_coloring = RegionColoring::Material;
 
-  // The view block's camera, or one fitted to the shape (the default camera for one that is not bounded).
-  a_camera = Render::ViewerDetail::initialCamera<T>(a_shape);
+  // The floor under the shape, or under its bounded part when it has no bounds of its own (a_part, empty otherwise).
+  a_settings.m_floorBox = a_part;
+
+  // The view block's camera, or one fitted to the shape, or to its bounded part (the default camera when it has none).
+  a_camera = isBounded(a_part) ? Render::Camera<T>::fit(a_part) : Render::ViewerDetail::initialCamera<T>(a_shape);
 
   // The camera by the eye's position (camera, target, up), or as the window prints it (target, yaw, pitch, distance);
   // not both.
@@ -684,7 +738,8 @@ viewOf(const Language::Model<T>& a_model,
   }
 
   if (view.has("camera")) {
-    const Vec3T<T> target = view.vector<T>("target", a_shape.computeBoundingVolume().getCentroid());
+    const Vec3T<T> target =
+      view.vector<T>("target", (isBounded(a_part) ? a_part : a_shape.computeBoundingVolume()).getCentroid());
 
     a_camera = Render::Camera<T>::lookAt(view.vector<T>("camera"), target, view.vector<T>("up", Vec3T<T>(0, 1, 0)));
   }
@@ -847,7 +902,7 @@ render(const Options& a_options, Pool& a_pool)
   Render::Camera<T>   camera;
   Render::Settings<T> settings;
 
-  viewOf(model, regions, camera, settings);
+  viewOf(model, regions, boundedPart(model.object(), tape.computeBoundingVolume()), camera, settings);
 
   settings.m_width  = a_options.m_width;
   settings.m_height = a_options.m_height;
@@ -1071,6 +1126,43 @@ toScene(const Language::Model<T>& a_model, const std::string& a_name, std::strin
   }
 }
 
+// A subdomain's or a surface group's properties, each value as its text writes it: those written in a span (the owner's
+// line) are its own, the others (a subdomain's regions' materials') inherited.
+Studio::PropertyOwner
+ownerOf(const Language::Model<T>&   a_model,
+        const std::string&          a_name,
+        const Language::Properties& a_properties,
+        const Language::Span&       a_line)
+{
+  Studio::PropertyOwner owner;
+
+  owner.m_name = a_name;
+
+  for (const std::string& key : a_properties.keys()) {
+    const Language::Properties::Value* value = a_properties.find(key);
+
+    if (value == nullptr) {
+      continue;
+    }
+
+    const Language::Span& at = value->m_span;
+
+    std::string written;
+
+    for (const Language::Syntax::File& f : a_model.sources()) {
+      if (f.m_name == at.m_file && at.m_end <= f.m_text.size() && at.m_begin <= at.m_end) {
+        written = f.m_text.substr(at.m_begin, at.m_end - at.m_begin);
+      }
+    }
+
+    const bool own = at.m_file == a_line.m_file && at.m_begin >= a_line.m_begin && at.m_end <= a_line.m_end;
+
+    (own ? owner.m_own : owner.m_inherited).emplace_back(key, written);
+  }
+
+  return owner;
+}
+
 // What the window's panes show of a model: its CSG tree (each node of its object, with the names its text gives it and
 // where it is written), its files, its number of regions and its params.
 Studio::ModelPanes
@@ -1130,6 +1222,35 @@ panesOf(const Language::Model<T>& a_model,
     }
   }
 
+  // The domains: their subdomains' and surface groups' properties in words; the couplings.
+  for (uint32_t d = 0; d < a_model.getNumDomains(); d++) {
+    const Language::ModelDomain& domain = a_model.domain(d);
+    Studio::DomainPanes          item;
+
+    item.m_name = domain.name();
+
+    for (uint32_t s = 0; s < domain.getNumSubdomains(); s++) {
+      item.m_subdomains.push_back(
+        ownerOf(a_model, domain.subdomainName(s), domain.subdomainProperties(s), domain.subdomainSpan(s)));
+    }
+
+    for (uint32_t g = 0; g < domain.getNumSurfaceGroups(); g++) {
+      item.m_groups.push_back(
+        ownerOf(a_model, domain.surfaceGroupName(g), domain.surfaceGroupProperties(g), domain.surfaceGroupSpan(g)));
+    }
+
+    panes.m_domains.push_back(item);
+  }
+
+  for (const Language::Coupling& coupling : a_model.couplings()) {
+    const std::string kind  = coupling.m_kind == Language::Coupling::Kind::Volume ? "volume" : "surface";
+    const std::string props = ownerOf(a_model, coupling.m_name, coupling.m_properties, coupling.m_span).text();
+
+    panes.m_couplings.push_back(coupling.m_name + ": " + coupling.m_domainA + "." + coupling.m_partA + " and " +
+                                coupling.m_domainB + "." + coupling.m_partB + " (" + kind + ")" +
+                                (props.empty() ? "" : ", " + props));
+  }
+
   // The document's own file first (the model reads it from memory, and lists only the files it reads from disk).
   panes.m_files.insert(panes.m_files.begin(), a_session.m_document.path());
 
@@ -1158,6 +1279,38 @@ panesOf(const Language::Model<T>& a_model,
 
     panes.m_leafNodes.push_back(index.getLeafNode(leaf));
     panes.m_leafLabels.push_back(label.isNone() ? std::string() : index.getSurfaceLabelName(label));
+    panes.m_leafShapes.push_back(a_model.siteIndexOfLeaf(leaf));
+  }
+
+  for (uint32_t l = 0; a_model.hasObject() && l < index.getNumSurfaceLabels(); l++) {
+    panes.m_labelNames.push_back(index.getSurfaceLabelName(SurfaceLabelId(l)));
+  }
+
+  for (const Language::ShapeSite& site : a_model.shapes()) {
+    Studio::ModelPanes::ShapeItem item;
+
+    item.m_shape = site.m_shape;
+    item.m_file  = std::filesystem::path(site.m_span.m_file).filename().string();
+    item.m_line  = site.m_span.m_line;
+    item.m_label = site.m_label;
+    item.m_mesh  = !site.m_meshFile.empty();
+    item.m_parts = site.m_parts;
+
+    for (size_t p = 0; p < site.m_parts.size(); p++) {
+      const bool labeled = p < site.m_partLabeled.size() && site.m_partLabeled[p];
+
+      item.m_partLabels.push_back(labeled && p < site.m_partLabels.size() ? site.m_partLabels[p] : std::string());
+    }
+
+    panes.m_shapes.push_back(item);
+  }
+
+  for (uint32_t leaf = 0; leaf < panes.m_leafShapes.size(); leaf++) {
+    const uint32_t shape = panes.m_leafShapes[leaf];
+
+    if (shape < panes.m_shapes.size()) {
+      panes.m_shapes[shape].m_node = panes.m_leafNodes[leaf];
+    }
   }
 
   for (uint32_t n = 0; n < panes.m_tree.size(); n++) {
@@ -1203,6 +1356,12 @@ struct Loaded
   std::unique_ptr<RegionView<StudioTape>> m_regions;
   RegionNames                             m_names;
   Stamps                                  m_stamps;
+
+  // Whether each region (by number) is bounded: a camera inside one can step out of it.
+  std::vector<bool> m_bounded;
+
+  // The box of the object's bounded regions when the object itself is unbounded (see boundedPart()), else empty.
+  BoundingVolumes::AABBT<T> m_part;
 
   // The main file's text the model was read from: the text the model's spans index.
   std::string m_text;
@@ -1257,6 +1416,18 @@ load(const std::string&                                  a_path,
   loaded->m_regions = std::make_unique<RegionView<StudioTape>>(*loaded->m_tape);
   loaded->m_names =
     loaded->m_model->hasObject() ? loaded->m_model->names() : RegionNames(ExprIndex<T>(*loaded->m_shown));
+
+  // Which regions are bounded, and the box of those together when the object itself is not.
+  for (const auto& box : Render::ViewerDetail::regionBoxes(*loaded->m_shown)) {
+    loaded->m_bounded.push_back(box.m_some && isBounded(BoundingVolumes::AABBT<T>(box.m_lo, box.m_hi)));
+  }
+
+  // An object that is not an overlay is one region, as bounded as its box.
+  const auto whole = loaded->m_tape->computeBoundingVolume();
+
+  loaded->m_bounded.resize(Math::max<size_t>(loaded->m_bounded.size(), 2U), false);
+  loaded->m_bounded[1] = loaded->m_bounded[1] || (loaded->m_regions->getNumRegions() <= 2U && isBounded(whole));
+  loaded->m_part       = boundedPart(*loaded->m_shown, whole);
 
   for (const auto& [name, color] : a_colors) {
     loaded->m_names.setColor(name, Vec3T<double>(linearOf(color[0]), linearOf(color[1]), linearOf(color[2])));
@@ -1882,27 +2053,60 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       break;
     }
-    case Action::LabelShape: {
-      // A label statement, `name.label("label")`, on the line after the value's definition.
-      refusal = "'" + a_build.m_name +
-                "' is not labeled: no value of that name, or the label holds a quote, a backslash "
-                "or a line break";
-
-      const bool text = !a_build.m_value.empty() && a_build.m_value.find_first_of("\"\\\n") == std::string::npos;
-
-      for (const Language::Syntax::File& f : model.sources()) {
-        for (const Language::Syntax::Statement& statement : f.m_statements) {
-          const bool value = statement.m_kind == Language::Syntax::StatementKind::Value && !statement.m_param &&
-                             statement.m_name == a_build.m_name;
-
-          if (value && text && edits.empty()) {
-            edits.push_back(Language::TextEdit{f.m_name,
-                                               statement.m_span.m_end,
-                                               statement.m_span.m_end,
-                                               "\n" + a_build.m_name + ".label(\"" + a_build.m_value + "\")"});
-          }
-        }
+    case Action::AddSubdomain: {
+      if (const auto edit =
+            Studio::subdomainEdit(model, a_build.m_group, a_build.m_name, a_build.m_value, writer.path())) {
+        edits.push_back(*edit);
       }
+
+      refusal = "the subdomain '" + a_build.m_name + "' is not written: the domain '" + a_build.m_group +
+                "' has no line to put it after, or the file it would be added to is not read";
+
+      break;
+    }
+    case Action::RemoveSubdomain: {
+      if (const auto edit = Studio::subdomainRemoval(model, a_build.m_group, a_build.m_name)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the domain '" + a_build.m_group + "' has no subdomain '" + a_build.m_name + "'";
+
+      break;
+    }
+    case Action::AddDomain: {
+      if (const auto edit = Studio::domainAddition(model, a_build.m_name, writer.path())) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the domain '" + a_build.m_name +
+                "' is not written: the model has one of that name, or its file is "
+                "not read";
+
+      break;
+    }
+    case Action::LabelSurface: {
+      edits   = Studio::surfaceLabelEdit(model, a_build.m_index, a_build.m_param, a_build.m_value);
+      refusal = a_build.m_value.empty()
+                  ? std::string("the label is not taken off: the surface has none written on its shape's call")
+                  : "the label '" + a_build.m_value +
+                      "' is not written: a label holds no quote, backslash or line break, "
+                      "and a shape the text does not build cannot be labeled";
+
+      break;
+    }
+    case Action::AddLabelSelector: {
+      if (const auto edit = Studio::selectorAddition(model, a_build.m_group, a_build.m_name, a_build.m_value)) {
+        edits.push_back(*edit);
+      }
+
+      refusal = "the surfaces labeled '" + a_build.m_value + "' are not added: the domain '" + a_build.m_group +
+                "' has no line to write the condition '" + a_build.m_name + "' on";
+
+      break;
+    }
+    case Action::ResetDomain: {
+      edits   = Studio::domainReset(model, a_build.m_group, a_build.m_value == "all");
+      refusal = "the domain '" + a_build.m_group + "' has nothing to take out";
 
       break;
     }
@@ -1985,7 +2189,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   Render::ViewerDetail::Hooks<T> hooks;
 
   hooks.m_note   = [&note, &writer]() { return note.empty() ? writer.note() : note; };
-  hooks.m_edited = [&writer](const RegionNames& a_names, const DomainSetup& a_setup) {
+  hooks.m_edited = [&writer, &session](const RegionNames& a_names, const DomainSetup& a_setup) {
+    writer.newDomainName(session.m_newDomain);
+
     return writer.edited(a_names, a_setup);
   };
   hooks.m_named = [&writer](const std::string& a_name) { return writer.named(a_name); };
@@ -2252,7 +2458,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   {
     const ThrowOnRequire checks;
 
-    viewOf(*current->m_model, *current->m_regions, camera, settings);
+    viewOf(*current->m_model, *current->m_regions, current->m_part, camera, settings);
   }
 
   // The backdrop and floor the view block gave last: a reload applies the block's only when they changed, so that
@@ -2307,9 +2513,28 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   Studio::ModelPanes panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
-  // The scene's box, which the section plane's grid lines stay inside.
-  const auto boxOf = [](Studio::ModelPanes& a_panes, const StudioTape& a_tape) {
-    const auto box = a_tape.computeBoundingVolume();
+  // The region a point is in, for the frame's badge: named as the viewer names it.
+  const auto regionAt = [&current, &viewer, &panes](const Vec3T<double>& a_point) {
+    Studio::PointRegion where;
+
+    where.m_region = current->m_regions->getTape().region(Vec3T<T>(T(a_point[0]), T(a_point[1]), T(a_point[2])));
+
+    if (where.m_region == 0U) {
+      return where;
+    }
+
+    where.m_name    = panes.m_overlay ? viewer.names().region(where.m_region, false) : std::string("the solid");
+    where.m_bounded = where.m_region < current->m_bounded.size() && current->m_bounded[where.m_region];
+
+    return where;
+  };
+
+  panes.m_regionAt = regionAt;
+
+  // The scene's box, which the section plane's grid lines stay inside and new shapes go in the middle of: the bounded
+  // part's, for a model with no bounds of its own.
+  const auto boxOf = [](Studio::ModelPanes& a_panes, const Loaded& a_loaded) {
+    const auto box = isBounded(a_loaded.m_part) ? a_loaded.m_part : a_loaded.m_tape->computeBoundingVolume();
 
     for (int k = 0; k < 3; k++) {
       a_panes.m_boxLow[k]  = double(box.getLowCorner()[k]);
@@ -2317,7 +2542,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     }
   };
 
-  boxOf(panes, *current->m_tape);
+  boxOf(panes, *current);
 
   while (window.run(viewer, hooks, panes, session)) {
     if (closing) {
@@ -2338,10 +2563,10 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       const ThrowOnRequire checks;
 
       try {
-        viewOf(*next->m_model, *next->m_regions, home, fresh);
+        viewOf(*next->m_model, *next->m_regions, next->m_part, home, fresh);
 
         // A model that has grown past its own view (a shape scaled up, say): R backs away until it is all in view.
-        home = seeingAll(home, next->m_regions->computeBoundingVolume());
+        home = seeingAll(home, isBounded(next->m_part) ? next->m_part : next->m_regions->computeBoundingVolume());
 
         viewRead = true;
 
@@ -2459,7 +2684,23 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
     panes = panesOf(*current->m_model, current->m_regions->getNumRegions(), session, a_options);
 
-    boxOf(panes, *current->m_tape);
+    panes.m_regionAt = regionAt;
+
+    boxOf(panes, *current);
+
+    // The floor under the model's bounded part when it has no bounds of its own, else under its own box.
+    {
+      Render::Settings<T> shown = viewer.settings();
+
+      const auto& was = shown.m_floorBox;
+      const auto& now = current->m_part;
+
+      if (!(was.getLowCorner() == now.getLowCorner() && was.getHighCorner() == now.getHighCorner())) {
+        shown.m_floorBox = now;
+
+        viewer.setSettings(shown);
+      }
+    }
 
     writer.attach(*current->m_model);
 

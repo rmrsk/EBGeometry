@@ -655,16 +655,25 @@ public:
     m_rays         = a_settings.m_rays;
     m_rays.m_scale = m_scale;
 
-    // The floor sits just under the lowest corner along the up axis.
+    // The floor sits just under the lowest corner along the up axis, of the box given for it or else the shape's.
+    const Vec3T<T> floorLo = a_settings.m_floorBox.getLowCorner();
+    const Vec3T<T> floorHi = a_settings.m_floorBox.getHighCorner();
+    const bool     given   = floorLo[0] <= floorHi[0] && floorLo[1] <= floorHi[1] && floorLo[2] <= floorHi[2];
+    const Vec3T<T> underLo = given ? floorLo : lo;
+    const Vec3T<T> underHi = given ? floorHi : hi;
+
     T low = Math::Limits<T>::infinity();
 
     for (int corner = 0; corner < 8; corner++) {
-      const Vec3T<T> c((corner & 1) ? hi[0] : lo[0], (corner & 2) ? hi[1] : lo[1], (corner & 4) ? hi[2] : lo[2]);
+      const Vec3T<T> c((corner & 1) ? underHi[0] : underLo[0],
+                       (corner & 2) ? underHi[1] : underLo[1],
+                       (corner & 4) ? underHi[2] : underLo[2]);
 
       low = Math::min(low, dot(c, m_up));
     }
 
-    m_hasFloor   = a_settings.m_floor && std::isfinite(low) && lo[0] <= hi[0];
+    m_hasFloor = a_settings.m_floor && std::isfinite(low) && underLo[0] <= underHi[0] && underLo[1] <= underHi[1] &&
+                 underLo[2] <= underHi[2];
     m_floorLevel = low - T(0.01) * m_scale;
 
     // Orthographic rays start far enough behind the plane through the eye that the whole box is in front of
@@ -1876,8 +1885,20 @@ private:
       albedo = T(0.35) * albedo + T(0.65) * m_settings.m_highlightColor;
     }
 
+    // A surface seen from inside: from within the solid, its color grayer and darker, so that the region it
+    // belongs to still shows; from outside (faces turned inside out), tinted as a defect. Where the eye is is asked
+    // here, for these surfaces only: the shader is made for each pixel, so asking when it is made would cost every
+    // pixel a distance.
     if (!a_hit.m_entering && a_tint) {
-      albedo = T(0.25) * albedo + T(0.75) * m_settings.m_insideColor;
+      if (this->eyeInside()) {
+        const T gray = T(0.3) * albedo[0] + T(0.59) * albedo[1] + T(0.11) * albedo[2];
+
+        albedo = m_settings.m_insideBrightness * (m_settings.m_insideSaturation * albedo +
+                                                  (T(1) - m_settings.m_insideSaturation) * Vec3T<T>(gray, gray, gray));
+      }
+      else {
+        albedo = T(0.25) * albedo + T(0.75) * m_settings.m_insideColor;
+      }
     }
 
     return this->light(p, n, a_direction, albedo, a_tint);
@@ -3108,6 +3129,16 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_shadows", a_settings.m_shadows, settings.m_shadows);
   field("settings", "m_occlusion", a_settings.m_occlusion, settings.m_occlusion);
   field("settings", "m_floor", a_settings.m_floor, settings.m_floor);
+
+  const Vec3T<T> floorLo = a_settings.m_floorBox.getLowCorner();
+  const Vec3T<T> floorHi = a_settings.m_floorBox.getHighCorner();
+
+  // A box is given when it is not empty, as the shader takes it.
+  if (floorLo[0] <= floorHi[0] && floorLo[1] <= floorHi[1] && floorLo[2] <= floorHi[2]) {
+    code += "settings.m_floorBox = EBGeometry::BoundingVolumes::AABBT<T>(" + literal(floorLo) + ", " +
+            literal(floorHi) + ");\n";
+  }
+
   field("settings", "m_backdrop", a_settings.m_backdrop, settings.m_backdrop);
   field("settings", "m_colorBy", a_settings.m_colorBy, settings.m_colorBy);
   field("settings", "m_color", a_settings.m_color, settings.m_color);
@@ -3129,6 +3160,8 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_highlightCount", a_settings.m_highlightCount, settings.m_highlightCount);
   field("settings", "m_highlightColor", a_settings.m_highlightColor, settings.m_highlightColor);
   field("settings", "m_insideColor", a_settings.m_insideColor, settings.m_insideColor);
+  field("settings", "m_insideSaturation", a_settings.m_insideSaturation, settings.m_insideSaturation);
+  field("settings", "m_insideBrightness", a_settings.m_insideBrightness, settings.m_insideBrightness);
   field("settings", "m_cutColor", a_settings.m_cutColor, settings.m_cutColor);
   field("settings", "m_cutOpacity", a_settings.m_cutOpacity, settings.m_cutOpacity);
   field("settings", "m_seenThroughOpacity", a_settings.m_seenThroughOpacity, settings.m_seenThroughOpacity);
@@ -3830,6 +3863,11 @@ Renderer<T>::check(const Camera<T>& a_camera) const
   EBGEOMETRY_REQUIRE(m_settings.m_shoulder >= T(0) && m_settings.m_shoulder <= T(1),
                      "Render::Renderer: the shoulder must be from 0 to 1 (%g)",
                      double(m_settings.m_shoulder));
+  EBGEOMETRY_REQUIRE(m_settings.m_insideSaturation >= T(0) && m_settings.m_insideSaturation <= T(1) &&
+                       m_settings.m_insideBrightness >= T(0) && m_settings.m_insideBrightness <= T(1),
+                     "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (%g, %g)",
+                     double(m_settings.m_insideSaturation),
+                     double(m_settings.m_insideBrightness));
   EBGEOMETRY_REQUIRE(m_settings.m_floorFade > T(0) && m_settings.m_floorReflectance >= T(0) &&
                        m_settings.m_floorReflectance <= T(1),
                      "Render::Renderer: the floor's fade must be positive and its reflectance from 0 to 1 (%g, %g)",

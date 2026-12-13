@@ -131,7 +131,7 @@ TEMPLATE_TEST_CASE("Render: a sphere covers the pixels whose rays meet it", "[Re
   CHECK_FALSE(stats.m_cameraInside);
 }
 
-TEMPLATE_TEST_CASE("Render: a hole seen from inside the solid is tinted, and the camera is reported inside",
+TEMPLATE_TEST_CASE("Render: a hole seen from inside the solid is grayer and darker, and the camera is reported inside",
                    "[Render]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -151,13 +151,23 @@ TEMPLATE_TEST_CASE("Render: a hole seen from inside the solid is tinted, and the
   settings.m_shadows   = false;
   settings.m_occlusion = false;
 
-  const Render::Renderer<T> renderer(settings);
+  // A colored ball, so that a loss of saturation shows.
+  settings.m_colorBy            = Render::ColorBy::Primitive;
+  settings.m_primitiveColors[0] = Vec3(T(0.9), T(0.4), T(0.1));
+
+  Render::Settings<T> kept = settings;
+
+  kept.m_insideSaturation = T(1);
+  kept.m_insideBrightness = T(1);
 
   Render::Image inside;
+  Render::Image asIs;
   Render::Image outside;
 
-  const Render::Stats holeStats = renderer.render(hole.tape(), camera, inside);
-  const Render::Stats ballStats = renderer.render(ball, camera, outside);
+  const Render::Stats holeStats = Render::Renderer<T>(settings).render(hole.tape(), camera, inside);
+  const Render::Stats ballStats = Render::Renderer<T>(settings).render(ball, camera, outside);
+
+  (void)Render::Renderer<T>(kept).render(hole.tape(), camera, asIs);
 
   CHECK(holeStats.m_cameraInside);
   CHECK(holeStats.m_hits > 0U);
@@ -166,13 +176,105 @@ TEMPLATE_TEST_CASE("Render: a hole seen from inside the solid is tinted, and the
   CHECK_FALSE(ballStats.m_cameraInside);
   CHECK(ballStats.m_insideHits == 0U);
 
-  // The center pixel sees the ball's near side either way; from inside the solid it is red.
-  const Channels tinted = channels(inside.at(size / 2, size / 2));
-  const Channels plainC = channels(outside.at(size / 2, size / 2));
+  // The center pixel sees the ball's near side either way, lit the same: kept as it is, the inside is drawn as the
+  // ball's outside; by default it is darker and grayer (its channels closer together).
+  const Channels in  = channels(inside.at(size / 2, size / 2));
+  const Channels as  = channels(asIs.at(size / 2, size / 2));
+  const Channels out = channels(outside.at(size / 2, size / 2));
 
-  CHECK(tinted.r > 2 * tinted.g);
-  CHECK(tinted.r > 2 * tinted.b);
-  CHECK(plainC.r < 2 * plainC.g);
+  CHECK(std::abs(as.r - out.r) <= 1);
+  CHECK(std::abs(as.g - out.g) <= 1);
+  CHECK(std::abs(as.b - out.b) <= 1);
+
+  CHECK(in.r + in.g + in.b < out.r + out.g + out.b);
+  CHECK(in.r - in.b < out.r - out.b);
+  CHECK(in.r >= in.b);
+}
+
+TEMPLATE_TEST_CASE("Render: a surface seen from inside while the camera is outside, an open mesh's, is tinted red",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  Pool pool(hostMemoryResource());
+
+  // A box without its top face, seen from above at a slant: the ray through the middle goes in through the opening
+  // and meets the bottom from inside, while the eye is outside (nearest a side face, seen from outside).
+  const auto mesh = Parser::readIntoTriMeshSDF<T, 4, 4>(
+    std::string(EBGEOMETRY_TEST_DATA_DIR) + "/cube_open_top.obj", pool, BVH::Construction::SAH);
+
+  const auto camera =
+    Render::Camera<T>::lookAt(Vec3(T(0.5), T(-1), T(4)), Vec3(T(0.5), T(0.7), T(0)), Vec3(T(0), T(1), T(0)));
+
+  constexpr uint32_t size = 24;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_shadows   = false;
+  settings.m_occlusion = false;
+
+  Render::Settings<T> blue = settings;
+
+  blue.m_insideColor = Vec3(T(0), T(0), T(1));
+
+  Render::Image image;
+  Render::Image blued;
+
+  const Render::Stats stats = Render::Renderer<T>(settings).render(mesh, camera, image);
+
+  (void)Render::Renderer<T>(blue).render(mesh, camera, blued);
+
+  CHECK_FALSE(stats.m_cameraInside);
+  CHECK(stats.m_insideHits > 0U);
+
+  // The middle sees the bottom from inside, in the inside color whichever it is.
+  const Channels red        = channels(image.at(size / 2, size / 2));
+  const Channels tintedBlue = channels(blued.at(size / 2, size / 2));
+
+  CHECK(red.r > red.g);
+  CHECK(red.r > red.b);
+  CHECK(tintedBlue.b > tintedBlue.r);
+  CHECK(tintedBlue.b > tintedBlue.g);
+}
+
+TEMPLATE_TEST_CASE("Render: the floor goes under the box given for it, for a shape with no bounds of its own",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T>           ball(Vec3::zeros(), T(1));
+  const TestUtils::Compiled<T> hole(Complement(ball));
+
+  const auto camera = Render::Camera<T>::fit(ball.computeBoundingVolume());
+
+  constexpr uint32_t size = 32;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_shadows   = false;
+  settings.m_occlusion = false;
+  settings.m_floor     = true;
+
+  Render::Settings<T> under = settings;
+
+  under.m_floorBox = ball.computeBoundingVolume();
+
+  Render::Image without;
+  Render::Image with;
+
+  (void)Render::Renderer<T>(settings).render(hole.tape(), camera, without);
+  (void)Render::Renderer<T>(under).render(hole.tape(), camera, with);
+
+  // Without a box the floor is under the complement's own box, out of reach, and the frame's lower corners show the
+  // background; under the ball's box it is in view there. The middle sees the ball, in front of it either way.
+  CHECK(without.at(0, size - 1) == without.at(0, 0));
+  CHECK(with.at(0, size - 1) != without.at(0, size - 1));
+  CHECK(with.at(size - 1, size - 1) != without.at(size - 1, size - 1));
+  CHECK(with.at(size / 2, size / 2) == without.at(size / 2, size / 2));
 }
 
 TEMPLATE_TEST_CASE("Render: coloring by primitive tells the leaves apart", "[Render]", EBGEOMETRY_TEST_PRECISIONS)
@@ -546,6 +648,10 @@ TEST_CASE("Render: rejects an image without pixels, bad supersampling, a degener
      "Render::Renderer: the fill light's intensity must not be negative (-0.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_shoulder = T(1.5); },
      "Render::Renderer: the shoulder must be from 0 to 1 (1.5)"},
+    {[](auto& a_settings, auto&) { a_settings.m_insideSaturation = T(1.5); },
+     "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (1.5, 0.55)"},
+    {[](auto& a_settings, auto&) { a_settings.m_insideBrightness = T(-0.5); },
+     "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (0.3, -0.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_floorReflectance = T(1.5); },
      "Render::Renderer: the floor's fade must be positive and its reflectance from 0 to 1 (6, 1.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_floorFade = T(0); },
@@ -1159,6 +1265,8 @@ TEMPLATE_TEST_CASE("Render: toCode() writes the fields that differ from their de
   settings.m_backdrop           = Render::Backdrop::Vignette;
   settings.m_floorStyle         = Render::FloorStyle::Grid;
   settings.m_floorMajorEvery    = 5;
+  settings.m_insideBrightness   = T(0.75);
+  settings.m_floorBox           = BoundingVolumes::AABBT<T>(Vec3(T(-1), T(-2), T(-3)), Vec3(T(1), T(2), T(3)));
 
   CHECK(Render::toCode(camera, settings) ==
         "EBGeometry::Render::Camera<T> camera;\n"
@@ -1168,9 +1276,12 @@ TEMPLATE_TEST_CASE("Render: toCode() writes the fields that differ from their de
         "EBGeometry::Render::Settings<T> settings;\n"
         "settings.m_width = 1280;\n"
         "settings.m_shadows = false;\n"
+        "settings.m_floorBox = EBGeometry::BoundingVolumes::AABBT<T>(EBGeometry::Vec3T<T>(T(-1), T(-2), T(-3)), "
+        "EBGeometry::Vec3T<T>(T(1), T(2), T(3)));\n"
         "settings.m_backdrop = EBGeometry::Render::Backdrop::Vignette;\n"
         "settings.m_colorBy = EBGeometry::Render::ColorBy::Uniform;\n"
         "settings.m_primitiveColors[3] = EBGeometry::Vec3T<T>(T(0.5), T(0.5), T(0.5));\n"
+        "settings.m_insideBrightness = T(0.75);\n"
         "settings.m_floorStyle = EBGeometry::Render::FloorStyle::Grid;\n"
         "settings.m_floorMajorEvery = 5;\n"
         "settings.m_rays.m_maxSteps = 100;\n"

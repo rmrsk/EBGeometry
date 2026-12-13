@@ -48,7 +48,8 @@ The classes are in namespace ``Render``:
   ray through a point of the image, cut as the render cuts it, looking through hidden primitives; ``pickAll()``
   lists every crossing under the point, front to back, hidden ones included (at most ``Renderer::MaxCrossings``).
 * `Stats <doxygen/html/structEBGeometry_1_1Render_1_1Stats.html>`__ reports the rays cast, those that hit the
-  shape, those that hit it from inside the solid (drawn tinted red), those that were unresolved (drawn as
+  shape, those that hit it from inside the solid (drawn apart, see ``m_insideColor`` below), those that were
+  unresolved (drawn as
   misses), and whether the eye is inside the solid; in a cost view, also the cost scale and the frame's rays
   per second (below). The renderer prints nothing.
 * ``Render::toCode(camera, settings)`` writes a camera and settings as C++ statements, the fields that differ
@@ -93,11 +94,13 @@ default.
        rays (0 turns it off). Where lit surfaces start to roll off towards white instead of clipping at it (1:
        a hard clip).
    * - ``m_floor``, ``m_floorStyle``, ``m_floorColor``, ``m_floorCellSize``, ``m_floorLineColor``,
-       ``m_floorMajorEvery``, ``m_floorFade``, ``m_floorReflectance``
+       ``m_floorMajorEvery``, ``m_floorFade``, ``m_floorReflectance``, ``m_floorBox``
      - A floor under the shape that catches its shadow, fading into the backdrop far away: a checkerboard
        (``FloorStyle::Checker``, the default), a grid with heavier lines every few, a plain floor, only the shape's
        shadow on the backdrop (``ShadowOnly``), or a floor that reflects the shape (``Mirror``, which traces one more
-       ray per pixel of the floor).
+       ray per pixel of the floor). ``m_floorBox`` puts the floor under another box than the shape's: a shape
+       unbounded along a direction (a complement, a plane) has its floor in view only under a box it is given,
+       such as that of its bounded part.
    * - ``m_backdrop``, ``m_skyHorizon``, ``m_skyZenith``, ``m_background``, ``m_gradientFrom``, ``m_gradientTo``
      - What is behind the shape: a sky (``Backdrop::Sky``, the default), a plain background, a gradient from the
        top of the view to its bottom, or a vignette from its center to its corners.
@@ -134,8 +137,11 @@ default.
        the backdrop shows. It must be below ``Renderer::MaxCrossings`` (64).
    * - ``m_volumePrimitive``, ``m_volumeColor``, ``m_volumeOpacity``
      - A part whose inside is filled with a translucent color (``AllPrimitives``: the whole solid).
-   * - ``m_insideColor``
-     - The color a surface seen from inside the solid is tinted toward.
+   * - ``m_insideColor``, ``m_insideSaturation``, ``m_insideBrightness``
+     - How a surface seen from inside the solid is drawn: while the camera is outside the solid (a defect, such as
+       a mesh with faces wound the wrong way), tinted toward ``m_insideColor``; while the camera is inside it too
+       (the air around a part, a room), with a share of its color's saturation and its brightness scaled, so that
+       it is told apart from an outside and still shows which region it belongs to.
    * - ``m_regions``, ``m_seenThroughOpacity``
      - For a view of regions (below): what is shown, hidden and seen through, and how opaque a surface seen
        through is.

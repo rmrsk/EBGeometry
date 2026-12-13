@@ -17,17 +17,30 @@
 
 namespace Studio {
 
-// What the left panel shows: the creator over the tree; the bulk (regions and their materials) over the tree; the
-// surfaces (what a click picks, every surface with its label, the surface groups); the params; the render settings and
-// the section plane.
+// What the left panel shows, in the order a model is made: the params; the creator, which makes shapes and applies
+// operations; the CSG tree, where a node made is selected and edited; the regions and their materials over the tree;
+// the domain (its subdomains, surface groups and couplings, and what it does not cover yet); every surface with its
+// label; the render settings; the section plane and the measures. The mode also says what a click in the frame picks
+// (see Window::pickOf()).
 enum class Mode : int
 {
-  Create = 0,
-  Materials,
-  Surfaces,
-  Params,
+  Params = 0,
+  Create,
+  Tree,
+  Regions,
+  Domain,
+  Labels,
   View,
+  Analyze,
   Count
+};
+
+// What a click in the frame picks: the part of a surface clicked, the whole surface, or the region there.
+enum class PickWhat : int
+{
+  Part = 0,
+  Surface,
+  Region
 };
 
 // A family of built-ins in the palette: its title, the built-ins by name, and whether a tile acts on the selection (an
@@ -715,20 +728,43 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
 
     break;
   }
-  case Mode::Surfaces: {
-    const ImVec2 cursor[7] = {P(-0.55F, -0.9F),
-                              P(0.55F, 0.15F),
-                              P(0.05F, 0.2F),
-                              P(0.35F, 0.85F),
-                              P(0.1F, 0.95F),
-                              P(-0.2F, 0.3F),
-                              P(-0.55F, 0.6F)};
+  case Mode::Tree: {
+    // A tree: a root over two nodes, the left one over two leaves.
+    const ImVec2 root = P(0.0F, -0.75F);
+    const ImVec2 a    = P(-0.5F, 0.0F);
+    const ImVec2 b    = P(0.55F, 0.0F);
+    const ImVec2 c    = P(-0.8F, 0.75F);
+    const ImVec2 d    = P(-0.2F, 0.75F);
 
-    a_list->AddPolyline(cursor, 7, a_line, ImDrawFlags_Closed, w);
+    a_list->AddLine(root, a, a_line, w);
+    a_list->AddLine(root, b, a_line, w);
+    a_list->AddLine(a, c, a_line, w);
+    a_list->AddLine(a, d, a_line, w);
+
+    for (const ImVec2 node : {root, a, b, c, d}) {
+      a_list->AddCircleFilled(node, 0.2F * a_r, a_line);
+    }
 
     break;
   }
-  case Mode::Materials: {
+  case Mode::Labels: {
+    // A tag: a surface's label.
+    const ImVec2 tag[5] = {P(-0.9F, 0.0F), P(-0.35F, -0.6F), P(0.85F, -0.6F), P(0.85F, 0.6F), P(-0.35F, 0.6F)};
+
+    a_list->AddPolyline(tag, 5, a_line, ImDrawFlags_Closed, w);
+    a_list->AddCircle(P(-0.3F, 0.0F), 0.16F * a_r, a_line, 0, w);
+
+    break;
+  }
+  case Mode::Domain: {
+    // A box (the domain) holding a body (a subdomain), one side drawn bold (a surface group).
+    a_list->AddRect(P(-0.85F, -0.85F), P(0.85F, 0.85F), a_line, 0.0F, 0, w);
+    a_list->AddLine(P(-0.85F, -0.85F), P(-0.85F, 0.85F), a_line, 2.6F * w);
+    a_list->AddCircleFilled(P(0.15F, 0.1F), 0.42F * a_r, a_line);
+
+    break;
+  }
+  case Mode::Regions: {
     // A block: the bulk a region fills.
     const ImVec2 top[4]   = {P(0, -0.9F), P(0.85F, -0.45F), P(0, 0.0F), P(-0.85F, -0.45F)};
     const ImVec2 left[4]  = {P(-0.85F, -0.45F), P(0, 0.0F), P(0, 0.95F), P(-0.85F, 0.5F)};
@@ -761,6 +797,17 @@ drawModeIcon(ImDrawList* a_list, const ImVec2 a_c, const float a_r, const Mode a
     a_list->PathArcTo(P(0, -0.9F), 1.3F * a_r, 0.22F * Pi, 0.78F * Pi, 12);
     a_list->PathStroke(a_line, ImDrawFlags_Closed, w);
     a_list->AddCircleFilled(a_c, 0.3F * a_r, a_line);
+
+    break;
+  }
+  case Mode::Analyze: {
+    // A cube cut by a plane: the section through the model.
+    const ImVec4 line     = ImGui::ColorConvertU32ToFloat4(a_line);
+    const ImVec2 plane[4] = {P(-1.0F, 0.35F), P(0.25F, -0.95F), P(1.0F, -0.35F), P(-0.25F, 0.95F)};
+
+    a_list->AddRect(P(-0.7F, -0.7F), P(0.7F, 0.7F), a_line, 0.0F, 0, w);
+    a_list->AddConvexPolyFilled(plane, 4, ImGui::GetColorU32(ImVec4(line.x, line.y, line.z, 0.45F * line.w)));
+    a_list->AddPolyline(plane, 4, a_line, ImDrawFlags_Closed, w);
 
     break;
   }
