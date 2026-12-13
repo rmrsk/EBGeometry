@@ -331,25 +331,18 @@ SphereCloudBVH<T, K, W>::numSpheres() const noexcept
 
 template <class T, size_t K, size_t W>
 EBGEOMETRY_HOST_DEVICE
-inline SurfaceRef<T>
-SphereCloudBVH<T, K, W>::closestSurface(const Vec3T<T>& a_point) const noexcept
+inline uint32_t
+SphereCloudBVH<T, K, W>::closestPart(const Vec3T<T>& a_point) const noexcept
 {
   const Hit hit = this->closestSphere(a_point);
 
-  SurfaceRef<T> surface;
-
-  if (hit.valid()) {
-    surface.m_surface    = hit.index;
-    surface.m_localPoint = a_point;
-  }
-
-  return surface;
+  return hit.valid() ? hit.index : 0U;
 }
 
 template <class T, size_t K, size_t W>
 EBGEOMETRY_HOST
 inline uint32_t
-SphereCloudBVH<T, K, W>::getNumSurfaces() const noexcept
+SphereCloudBVH<T, K, W>::getNumParts() const noexcept
 {
   return Math::max(this->maxSpheres(), this->numSpheres());
 }

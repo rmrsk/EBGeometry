@@ -30,8 +30,8 @@ The second question is which part of the geometry is closest: the face of a mesh
 cloud, the k nearest points of a point cloud, or the leaf of a composition that decides its value at the
 point. For a composition, the deciding leaf is not always the one whose surface is nearest, since the nearest
 surface may be a part the composition removed. :ref:`Chap:LeavesAndSurfaces` explains which part decides,
-and how a query drills into collections (a union of meshes, a sphere cloud inside a tape) down to the member,
-its face and its label.
+and how a query drills into collections (a union of meshes, a nested tape) down to the member, its part (a
+mesh's face, a sphere of a cloud) and its label.
 
 Rays
 ----

@@ -46,6 +46,9 @@ The cloud is built from the program's arrays of centers and radii (or from one a
 A query reports a particle by its index in those arrays, so data the cloud does not hold (here a material per
 particle) stays in the program's own arrays, indexed the same way.
 
+Particles that another program wrote to a file, one ``x y z r`` line each, are read into a cloud in one call,
+``Parser::readIntoSphereCloudBVH<T>(file, pool)`` (see :ref:`Sec:ReadingSpheres`).
+
 Using it on the host
 --------------------
 

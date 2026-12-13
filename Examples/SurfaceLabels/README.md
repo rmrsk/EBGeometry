@@ -7,9 +7,9 @@ host and on a GPU; an `ExprIndex` built from the same expression holds the names
 of your own (here what each surface is; in an application, boundary conditions, say). For the materials an object
 is made of, see the [`Materials`](../Materials/README.md) example.
 `closestLeaf(p)` names the leaf the value at a point comes from, and `firstSurface()` reports the surface a
-ray crossed, with its label and its part (the mesh's face, the bore's side). The whole cloud is one leaf; `closestSurface(p)` goes on into it and names
-the pebble, numbered across the scene from the leaf's `getFirstSurface()`, so data per pebble needs no
-label. The viewer colors by the leaf (`ColorBy::Primitive`), so the bore's wall
+ray crossed, with its label and its part (the mesh's face, the bore's side). The whole cloud is one leaf and one
+surface, whose parts are its pebbles: `closestSurface(p)` names the pebble as its part, its index in the cloud, so
+data per pebble needs no label. The viewer colors by the leaf (`ColorBy::Primitive`), so the bore's wall
 shows in another color.
 
 The default mesh comes from the `common-3d-test-models` git submodule: clone the repository with

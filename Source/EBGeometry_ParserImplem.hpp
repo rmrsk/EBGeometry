@@ -13,6 +13,8 @@
 
 // Std includes
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -2396,6 +2398,152 @@ Parser::readIntoTriangles(const std::vector<std::string>& a_files, const OnDefec
   }
 
   return triangles;
+}
+
+template <typename T>
+[[nodiscard]] inline std::vector<SphereCloud::Sphere<T>>
+Parser::readSpheres(const std::string& a_filename)
+{
+  std::ifstream in(a_filename);
+
+  if (!in) {
+    throw ParseError(a_filename, 0, "cannot open the file of spheres");
+  }
+
+  // One number, the whole word, read in the "C" locale so that a decimal point is a point whatever the process's
+  // locale is. A word that is no number (a header's "x", or "nan", which streams do not read) gives false.
+  const auto number = [](const std::string& a_word, double& a_value) -> bool {
+    std::istringstream word(a_word);
+
+    word.imbue(std::locale::classic());
+
+    return (word >> a_value) && (word >> std::ws).eof();
+  };
+
+  // Whether a word is written as a number, read or not: a digit or a point after an optional sign, or nan, inf or
+  // infinity in any case. Only a first line with no such word is a header, so that a first sphere of "nan" or
+  // "1e999" is reported like any other line's.
+  const auto numeric = [](const std::string& a_word) -> bool {
+    const size_t start = (a_word[0] == '+' || a_word[0] == '-') ? 1 : 0;
+
+    if (start < a_word.size() && (std::isdigit(static_cast<unsigned char>(a_word[start])) || a_word[start] == '.')) {
+      return true;
+    }
+
+    std::string rest = a_word.substr(start);
+
+    for (char& c : rest) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+
+    return rest == "nan" || rest == "inf" || rest == "infinity";
+  };
+
+  std::vector<SphereCloud::Sphere<T>> spheres;
+
+  std::string line;
+  size_t      lineNumber = 0;
+  bool        sawContent = false;
+
+  while (std::getline(in, line)) {
+    lineNumber++;
+
+    const size_t comment = line.find('#');
+
+    if (comment != std::string::npos) {
+      line.erase(comment);
+    }
+
+    std::replace(line.begin(), line.end(), ',', ' ');
+
+    std::istringstream       fields(line);
+    std::vector<std::string> words;
+    std::string              word;
+
+    while (fields >> word) {
+      words.push_back(word);
+    }
+
+    if (words.empty()) {
+      continue;
+    }
+
+    const bool first = !sawContent;
+
+    sawContent = true;
+
+    double values[4] = {0.0, 0.0, 0.0, 0.0};
+    size_t numbers   = 0;
+    size_t bad       = words.size();
+    bool   header    = first;
+
+    for (size_t i = 0; i < words.size(); i++) {
+      double value = 0.0;
+
+      header = header && !numeric(words[i]);
+
+      if (number(words[i], value)) {
+        if (numbers < 4) {
+          values[numbers] = value;
+        }
+
+        numbers++;
+      }
+      else if (bad == words.size()) {
+        bad = i;
+      }
+    }
+
+    // A first line with no word written as a number is a header (a CSV's column names).
+    if (header) {
+      continue;
+    }
+
+    if (bad < words.size()) {
+      throw ParseError(a_filename, lineNumber, "'" + words[bad] + "' is not a finite number");
+    }
+    if (words.size() != 4) {
+      throw ParseError(a_filename,
+                       lineNumber,
+                       "expected four numbers, x y z r (the center and the radius), not " +
+                         std::to_string(words.size()));
+    }
+
+    SphereCloud::Sphere<T> sphere;
+
+    sphere.m_center = Vec3T<T>(static_cast<T>(values[0]), static_cast<T>(values[1]), static_cast<T>(values[2]));
+    sphere.m_radius = static_cast<T>(values[3]);
+
+    for (size_t i = 0; i < 4; i++) {
+      const T value = i < 3 ? sphere.m_center[i] : sphere.m_radius;
+
+      if (!std::isfinite(value)) {
+        throw ParseError(a_filename, lineNumber, "'" + words[i] + "' is not a finite number in this precision");
+      }
+    }
+
+    if (sphere.m_radius < T(0)) {
+      throw ParseError(a_filename, lineNumber, "the radius '" + words[3] + "' is negative");
+    }
+
+    spheres.push_back(sphere);
+  }
+
+  if (in.bad()) {
+    throw ParseError(a_filename, lineNumber, "cannot read the file of spheres");
+  }
+  if (spheres.empty()) {
+    throw ParseError(a_filename, 0, "the file has no spheres");
+  }
+
+  return spheres;
+}
+
+template <typename T, size_t K, size_t W>
+[[nodiscard]] inline SphereCloudBVH<T, K, W>
+Parser::readIntoSphereCloudBVH(const std::string& a_filename, Pool& a_pool)
+{
+  return SphereCloudBVH<T, K, W>(a_pool, Parser::readSpheres<T>(a_filename));
 }
 
 } // namespace EBGeometry

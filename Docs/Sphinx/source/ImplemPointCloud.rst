@@ -194,6 +194,11 @@ arrays). The host constructors take either form:
 
 A radius of 0 is a point; a negative or non-finite radius, or a non-finite center, is refused.
 
+Spheres kept in a text file, one per line (``x y z r``, or a CSV file), are read by ``Parser::readSpheres<T>(file)``
+into a ``std::vector<SphereCloud::Sphere<T>>``, or straight into a cloud by
+``Parser::readIntoSphereCloudBVH<T>(file, pool)`` (see :ref:`Sec:ReadingSpheres`); a model in the ``.ebg`` language
+reads one with ``spheres("file")`` (see :ref:`Chap:LanguageShapes`).
+
 The *contacts* of sphere i are the spheres j whose separation, :math:`|c_i - c_j| - (r_i + r_j)`, is less than a
 gap. With a gap of 0, the spheres that overlap it are its contacts; with a small positive gap, so are those that
 touch or nearly touch it.
@@ -232,6 +237,11 @@ built in the cloud's pool:
    const auto porous = Fused::Difference(cylinder, cloud);
 
    const Tape<T, SphereCloudBVH<T>> porousTape(pool, Difference(Expr<T>(cylinder), Expr<T>(cloud)));
+
+In a tape the cloud is one surface, and its spheres are its parts: ``closestSurface(p)`` and ``firstSurface(ray)``
+report the deciding sphere's cloud index in ``SurfaceRef::m_part`` (see :ref:`Sec:Parts`), ``getNumParts()``
+counts as many as the cloud has room for (``maxSpheres()``), so that a rebuild keeps them, and
+``SurfaceLabel(cloud, groups)`` labels spheres by group as it does a mesh's faces.
 
 See the `SphereCloudBVH doxygen page <doxygen/html/classEBGeometry_1_1SphereCloudBVH.html>`__ for the full
 interface, and :ref:`Chap:ExampleSphereClouds`, :ref:`Chap:ExampleParticleContacts` and :ref:`Chap:ExampleTornado`

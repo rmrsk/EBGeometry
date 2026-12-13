@@ -282,6 +282,8 @@ instantiateFunctionTemplates()
     file, meshPool, BVH::Construction::SAH, DefaultTriMeshSDF::defaultConstructionOptions(4));
   (void)Parser::readIntoTriMeshSDF<T>(
     files, meshPool, BVH::Construction::SAH, DefaultTriMeshSDF::defaultConstructionOptions(4));
+  (void)Parser::readSpheres<T>(file);
+  (void)Parser::readIntoSphereCloudBVH<T>(file, meshPool);
 
   // Queries on any function of a point.
   {
@@ -387,8 +389,8 @@ instantiateFunctionTemplates()
 
     SphereCloudBVH<T> spheresBVH = SphereCloudBVH<T>::build(cloudPool, spheres, 16, 4);
 
-    (void)spheresBVH.closestSurface(Vec3T<T>::zeros());
-    (void)spheresBVH.getNumSurfaces();
+    (void)spheresBVH.closestPart(Vec3T<T>::zeros());
+    (void)spheresBVH.getNumParts();
     (void)Tape<T, SphereCloudBVH<T>>(cloudPool, toExpr(spheresBVH)).closestSurface(Vec3T<T>::zeros());
 
     (void)SphereCloudBVH<T>::build(cloudPool, points, radii);

@@ -349,7 +349,7 @@ TEMPLATE_TEST_CASE(
 
       (void)SurfaceLabel(boxes, one);
     },
-    "SurfaceLabel: face groups label the parts of one shape, not of a collection (a union, a cloud, a tape)"));
+    "SurfaceLabel: face groups label the parts of one shape, not of a collection (a union, a tape)"));
   REQUIRE(abortsWith([six] { (void)SurfaceLabel(CylinderSDF<T>(V(0, 0, 0), V(0, 0, 1), T(1)), six); },
                      "SurfaceLabel: the face groups name 6 parts of a shape with 3"));
 
