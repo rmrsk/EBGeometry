@@ -133,7 +133,9 @@ sets how a march runs:
      - A march stops where the value's magnitude is below this, times the scale.
    * - ``m_scale``
      - ``0``
-     - The shape's length scale; 0 takes the diagonal of its bounding box, or 1 where the box is unbounded.
+     - The shape's length scale, in the units of the ray given; 0 takes the diagonal of its bounding box, or 1
+       where the box is unbounded. Inside a move or a scale it goes with the ray into the operand's frame, so the
+       tolerance stays the same length for the caller.
    * - ``m_maxSteps``
      - ``512``
      - Steps a march may take before it is unresolved.
