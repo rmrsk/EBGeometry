@@ -898,7 +898,10 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     Vec3T<T> eye    = camera.eye();
     Vec3T<T> target = camera.m_target;
 
-    const bool placed = PanelsDetail::vector("Eye", eye) | PanelsDetail::vector("Target", target);
+    // Both fields are drawn every frame, so neither call may be skipped by a short-circuit.
+    const bool movedEye    = PanelsDetail::vector("Eye", eye);
+    const bool movedTarget = PanelsDetail::vector("Target", target);
+    const bool placed      = movedEye || movedTarget;
 
     if (placed && (eye - target).length() > T(0)) {
       Render::Camera<T> looking = Render::Camera<T>::lookAt(eye, target, camera.m_up, camera.m_fieldOfView);
