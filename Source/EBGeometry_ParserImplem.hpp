@@ -1244,7 +1244,7 @@ Parser::readVTK(const std::string& a_filename)
 
   switch (encoding) {
   case Parser::Encoding::ASCII: {
-    std::ifstream filestream(a_filename);
+    std::ifstream filestream(a_filename, std::ios::binary);
     filestream.imbue(std::locale::classic());
 
     if (filestream.is_open()) {
@@ -1418,7 +1418,8 @@ Parser::readVTK(const std::string& a_filename)
           sstream >> numData;
 
           // Read point data arrays
-          while (std::getline(filestream, line)) {
+          for (std::streampos lineStart = filestream.tellg(); std::getline(filestream, line);
+               lineStart                = filestream.tellg()) {
             std::stringstream ss(line);
             ss.imbue(std::locale::classic());
             std::string dataKeyword;
@@ -1474,7 +1475,7 @@ Parser::readVTK(const std::string& a_filename)
             }
             else if (dataKeyword == "CELL_DATA") {
               // Back up - we've hit the next section
-              filestream.seekg(-static_cast<int>(line.length()) - 1, std::ios_base::cur);
+              filestream.seekg(lineStart);
               break;
             }
           }
@@ -1484,7 +1485,8 @@ Parser::readVTK(const std::string& a_filename)
           sstream >> numData;
 
           // Read cell data arrays
-          while (std::getline(filestream, line)) {
+          for (std::streampos lineStart = filestream.tellg(); std::getline(filestream, line);
+               lineStart                = filestream.tellg()) {
             std::stringstream ss(line);
             ss.imbue(std::locale::classic());
             std::string dataKeyword;
@@ -1539,7 +1541,7 @@ Parser::readVTK(const std::string& a_filename)
             }
             else if (dataKeyword == "POINT_DATA") {
               // Back up - we've hit the next section
-              filestream.seekg(-static_cast<int>(line.length()) - 1, std::ios_base::cur);
+              filestream.seekg(lineStart);
               break;
             }
           }

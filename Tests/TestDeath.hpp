@@ -8,8 +8,9 @@
 // EBGEOMETRY_REQUIRE is always on, so its death tests run in every build. EBGEOMETRY_EXPECT is a no-op
 // unless EBGEOMETRY_ENABLE_ASSERTIONS is defined, so callers guard those death tests on that macro.
 //
-// Windows has no fork(): there a death test skips (Catch2's SKIP, which ends the test case), and the rest of the
-// suite runs.
+// Windows has no fork(): there the operation runs in this process, with stderr captured and a SIGABRT handler that
+// jumps back out of std::abort() (longjmp; what the operation had on the stack is abandoned, as the forked child is).
+// exitsCleanly() needs a child process, and is not defined on Windows.
 
 #ifndef EBGEOMETRY_TEST_DEATH_HPP
 #define EBGEOMETRY_TEST_DEATH_HPP
@@ -23,7 +24,11 @@
 #include <utility>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <csetjmp>
+
+#include "TestPlatform.hpp"
+#else
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -34,6 +39,28 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#if defined(_WIN32)
+namespace TestDeathDetail {
+
+// Where the SIGABRT handler jumps back to.
+inline std::jmp_buf&
+abortJump()
+{
+  static std::jmp_buf jump;
+
+  return jump;
+}
+
+// The SIGABRT handler: back to abortMessage().
+inline void
+onAbort(int)
+{
+  std::longjmp(abortJump(), 1);
+}
+
+} // namespace TestDeathDetail
+#endif
+
 // Run a_fn in a forked child. Returns what the child wrote to stderr if it terminated via SIGABRT,
 // and std::nullopt otherwise. If the operation wrongly returns without aborting, the child calls
 // _exit(0) -- bypassing atexit handlers so a sanitizer leak check on the deliberately-abandoned child
@@ -43,9 +70,53 @@ static std::optional<std::string>
 abortMessage(F&& a_fn)
 {
 #if defined(_WIN32)
-  (void)a_fn;
+  std::FILE* captured = std::tmpfile();
 
-  SKIP("death tests need fork(), which Windows does not have");
+  if (captured == nullptr) {
+    return std::nullopt;
+  }
+
+  (void)std::fflush(nullptr);
+
+  const int saved = TestPlatform::duplicate(TestPlatform::StderrFd);
+
+  if (saved < 0 || TestPlatform::redirect(TestPlatform::descriptorOf(captured), TestPlatform::StderrFd) < 0) {
+    std::fclose(captured);
+
+    return std::nullopt;
+  }
+
+  // No "abort() has been called" message box or crash report.
+  (void)_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+
+  const auto previous = std::signal(SIGABRT, TestDeathDetail::onAbort);
+  bool       aborted  = false;
+
+  if (setjmp(TestDeathDetail::abortJump()) == 0) {
+    a_fn();
+  }
+  else {
+    aborted = true;
+  }
+
+  (void)std::signal(SIGABRT, previous);
+  (void)std::fflush(stderr);
+  (void)TestPlatform::redirect(saved, TestPlatform::StderrFd);
+  (void)TestPlatform::closeDescriptor(saved);
+
+  std::string message;
+
+  std::rewind(captured);
+
+  for (int c = std::fgetc(captured); c != EOF; c = std::fgetc(captured)) {
+    message.push_back(static_cast<char>(c));
+  }
+
+  std::fclose(captured);
+
+  if (aborted) {
+    return message;
+  }
 
   return std::nullopt;
 #else
@@ -137,6 +208,7 @@ requireAbortsWith(const std::vector<AbortCase>& a_cases)
   }
 }
 
+#if !defined(_WIN32)
 // True iff a_fn, run in a forked child that then exits through std::exit (running the static
 // destructors), ends with exit status 0. For checking what happens at program exit, where any failure
 // (an abort, a crash, or a nonzero status) counts.
@@ -144,13 +216,6 @@ template <class F>
 static bool
 exitsCleanly(F&& a_fn)
 {
-#if defined(_WIN32)
-  (void)a_fn;
-
-  SKIP("exit tests need fork(), which Windows does not have");
-
-  return false;
-#else
   // Flushed first, or the child would write the parent's buffered output a second time.
   (void)std::fflush(nullptr);
 
@@ -171,8 +236,8 @@ exitsCleanly(F&& a_fn)
   (void)waitpid(pid, &status, 0);
 
   return (WIFEXITED(status) != 0) && (WEXITSTATUS(status) == 0);
-#endif
 }
+#endif
 
 // The name the EBGEOMETRY_EXPECT death tests use.
 template <class F>

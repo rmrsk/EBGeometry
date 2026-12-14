@@ -38,15 +38,6 @@
 #include "EBGeometry_Macros.hpp"
 #include "EBGeometry_Pool.hpp"
 
-// GCC 14 and later warn (-Wdangling-reference) on a reference bound to a span that a call on a temporary returned,
-// as if the span pointed into the temporary; a span points into a pool, which outlives the temporary. The attribute
-// says so. Not in a CUDA or HIP compile, whose front ends do not know it.
-#if defined(__GNUC__) && !defined(__clang__) && !defined(__CUDACC__) && !defined(__HIPCC__) && (__GNUC__ >= 14)
-#define EBGEOMETRY_POOL_VIEW [[gnu::no_dangling]]
-#else
-#define EBGEOMETRY_POOL_VIEW
-#endif
-
 namespace EBGeometry {
 
 /**
@@ -57,7 +48,7 @@ namespace EBGeometry {
  * @tparam T Element type.
  */
 template <class T>
-struct EBGEOMETRY_POOL_VIEW PODSpan
+struct PODSpan
 {
   /// @brief Raw pointer to element 0 inside the pool's block, as resolved when the span was bound.
   T* m_ptr = nullptr;
