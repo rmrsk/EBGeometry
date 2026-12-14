@@ -15,5 +15,5 @@
 *.off -text
 *.csv -text
 
-# A Windows batch file runs only with CRLF line endings.
-*.bat text eol=crlf
+# A Windows batch file runs only with CRLF line endings: kept as committed, with them.
+*.bat -text
