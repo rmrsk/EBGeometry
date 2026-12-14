@@ -87,11 +87,20 @@ abortMessage(F&& a_fn)
     return std::nullopt;
   }
 
-  // No "abort() has been called" message box or crash report.
+  // No "abort() has been called" message box or crash report; left so for the rest of the test process, which
+  // only aborts this way.
   (void)_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 
   const auto previous = std::signal(SIGABRT, TestDeathDetail::onAbort);
   bool       aborted  = false;
+
+  if (previous == SIG_ERR) {
+    (void)TestPlatform::redirect(saved, TestPlatform::StderrFd);
+    (void)TestPlatform::closeDescriptor(saved);
+    std::fclose(captured);
+
+    return std::nullopt;
+  }
 
   if (setjmp(TestDeathDetail::abortJump()) == 0) {
     a_fn();
