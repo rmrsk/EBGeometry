@@ -350,5 +350,7 @@ if(TARGET Catch2::Catch2WithMain)
   target_link_libraries(TestStudioWriter PRIVATE EBGeometry::EBGeometry Catch2::Catch2WithMain)
   target_compile_options(TestStudioWriter PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")
   target_compile_definitions(TestStudioWriter PRIVATE EBGEOMETRY_TEST_DATA_DIR="${_studio_repo}/Tests/data")
-  catch_discover_tests(TestStudioWriter TEST_SPEC "*" PROPERTIES LABELS "unit;studio")
+  # One label: Catch2's discovery splits a list of them into the properties, and loses what follows the first,
+  # Catch2's own code for a skipped test among them.
+  catch_discover_tests(TestStudioWriter TEST_SPEC "*" PROPERTIES LABELS "unit")
 endif()
