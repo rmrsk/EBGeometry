@@ -11,6 +11,7 @@
 #include "TestDeath.hpp"
 #include "TestFloatingPointUtils.hpp"
 #include "TestGPU.hpp"
+#include "TestPlatform.hpp"
 #include "TestTapeUtils.hpp"
 #include "TestUtilities.hpp"
 
@@ -21,8 +22,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#include <unistd.h>
 
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -384,15 +383,15 @@ TEMPLATE_TEST_CASE("Tape: a union as written reports its size, and a large one w
 
     (void)std::fflush(stderr);
 
-    const int saved = dup(STDERR_FILENO);
+    const int saved = TestPlatform::duplicate(TestPlatform::StderrFd);
 
-    REQUIRE(dup2(fileno(captured), STDERR_FILENO) >= 0);
+    REQUIRE(TestPlatform::redirect(TestPlatform::descriptorOf(captured), TestPlatform::StderrFd) >= 0);
 
     const Tape<T> tape(pool, a_expr, a_options);
 
     (void)std::fflush(stderr);
-    (void)dup2(saved, STDERR_FILENO);
-    (void)close(saved);
+    (void)TestPlatform::redirect(saved, TestPlatform::StderrFd);
+    (void)TestPlatform::closeDescriptor(saved);
 
     std::string text;
 

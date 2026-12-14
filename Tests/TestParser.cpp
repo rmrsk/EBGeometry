@@ -8,6 +8,7 @@
 #include "TestDeath.hpp"
 #include "TestFloatingPointUtils.hpp"
 #include "TestLocale.hpp"
+#include "TestPlatform.hpp"
 #include "TestUtilities.hpp"
 
 #include <algorithm>
@@ -21,8 +22,6 @@
 #include <string>
 #include <type_traits>
 #include <vector>
-
-#include <unistd.h>
 
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -46,7 +45,8 @@ readBytes(const std::string& a_path)
 std::string
 writeScratch(const std::string& a_name, const std::string& a_content)
 {
-  const auto dir = std::filesystem::temp_directory_path() / ("ebgeometry_test_parser_" + std::to_string(::getpid()));
+  const auto dir =
+    std::filesystem::temp_directory_path() / ("ebgeometry_test_parser_" + std::to_string(TestPlatform::processId()));
 
   std::filesystem::create_directories(dir);
 

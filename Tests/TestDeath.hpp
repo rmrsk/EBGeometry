@@ -7,6 +7,9 @@
 //
 // EBGEOMETRY_REQUIRE is always on, so its death tests run in every build. EBGEOMETRY_EXPECT is a no-op
 // unless EBGEOMETRY_ENABLE_ASSERTIONS is defined, so callers guard those death tests on that macro.
+//
+// Windows has no fork(): there a death test skips (Catch2's SKIP, which ends the test case), and the rest of the
+// suite runs.
 
 #ifndef EBGEOMETRY_TEST_DEATH_HPP
 #define EBGEOMETRY_TEST_DEATH_HPP
@@ -20,8 +23,10 @@
 #include <utility>
 #include <vector>
 
+#if !defined(_WIN32)
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #if defined(__linux__)
 #include <sys/prctl.h>
@@ -37,6 +42,13 @@ template <class F>
 static std::optional<std::string>
 abortMessage(F&& a_fn)
 {
+#if defined(_WIN32)
+  (void)a_fn;
+
+  SKIP("death tests need fork(), which Windows does not have");
+
+  return std::nullopt;
+#else
   std::FILE* captured = std::tmpfile();
 
   if (captured == nullptr) {
@@ -86,6 +98,7 @@ abortMessage(F&& a_fn)
   }
 
   return std::nullopt;
+#endif
 }
 
 // True iff a_fn aborts (SIGABRT) when run in a forked child.
@@ -131,6 +144,13 @@ template <class F>
 static bool
 exitsCleanly(F&& a_fn)
 {
+#if defined(_WIN32)
+  (void)a_fn;
+
+  SKIP("exit tests need fork(), which Windows does not have");
+
+  return false;
+#else
   // Flushed first, or the child would write the parent's buffered output a second time.
   (void)std::fflush(nullptr);
 
@@ -151,6 +171,7 @@ exitsCleanly(F&& a_fn)
   (void)waitpid(pid, &status, 0);
 
   return (WIFEXITED(status) != 0) && (WEXITSTATUS(status) == 0);
+#endif
 }
 
 // The name the EBGEOMETRY_EXPECT death tests use.

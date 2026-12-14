@@ -27,7 +27,8 @@ public:
 
     m_previousC = (current != nullptr) ? current : "C";
 
-    for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "nb_NO.UTF-8", "nb_NO.utf8", "fr_FR.UTF-8", "fr_FR.utf8"}) {
+    for (const char* name :
+         {"de_DE.UTF-8", "de_DE.utf8", "nb_NO.UTF-8", "nb_NO.utf8", "fr_FR.UTF-8", "fr_FR.utf8", "de-DE"}) {
       try {
         m_previous = std::locale::global(std::locale(name));
         m_active   = true;

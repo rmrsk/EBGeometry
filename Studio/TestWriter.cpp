@@ -15,7 +15,9 @@
 #include <utility>
 #include <vector>
 
+#if !defined(_WIN32)
 #include <unistd.h>
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -859,10 +861,12 @@ TEST_CASE("Writer: a write that cannot write one of its files changes none", "[S
 
   SECTION("setup.ebg is read-only")
   {
-    // Root writes a read-only file all the same.
+    // Root writes a read-only file all the same (Windows has no such user).
+#if !defined(_WIN32)
     if (geteuid() == 0) {
       SKIP("running as root");
     }
+#endif
 
     const std::string folder = copyOfWire("read-only");
 

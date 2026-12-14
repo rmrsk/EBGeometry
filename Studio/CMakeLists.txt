@@ -91,12 +91,34 @@ set(EBGEOMETRY_STUDIO_PRECISION float CACHE STRING "Precision ebgstudio builds m
 set_property(CACHE EBGEOMETRY_STUDIO_PRECISION PROPERTY STRINGS float double)
 target_compile_definitions(ebgstudio PRIVATE EBGEOMETRY_STUDIO_PRECISION=${EBGEOMETRY_STUDIO_PRECISION})
 
+# The compiler's spelling of the warning sets and of an unoptimized compile: MSVC's, or GCC's and Clang's.
+if(MSVC)
+  set(_studio_strict /W3 /WX)
+  set(_studio_warnings /W3)
+  set(_studio_quiet /w)
+  set(_studio_unoptimized /Od)
+else()
+  set(_studio_strict -Wall -Wextra -Wpedantic -Wdouble-promotion -Werror)
+  set(_studio_warnings -Wall -Wextra)
+  set(_studio_quiet -w)
+  set(_studio_unoptimized -O0)
+endif()
+
+# On Windows, on its own (the EBGeometry project sets these on its target): objects past 2^16 sections, and for MSVC
+# standard conformance, UTF-8 sources, a truthful __cplusplus, no min/max macros from <windows.h> and no warnings
+# that getenv() and fopen() are unsafe.
+if(_studio_alone AND MSVC)
+  target_compile_options(ebgstudio PRIVATE /bigobj /permissive- /utf-8 /Zc:__cplusplus)
+  target_compile_definitions(ebgstudio PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+elseif(_studio_alone AND WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(ebgstudio PRIVATE -Wa,-mbig-obj)
+endif()
+
 # Warnings fail the build only with the tests (CI and development): an install with a newer compiler warns.
 if(EBGEOMETRY_BUILD_TESTS)
-  target_compile_options(ebgstudio PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-Wdouble-promotion;-Werror>)
+  target_compile_options(ebgstudio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")
 else()
-  target_compile_options(ebgstudio PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra>)
+  target_compile_options(ebgstudio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_warnings}>")
 endif()
 
 if(EBGEOMETRY_ENABLE_SANITIZERS)
@@ -152,7 +174,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   target_link_libraries(ebgstudio_imgui PUBLIC SDL2::SDL2)
   target_compile_features(ebgstudio_imgui PUBLIC cxx_std_17)
   # Another project's code: its warnings are its own (a build with -Werror in CMAKE_CXX_FLAGS still builds it).
-  target_compile_options(ebgstudio_imgui PRIVATE -w)
+  target_compile_options(ebgstudio_imgui PRIVATE ${_studio_quiet})
 
   # The fonts, checked, and ImGui's tool that writes a font as a compressed C array.
   set(_fonts "${CMAKE_CURRENT_BINARY_DIR}/fonts")
@@ -177,7 +199,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   endforeach()
 
   add_executable(ebgstudio_binary_to_compressed_c "${_imgui}/misc/fonts/binary_to_compressed_c.cpp")
-  target_compile_options(ebgstudio_binary_to_compressed_c PRIVATE -w)
+  target_compile_options(ebgstudio_binary_to_compressed_c PRIVATE ${_studio_quiet})
 
   add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/studio-fonts.cpp"
                      COMMAND "${CMAKE_COMMAND}" -DTOOL=$<TARGET_FILE:ebgstudio_binary_to_compressed_c>
@@ -189,7 +211,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
                      VERBATIM)
 
   add_library(ebgstudio_fonts OBJECT "${CMAKE_CURRENT_BINARY_DIR}/studio-fonts.cpp")
-  target_compile_options(ebgstudio_fonts PRIVATE -w -O0)
+  target_compile_options(ebgstudio_fonts PRIVATE ${_studio_quiet} ${_studio_unoptimized})
 
   target_sources(ebgstudio PRIVATE $<TARGET_OBJECTS:ebgstudio_fonts>)
   target_link_libraries(ebgstudio PRIVATE ebgstudio_imgui)
@@ -317,8 +339,7 @@ set_tests_properties(ebgstudio-check-cubes ebgstudio-print-cubes ebgstudio-param
 if(TARGET Catch2::Catch2WithMain)
   add_executable(TestStudioWriter TestWriter.cpp)
   target_link_libraries(TestStudioWriter PRIVATE EBGeometry::EBGeometry Catch2::Catch2WithMain)
-  target_compile_options(TestStudioWriter PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-Wdouble-promotion;-Werror>)
+  target_compile_options(TestStudioWriter PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")
   target_compile_definitions(TestStudioWriter PRIVATE EBGEOMETRY_TEST_DATA_DIR="${_studio_repo}/Tests/data")
   catch_discover_tests(TestStudioWriter TEST_SPEC "*" PROPERTIES LABELS "unit;studio")
 endif()

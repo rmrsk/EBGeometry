@@ -56,7 +56,8 @@ inline constexpr size_t PoolBaseAlign = 256;
  * @details Runtime-virtual so that placement (host/device/managed/pinned) is a runtime choice.
  * Allocation and deallocation are host-only operations -- memory is never obtained from device
  * code. The @c (bytes, alignment) pair is passed back to @ref deallocate (the @c std::pmr
- * convention), so a resource built on @c std::aligned_alloc / @c free needs no size bookkeeping.
+ * convention), so a resource built on @c std::aligned_alloc / @c free (or Windows' @c _aligned_malloc /
+ * @c _aligned_free) needs no size bookkeeping.
  *
  * The type is deliberately non-copyable: a resource's identity matters (two pools over the same
  * resource share a placement), and copying an allocator has no meaning.
@@ -152,7 +153,7 @@ public:
 
 /**
  * @brief Host memory resource: plain aligned allocation in host RAM (@c std::aligned_alloc /
- * @c free family).
+ * @c free family; @c _aligned_malloc / @c _aligned_free on Windows).
  * @details Always compiled, on every backend. Blocks are host-accessible and not device-accessible.
  */
 class HostMemoryResource final : public MemoryResource

@@ -894,11 +894,20 @@ private:
   // The text's size at a text scale of 1, in screen units.
   static constexpr float FontSize = 15.0F;
 
-  // Where the user's choices are kept between runs: $XDG_CONFIG_HOME/ebgstudio/studio.conf, or ~/.config/...; empty
-  // for nowhere.
+  // Where the user's choices are kept between runs: $XDG_CONFIG_HOME/ebgstudio/studio.conf, or ~/.config/... (on
+  // Windows, %APPDATA%\ebgstudio\studio.conf); empty for nowhere.
   static std::filesystem::path
   settingsPath()
   {
+#if defined(_WIN32)
+    const char* appData = std::getenv("APPDATA");
+
+    if (appData != nullptr && *appData != '\0') {
+      return std::filesystem::path(appData) / "ebgstudio" / "studio.conf";
+    }
+
+    return {};
+#else
     const char* config = std::getenv("XDG_CONFIG_HOME");
     const char* home   = std::getenv("HOME");
 
@@ -911,6 +920,7 @@ private:
     }
 
     return {};
+#endif
   }
 
   // Read the user's choices (the theme, the text's scale, the panes shown and their sizes, the grid lines); a missing
