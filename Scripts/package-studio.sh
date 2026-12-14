@@ -15,7 +15,7 @@
 set -euo pipefail
 
 if [[ $# -lt 3 ]]; then
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '6,13p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 

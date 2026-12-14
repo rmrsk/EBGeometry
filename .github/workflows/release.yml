@@ -51,7 +51,7 @@ jobs:
           ldd ./ebgstudio | grep -q 'libSDL2.*=> .*/lib/libSDL2' || { echo "SDL2 is not the bundled one"; ldd ./ebgstudio; exit 1; }
           ./ebgstudio check Models/cooling_block/setup.ebg --all-domains
           ./ebgstudio render Models/cooling_block/setup.ebg -o frame.ppm --size 64 64
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ebgstudio-linux
           path: ebgstudio-*-linux-x86_64.tar.gz
@@ -88,7 +88,7 @@ jobs:
           cd "$RUNNER_TEMP/check"/ebgstudio-*
           ./ebgstudio.exe check Models/cooling_block/setup.ebg --all-domains
           ./ebgstudio.exe render Models/cooling_block/setup.ebg -o frame.ppm --size 64 64
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ebgstudio-windows
           path: ebgstudio-*-windows-x64.zip
@@ -101,7 +101,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
       - name: Draft the release
