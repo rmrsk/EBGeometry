@@ -115,6 +115,14 @@ elseif(_studio_alone AND WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(ebgstudio PRIVATE -Wa,-mbig-obj)
 endif()
 
+# On Windows, on its own: the 8 MB stack of Linux and macOS, which the language's depth limits are set for (Windows
+# gives a program's main thread 1 MB).
+if(_studio_alone AND MSVC)
+  target_link_options(ebgstudio PRIVATE /STACK:8388608)
+elseif(_studio_alone AND WIN32)
+  target_link_options(ebgstudio PRIVATE -Wl,--stack,8388608)
+endif()
+
 # Warnings fail the build only with the tests (CI and development): an install with a newer compiler warns.
 if(EBGEOMETRY_BUILD_TESTS)
   target_compile_options(ebgstudio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")

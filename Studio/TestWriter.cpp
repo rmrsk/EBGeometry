@@ -416,7 +416,7 @@ labeledModel(const std::string& a_name)
   fs::remove_all(folder);
   fs::create_directories(folder);
 
-  std::ofstream(folder / "model.ebg")
+  std::ofstream(folder / "model.ebg", std::ios::binary)
     << "ebg 1\n"
        "duct = box((0, 0, 0), (4, 1, 1)).label(\"wall\")\n"
        "post = cylinder((1, 0.5, 0), (1, 0.5, 1), 0.2).label(\"pin\", cap1 = \"top\")\n"
@@ -621,7 +621,7 @@ TEST_CASE("Writer: no write over a file changed on disk since it was read", "[St
   writer.attach(model);
 
   // The user saves setup.ebg in an editor after the model was read.
-  std::ofstream(folder + "/setup.ebg", std::ios::app) << "# edited by hand\n";
+  std::ofstream(folder + "/setup.ebg", std::ios::binary | std::ios::app) << "# edited by hand\n";
 
   RegionNames names = model.names();
 
@@ -641,7 +641,15 @@ TEST_CASE("Writer: a file that is a link is written through it, the link kept", 
 
   // setup.ebg a link to a file kept elsewhere.
   fs::rename(folder + "/setup.ebg", folder + "/shared-setup.ebg");
-  fs::create_symlink("shared-setup.ebg", folder + "/setup.ebg");
+
+  // Windows makes links only for some users, and MinGW's standard library not at all.
+  std::error_code linked;
+
+  fs::create_symlink("shared-setup.ebg", folder + "/setup.ebg", linked);
+
+  if (linked) {
+    SKIP("no symbolic link could be made here: " << linked.message());
+  }
 
   Pool pool(hostMemoryResource());
 
@@ -702,7 +710,7 @@ TEST_CASE("Writer: what cannot be named where it is made is not written", "[Stud
   const std::string folder = copyOfWire("refused");
 
   // Two spheres sharing a label, a box used twice, and the wire as before.
-  std::ofstream(folder + "/model.ebg") << R"(ebg 1
+  std::ofstream(folder + "/model.ebg", std::ios::binary) << R"(ebg 1
 
 ball = sphere((3, 0, 0), 0.5).label("wall")
 other = sphere((-3, 0, 0), 0.5).label("wall")
@@ -713,7 +721,7 @@ object overlay {
   region core = union(ball, other, block, block.translate((0, 2, 0)))
 }
 )";
-  std::ofstream(folder + "/setup.ebg") << "ebg 1\n\ninclude(\"model.ebg\")\n";
+  std::ofstream(folder + "/setup.ebg", std::ios::binary) << "ebg 1\n\ninclude(\"model.ebg\")\n";
 
   Pool pool(hostMemoryResource());
 
@@ -758,7 +766,7 @@ TEST_CASE("Writer: a group naming a region group is kept as written, renamed or 
   const std::string folder = copyOfWire("region-group");
 
   // A cable of two regions, and a group naming the interface of the whole cable with the air.
-  std::ofstream(folder + "/model.ebg") << R"(ebg 1
+  std::ofstream(folder + "/model.ebg", std::ios::binary) << R"(ebg 1
 
 cable = overlay {
   region jacket = cylinder((0, 0, -1), (0, 0, 1), 0.5) material ptfe
@@ -770,7 +778,7 @@ object overlay {
   region cable = cable
 }
 )";
-  std::ofstream(folder + "/setup.ebg") << R"(ebg 1
+  std::ofstream(folder + "/setup.ebg", std::ios::binary) << R"(ebg 1
 
 include("model.ebg")
 
@@ -897,11 +905,12 @@ TEST_CASE("Writer: a mesh is picked by its face group, or whole without one, and
     fs::remove_all(to);
     fs::create_directories(to);
 
-    std::ofstream(to / "part.obj") << a_mesh;
-    std::ofstream(to / "model.ebg") << "ebg 1\n\nair  = box((-2, -2, -2), (2, 2, 2))\npart = mesh(\"part.obj\")\n\n"
-                                       "object overlay {\n  region gas   = air material air\n  region solid = part "
-                                       "material steel\n}\n";
-    std::ofstream(to / "setup.ebg")
+    std::ofstream(to / "part.obj", std::ios::binary) << a_mesh;
+    std::ofstream(to / "model.ebg", std::ios::binary)
+      << "ebg 1\n\nair  = box((-2, -2, -2), (2, 2, 2))\npart = mesh(\"part.obj\")\n\n"
+         "object overlay {\n  region gas   = air material air\n  region solid = part "
+         "material steel\n}\n";
+    std::ofstream(to / "setup.ebg", std::ios::binary)
       << "ebg 1\n\ninclude(\"model.ebg\")\nmaterial air { density = 1.2 }\nmaterial steel { density = 7850 }\n\n"
          "domain flow {\n  subdomain fluid = gas\n  group far = remaining()\n}\n";
 
@@ -984,7 +993,7 @@ TEST_CASE("Writer: a picked level is written by the value making it, or hoisted 
   const std::string folder = copyOfWire("levels");
 
   // Leaves: the two posts (the frame), then the bolts' two, then their copy's two.
-  std::ofstream(folder + "/model.ebg") << R"(ebg 1
+  std::ofstream(folder + "/model.ebg", std::ios::binary) << R"(ebg 1
 
 frame = union(box((-2, -2, -2), (-1, 2, 2)), box((1, -2, -2), (2, 2, 2)))
 bolts = union(sphere((0, 0, 1), 0.2), sphere((0, 0, -1), 0.2))
@@ -994,7 +1003,7 @@ object overlay {
   region core = union(frame, union(bolts, bolts.translate((0, 1, 0))))
 }
 )";
-  std::ofstream(folder + "/setup.ebg") << "ebg 1\n\ninclude(\"model.ebg\")\n";
+  std::ofstream(folder + "/setup.ebg", std::ios::binary) << "ebg 1\n\ninclude(\"model.ebg\")\n";
 
   Pool pool(hostMemoryResource());
 
@@ -1038,7 +1047,7 @@ object overlay {
   CHECK_THAT(pickLevel(3, 2, ""), Catch::Matchers::ContainsSubstring("is used 2 times"));
 
   // Both copies: a union written inside the core's, hoisted into a value of the name given (kept apart from frame).
-  std::ofstream(folder + "/setup.ebg") << "ebg 1\n\ninclude(\"model.ebg\")\n";
+  std::ofstream(folder + "/setup.ebg", std::ios::binary) << "ebg 1\n\ninclude(\"model.ebg\")\n";
 
   const auto fresh = Language::read<T>(folder + "/setup.ebg", pool);
 
@@ -1087,7 +1096,7 @@ TEST_CASE("Writer: a level hoisted from a call written over several lines, named
   const std::string folder = copyOfWire("chain");
 
   // Leaves: the gas's box 0, the chain's two boxes 1 and 2, the spheres 3 and 4.
-  std::ofstream(folder + "/model.ebg") << R"(ebg 1
+  std::ofstream(folder + "/model.ebg", std::ios::binary) << R"(ebg 1
 
 object overlay {
   region gas  = box((-4, -4, -4), (4, 4, 4))
@@ -1097,7 +1106,7 @@ object overlay {
                       bvh_union(sphere((3, 0, 0), 0.2), sphere((-3, 0, 0), 0.2)))
 }
 )";
-  std::ofstream(folder + "/setup.ebg") << "ebg 1\n\ninclude(\"model.ebg\")\n";
+  std::ofstream(folder + "/setup.ebg", std::ios::binary) << "ebg 1\n\ninclude(\"model.ebg\")\n";
 
   Pool pool(hostMemoryResource());
 
@@ -1154,7 +1163,7 @@ TEST_CASE("Writer: faces picked on a mesh are written as a part into its parts f
   fs::create_directories(folder / "meshes");
   fs::copy_file(fs::path(EBGEOMETRY_TEST_DATA_DIR) / "cube_groups.obj", folder / "meshes" / "cube.obj");
 
-  std::ofstream(folder / "model.ebg") << "ebg 1\nobject mesh(\"meshes/cube.obj\")\n";
+  std::ofstream(folder / "model.ebg", std::ios::binary) << "ebg 1\nobject mesh(\"meshes/cube.obj\")\n";
 
   Pool pool(hostMemoryResource());
 
@@ -1208,7 +1217,7 @@ TEST_CASE("Writer: faces picked on a mesh are written as a part into its parts f
   }
 
   // A shape that is no mesh: nothing written.
-  std::ofstream(folder / "ball.ebg") << "ebg 1\nobject sphere((0, 0, 0), 1)\n";
+  std::ofstream(folder / "ball.ebg", std::ios::binary) << "ebg 1\nobject sphere((0, 0, 0), 1)\n";
 
   const auto ball = Language::read<T>((folder / "ball.ebg").string(), pool);
 

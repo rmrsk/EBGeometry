@@ -162,6 +162,15 @@ if(EBGEOMETRY_PLATFORM_FLAGS)
   target_compile_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CXX>:${EBGEOMETRY_PLATFORM_FLAGS}>>")
 endif()
 
+# A Windows program's main thread gets a 1 MB stack (MinGW's 2 MB), against 8 MB on Linux and macOS. The language's
+# depth limits are set so that a model as deep as they allow compiles on the larger one, so this project's programs
+# ask for it too.
+if(MSVC)
+  target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:/STACK:8388608>")
+elseif(WIN32)
+  target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:-Wl,--stack,8388608>")
+endif()
+
 # The warnings this project's own tests and studio fail on, and none for other projects' code built with them.
 # MSVC's /W3 is its recommended level for production code, without its warnings on narrowing conversions
 # (C4244, C4267, C4305), which GCC's set leaves alone too (-Wconversion is not on).
