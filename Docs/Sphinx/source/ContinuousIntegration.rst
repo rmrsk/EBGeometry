@@ -295,7 +295,8 @@ A second workflow, ``release.yml``, builds ``ebgstudio`` for download, on the CP
 22.04, so the binary runs on that glibc and newer, with SDL2 bundled beside it) and on Windows (MSVC, its C++ runtime
 linked in, ``SDL2.dll`` beside it). ``Scripts/package-studio.sh`` packages each with the models it comes with and the
 licenses of what it is built from, and the job checks the unpacked package (``check`` and ``render`` on a model). A tag
-``v*`` attaches both packages to a draft release of the tag, which the maintainer publishes; a pull request that
+``v*`` must name the version ``CMakeLists.txt`` declares (``v1.1.0`` for ``project(EBGeometry VERSION 1.1.0)``), or
+nothing is built; it attaches both packages to a draft release of the tag, which the maintainer publishes; a pull request that
 changes the workflow or the script builds and checks them without a release.
 
 Package installs and time limits

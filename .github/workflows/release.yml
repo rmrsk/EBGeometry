@@ -24,7 +24,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  Version:
+    # On a tag, the tag must name the version the code declares (project(EBGeometry VERSION ...) in CMakeLists.txt):
+    # a tag v1.2.0 on code that still says 1.1.0 stops here, before anything is built.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The tag and the declared version agree
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          declared=$(sed -nE 's/^project\(EBGeometry VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          if [[ "v$declared" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt declares version $declared"
+            exit 1
+          fi
+          echo "Tag $GITHUB_REF_NAME matches the declared version $declared."
+
   Linux:
+    needs: [Version]
     # Built on the oldest supported Ubuntu, so that the binary runs on any distribution with that glibc or a newer one.
     # SDL2 is bundled beside it (lib/, found through the binary's RUNPATH); SDL2 itself opens the system's X11 or
     # Wayland libraries when the window starts.
@@ -57,6 +77,7 @@ jobs:
           path: ebgstudio-*-linux-x86_64.tar.gz
 
   Windows:
+    needs: [Version]
     # Visual Studio's compiler, with its C++ runtime linked in (/MT), so that the binary needs no Visual C++
     # redistributable; SDL2.dll, from SDL's release, beside it.
     runs-on: windows-2025
