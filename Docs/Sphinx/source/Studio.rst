@@ -45,6 +45,10 @@ one place.
      - the above, then ``cmake --install <build>``
      - ``<prefix>/bin/ebgstudio``
 
+Pre-built ``ebgstudio`` for Linux (x86-64) and Windows (x64) is attached to each release on GitHub: a package to
+unpack and run, with the models it comes with. It runs on the CPU; a GPU build is built from source, as below, since a
+GPU binary is tied to one device architecture and driver.
+
 On Windows the binary is ``ebgstudio.exe``. It builds with Visual Studio's compiler through CMake (add ``-G Ninja``),
 and with MinGW-w64 through CMake or, in MSYS2's shell, ``make``; :ref:`Sec:BuildingWindows` sets up either compiler
 and SDL2, and lists the DLLs to copy beside the program to start it from Explorer.

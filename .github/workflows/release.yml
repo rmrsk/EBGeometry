@@ -1,0 +1,113 @@
+name: ebgstudio binaries
+
+# Builds ebgstudio for Linux (x86-64) and Windows (x64), CPU only, packaged with its window's shared libraries, the
+# models it comes with and the licenses of what it is built from. A tag v* also attaches the packages to a draft
+# release of that tag, which the maintainer publishes. A pull request that changes this workflow builds and checks the
+# packages, without a release; so can a run started by hand (workflow_dispatch).
+#
+# CPU only: a GPU build ties a binary to one device architecture and a driver version, so it stays a build from
+# source (Building.rst).
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/release.yml', 'Scripts/package-studio.sh']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}-release
+  cancel-in-progress: true
+
+jobs:
+  Linux:
+    # Built on the oldest supported Ubuntu, so that the binary runs on any distribution with that glibc or a newer one.
+    # SDL2 is bundled beside it (lib/, found through the binary's RUNPATH); SDL2 itself opens the system's X11 or
+    # Wayland libraries when the window starts.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install packages
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libsdl2-dev patchelf
+      - name: Build
+        run: |
+          cmake -S Studio -B build/studio -DCMAKE_BUILD_TYPE=Release -DEBGEOMETRY_VIEWER=SDL2
+          cmake --build build/studio --parallel "$(nproc)"
+      - name: Package
+        run: Scripts/package-studio.sh linux "${GITHUB_REF_NAME}" build/studio
+      - name: Check the package
+        run: |
+          mkdir -p "$RUNNER_TEMP/check" && tar -xzf ebgstudio-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"/ebgstudio-*
+          ldd ./ebgstudio | grep -q 'libSDL2.*=> .*/lib/libSDL2' || { echo "SDL2 is not the bundled one"; ldd ./ebgstudio; exit 1; }
+          ./ebgstudio check Models/cooling_block/setup.ebg --all-domains
+          ./ebgstudio render Models/cooling_block/setup.ebg -o frame.ppm --size 64 64
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ebgstudio-linux
+          path: ebgstudio-*-linux-x86_64.tar.gz
+
+  Windows:
+    # Visual Studio's compiler, with its C++ runtime linked in (/MT), so that the binary needs no Visual C++
+    # redistributable; SDL2.dll, from SDL's release, beside it.
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install SDL2
+        run: |
+          curl -fsSL -o sdl2.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.10/SDL2-devel-2.30.10-VC.zip
+          echo "a9adab9a570a72d2e4f1565dcf0275b7d9ef7b487e05ba0cf7a7a0f35c79c5e7 *sdl2.zip" | sha256sum -c -
+          7z x -y -o"$RUNNER_TEMP" sdl2.zip > /dev/null
+          echo "SDL2_DIR=$RUNNER_TEMP/SDL2-2.30.10/cmake" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S Studio -B build/studio -G Ninja -DCMAKE_CXX_COMPILER=cl -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DEBGEOMETRY_VIEWER=SDL2
+          cmake --build build/studio --parallel "$NUMBER_OF_PROCESSORS"
+      - name: Package
+        run: Scripts/package-studio.sh windows "${GITHUB_REF_NAME}" build/studio "$RUNNER_TEMP/SDL2-2.30.10"
+      - name: Check the package
+        run: |
+          mkdir -p "$RUNNER_TEMP/check" && 7z x -y -o"$RUNNER_TEMP/check" ebgstudio-*-windows-x64.zip > /dev/null
+          cd "$RUNNER_TEMP/check"/ebgstudio-*
+          ./ebgstudio.exe check Models/cooling_block/setup.ebg --all-domains
+          ./ebgstudio.exe render Models/cooling_block/setup.ebg -o frame.ppm --size 64 64
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ebgstudio-windows
+          path: ebgstudio-*-windows-x64.zip
+
+  Release:
+    # On a tag only: a draft release of the tag, with both packages, for the maintainer to publish.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [Linux, Windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "ebgstudio $GITHUB_REF_NAME" --notes "ebgstudio $GITHUB_REF_NAME for Linux (x86-64) and Windows (x64), CPU only." \
+            ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip
