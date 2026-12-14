@@ -107,7 +107,13 @@ jobs:
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
+        # A re-run (of a failed job, or for a tag pushed again) replaces the packages of the draft made before.
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "ebgstudio $GITHUB_REF_NAME" --notes "ebgstudio $GITHUB_REF_NAME for Linux (x86-64) and Windows (x64), CPU only." \
-            ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+              ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "ebgstudio $GITHUB_REF_NAME" --notes "ebgstudio $GITHUB_REF_NAME for Linux (x86-64) and Windows (x64), CPU only." \
+              ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip
+          fi

@@ -56,8 +56,15 @@ if [[ "$platform" == linux ]]; then
   cp -L "$library" "$name/lib/"
   patchelf --set-rpath '$ORIGIN/lib' "$name/ebgstudio"
 
-  sdlLicense=$(dpkg -L "$(dpkg -S "$(readlink -f "$library")" | cut -d: -f1)" | grep -m1 '/copyright$')
-  cp "$sdlLicense" "$name/licenses/SDL2.txt"
+  # SDL2's license, from the package the library came with.
+  sdlPackage=$(dpkg -S "$(readlink -f "$library")" 2> /dev/null | head -1 | cut -d: -f1 || true)
+
+  if [[ -z "$sdlPackage" ]]; then
+    echo "package-studio.sh: $library is not from a Debian package, whose copyright file is SDL2's license" >&2
+    exit 1
+  fi
+
+  cp "/usr/share/doc/$sdlPackage/copyright" "$name/licenses/SDL2.txt"
 else
   cp Studio/ebgstudio.exe "$name/"
   cp "$sdl/lib/x64/SDL2.dll" "$name/"
@@ -84,7 +91,8 @@ cat > "$name/README.txt" << EOF
 ebgstudio ${version}
 
 ebgstudio opens a model written in EBGeometry's .ebg language in a window that reloads it whenever its files change;
-it also checks, prints and renders models from the command line. This build runs on the CPU.
+it also checks, prints and renders models from the command line. This build runs on the CPU. The window needs a
+desktop: on Linux, X11 or Wayland, whose libraries SDL2 (in lib/) opens when the window starts.
 
   ebgstudio                                   the window, empty (File > New or Open)
   ebgstudio Models/cooling_block/setup.ebg    open a model in the window
