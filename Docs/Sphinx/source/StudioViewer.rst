@@ -133,7 +133,9 @@ group) and what is typed in its tab (tick *Edit* to type in it; the model is rea
 text there, and File > Save (Ctrl + S) writes it. Its name in the title is marked while it has unsaved changes, and a
 copy of them is kept in a hidden file beside it (``.model.ebg.backup``), offered back when the model is opened again
 after the window was closed without saving. Ctrl + Z and Ctrl + Y undo and redo each change the window writes (typing
-in the text has the field's own undo). Closing the model, or quitting, asks first to save what is unsaved.
+in the text has the field's own undo). Closing the model, or quitting, asks first to save what is unsaved. A file
+whose lines end in CRLF (as editors on Windows save them) is written with CRLF on every line, the lines the window adds
+included; any other file is written with LF.
 
 While the text typed does not read, a bar over the frame says why, the model shown is the last that read, and the
 changes made from the panels wait: their places in the text are those of the text the model was read from. *Show the

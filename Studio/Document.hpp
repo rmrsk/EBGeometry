@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+#include "LineEndings.hpp"
+
 namespace Studio {
 
 class Document
@@ -168,6 +170,9 @@ public:
     namespace fs = std::filesystem;
 
     const std::string temporary = a_path + ".ebgstudio-new";
+
+    // Lines typed into a text with CRLF line endings get them too.
+    m_text = withOneLineEnding(m_text);
 
     {
       std::ofstream out(temporary, std::ios::binary);
