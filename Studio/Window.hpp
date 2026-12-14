@@ -4528,7 +4528,7 @@ private:
     if (m_overFrame && mouse.x > inner.x && mouse.y > inner.y && onPlane(mouse, a, b) && inBox(a, b)) {
       // The cross: the plane's two lines through the point, each straight on screen, drawn across the frame.
       const ImVec2 low(inner.x, inner.y);
-      const ImVec2 far(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y);
+      const ImVec2 high(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y);
 
       for (const bool acrossA : {true, false}) {
         ImVec2 next;
@@ -4546,7 +4546,7 @@ private:
           const float dk = (k == 0) ? d.x : d.y;
           const float mk = (k == 0) ? mouse.x : mouse.y;
           const float lo = (k == 0) ? low.x : low.y;
-          const float hi = (k == 0) ? far.x : far.y;
+          const float hi = (k == 0) ? high.x : high.y;
 
           if (std::abs(dk) < 1e-6F) {
             continue;

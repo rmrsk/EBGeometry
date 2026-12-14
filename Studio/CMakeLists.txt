@@ -93,8 +93,9 @@ target_compile_definitions(ebgstudio PRIVATE EBGEOMETRY_STUDIO_PRECISION=${EBGEO
 
 # The compiler's spelling of the warning sets and of an unoptimized compile: MSVC's, or GCC's and Clang's.
 if(MSVC)
-  set(_studio_strict /W3 /WX)
-  set(_studio_warnings /W3)
+  # Without the warnings on narrowing conversions, which GCC's set leaves alone too.
+  set(_studio_strict /W3 /WX /wd4244 /wd4267 /wd4305)
+  set(_studio_warnings /W3 /wd4244 /wd4267 /wd4305)
   set(_studio_quiet /w)
   set(_studio_unoptimized /Od)
 else()

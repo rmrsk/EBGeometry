@@ -190,6 +190,12 @@ public:
   struct CellGather;
 
   /**
+   * @brief A point, as the nested functors name it: MSVC does not see the class's T in the out-of-line definition of
+   * a nested class template.
+   */
+  using Position = Vec3T<T>;
+
+  /**
    * @brief Closest cloud point to an arbitrary query point.
    * @param[in] a_query Query point (need not be in the cloud).
    * @return The nearest point and its squared distance.

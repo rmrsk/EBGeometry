@@ -163,9 +163,10 @@ if(EBGEOMETRY_PLATFORM_FLAGS)
 endif()
 
 # The warnings this project's own tests and studio fail on, and none for other projects' code built with them.
-# MSVC's /W3 is its recommended level for production code; its /W4 flags conversions GCC's set leaves alone.
+# MSVC's /W3 is its recommended level for production code, without its warnings on narrowing conversions
+# (C4244, C4267, C4305), which GCC's set leaves alone too (-Wconversion is not on).
 if(MSVC)
-  set(EBGEOMETRY_STRICT_WARNINGS /W3 /WX)
+  set(EBGEOMETRY_STRICT_WARNINGS /W3 /WX /wd4244 /wd4267 /wd4305)
   set(EBGEOMETRY_NO_WARNINGS /w)
 else()
   set(EBGEOMETRY_STRICT_WARNINGS -Wall -Wextra -Wpedantic -Wcast-qual -Wcast-align -Wnon-virtual-dtor

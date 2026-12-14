@@ -178,8 +178,8 @@ auto EqualCounts = [](std::vector<X> a_primitives) -> Array<std::vector<X>, K> {
 
   EBGEOMETRY_EXPECT(!a_primitives.empty());
 
-  const int length = a_primitives.size() / K;
-  int       remain = a_primitives.size() % K;
+  const int length = static_cast<int>(a_primitives.size() / K);
+  int       remain = static_cast<int>(a_primitives.size() % K);
 
   int begin = 0;
   int end   = 0;
@@ -650,10 +650,11 @@ auto MidpointPartitioner = [](PrimAndBVList<P, BV> a_primsAndBVs) -> Array<PrimA
  * @tparam K  Tree branching factor.
  * @param[in] a_node BVH node.
  * @return True if the node has fewer than K primitives.
+ * @details The node's type is deduced: TreeBVH is incomplete here, and MSVC compiles the body of a variable
+ * template's lambda where the variable is declared.
  */
 template <class T, class P, class BV, size_t K>
-auto DefaultLeafPredicate =
-  [](const BVH::TreeBVH<T, P, BV, K>& a_node) noexcept -> bool { return (a_node.getPrimitives()).size() < K; };
+auto DefaultLeafPredicate = [](const auto& a_node) noexcept -> bool { return (a_node.getPrimitives()).size() < K; };
 
 /**
  * @brief Tree-structured BVH node used during construction.

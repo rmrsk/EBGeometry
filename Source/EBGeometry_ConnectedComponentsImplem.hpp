@@ -313,9 +313,9 @@ setGrid(const Tape<T, UserPrimitives...>& a_tape, const ComponentOptions<T>& a_o
 
   for (int d = 0; d < 3; d++) {
     // An unbounded object's box reaches the largest values (Vec3T::max()), or infinity.
-    const T far = T(0.5) * Math::Limits<T>::max();
+    const T huge = T(0.5) * Math::Limits<T>::max();
 
-    EBGEOMETRY_REQUIRE(std::abs(lo[d]) < far && std::abs(hi[d]) < far && lo[d] <= hi[d],
+    EBGEOMETRY_REQUIRE(std::abs(lo[d]) < huge && std::abs(hi[d]) < huge && lo[d] <= hi[d],
                        "connectedComponents: the box searched must be bounded and not empty (%s); an unbounded "
                        "object needs a box (ComponentOptions::m_box)",
                        given ? "the box given" : "the tape's bounding box");
