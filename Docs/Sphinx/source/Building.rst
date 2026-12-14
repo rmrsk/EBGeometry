@@ -318,6 +318,27 @@ Checks on what a caller controls (``EBGEOMETRY_REQUIRE``) are on in every build 
 See :ref:`Chap:ConfigurationOptions` for assertion semantics, the diagnostic message format, and
 the recommended build-type/assertion matrix.
 
+.. _Sec:BuildingWindows:
+
+Windows
+-------
+
+EBGeometry builds on Windows with Visual Studio's compiler (MSVC) and with MinGW-w64's GCC, through CMake or by
+hand; CI builds and runs the unit tests and builds ``ebgstudio`` with both. A few things differ from Linux:
+
+- **SIMD.** MSVC names a whole instruction set: ``EBGEOMETRY_SIMD=avx`` gives ``/arch:AVX2`` (the first level with
+  FMA) and ``avx512`` gives ``/arch:AVX512``. MSVC has no level that enables only SSE4.1, so ``sse41`` is a configure
+  error with MSVC. By hand, pass ``/arch:AVX2`` where Linux takes ``-mavx -mfma``.
+- **Large object files.** A program that uses much of the library can exceed the default object format's section
+  limit: compile with ``/bigobj`` (MSVC) or ``-Wa,-mbig-obj`` (MinGW-w64). EBGeometry's own CMake build adds them,
+  and with MSVC ``/permissive-``, ``/utf-8`` and ``/Zc:__cplusplus``.
+- **The stack.** A Windows program's main thread gets a 1 MB stack (2 MB with MinGW-w64), where Linux and macOS give
+  8 MB. The ``.ebg`` language's depth limits are set for 8 MB, so a program that reads deeply nested models should
+  ask for it: link with ``/STACK:8388608`` (MSVC) or ``-Wl,--stack,8388608`` (MinGW-w64). EBGeometry's own tests,
+  examples and ``ebgstudio`` do.
+- **Line endings.** The repository checks its files out with LF line endings on every system
+  (``.gitattributes``), and the files the library writes use LF.
+
 .. _Sec:BuildingGPU:
 
 GPU builds (CUDA and HIP)

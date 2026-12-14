@@ -642,7 +642,7 @@ jobs:
       - name: Install SDL2
         run: |
           curl -fsSL -o sdl2.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.10/SDL2-devel-2.30.10-VC.zip
-          sha256sum sdl2.zip
+          echo "a9adab9a570a72d2e4f1565dcf0275b7d9ef7b487e05ba0cf7a7a0f35c79c5e7 *sdl2.zip" | sha256sum -c -
           7z x -y -o"$RUNNER_TEMP" sdl2.zip > /dev/null
           echo "SDL2_DIR=$RUNNER_TEMP/SDL2-2.30.10/cmake" >> "$GITHUB_ENV"
           cygpath -w "$RUNNER_TEMP/SDL2-2.30.10/lib/x64" >> "$GITHUB_PATH"
