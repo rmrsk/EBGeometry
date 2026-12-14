@@ -292,7 +292,7 @@ header, `EBGeometry.hpp`, `Docs/mainpage.md` or `Docs/doxygen.conf` changes; cod
 compilers, SIMD levels, precisions, sanitizers, both Debug and Release) that isn't practical to
 reproduce byte-for-byte locally. CI runs on pull requests and on pushes to `main`, in two
 tiers: a draft PR runs a fast tier (one or two cells of each matrix; no Linux-Intel, GNUmake, float
-examples, clang-tidy or CUDA; HIP's Release+AVX build only; about 8 minutes), while a PR that is ready
+examples, clang-tidy, CUDA or Windows; HIP's Release+AVX build only; about 8 minutes), while a PR that is ready
 for review (marking it ready re-runs CI) and every push to `main` run the full matrix. Every build
 uses all the runner's cores. Its
 `CI-passed` job, the one to require for merging, fails whenever any job it depends on fails, is
@@ -768,6 +768,14 @@ with explicit permission), and may ask whether to act on follow-ups.
   SDF, union and tape keeps it. Code that needs the opposite sign (an EB code that reads negative as
   fluid) flips it itself, in its own adapter (`return -tape.signedDistance(p);`); never put a
   `Complement` into an EBGeometry expression to suit the consumer.
+- **Windows (MSVC and MinGW-w64) is built and tested in CI** (`Windows-MSVC`, `Windows-MinGW`, full tier; see
+  "Windows" in `Building.rst`). Never name an identifier `near` or `far` (nor `min` or `max`) in `Source/` or
+  `Studio/`: `<windows.h>`, which the studio's file dialogs include, defines them as macros. Open a file the library or
+  the studio writes in binary mode, so it has LF line endings everywhere, and keep test names ASCII (ctest's filter on
+  Windows does not match other characters). A test reaches the operating system (the process id, stderr's
+  descriptor) through `Tests/TestPlatform.hpp`; on Windows, `TestDeath.hpp` runs a death test in the test's own
+  process (no `fork()`), and `exitsCleanly()` does not exist there. With MSVC, `EBGEOMETRY_SIMD=sse41` is a configure
+  error (no MSVC level defines `__SSE4_1__`).
 - **Every CMake preset gets its own `build/<preset-name>/` directory** (see `CMakePresets.json`'s
   `binaryDir`) specifically so switching presets can't silently reuse a stale `CMakeCache.txt` from
   a different configuration.

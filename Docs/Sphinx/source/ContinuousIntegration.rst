@@ -28,8 +28,8 @@ Two tiers
 The pipeline runs in two tiers, so that a pull request under development gets its answer quickly:
 
 * A **draft** pull request runs the *fast tier*: one or two cells of each matrix, and no
-  ``Linux-Intel``, ``Examples-GNUMake``, ``Examples-FloatPrecision``, ``Static-analysis`` or ``GPU-CUDA``
-  job; ``GPU-HIP`` builds only its optimized configuration. It takes about eight minutes.
+  ``Linux-Intel``, ``Examples-GNUMake``, ``Examples-FloatPrecision``, ``Static-analysis``, ``GPU-CUDA``,
+  ``Windows-MSVC`` or ``Windows-MinGW`` job; ``GPU-HIP`` builds only its optimized configuration. It takes about eight minutes.
 * A pull request that is **ready for review** (marking it ready runs CI again) and every **push** to
   that branch run the *full tier*: every job and every matrix cell described below.
 

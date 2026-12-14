@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 # Two tiers. A draft pull request runs the fast tier: one or two cells of each matrix, and no
-# Linux-Intel, GNUmake, float-example, clang-tidy or CUDA jobs. A pull request that is ready for
+# Linux-Intel, GNUmake, float-example, clang-tidy, CUDA or Windows jobs. A pull request that is ready for
 # review (marking it ready re-runs CI) and every push to main run the full matrix. On a push,
 # github.event.pull_request is absent, so `github.event.pull_request.draft` is false there too.
 # Builds and test runs use every core of the runner (4 on a public repository's standard runner).
@@ -627,6 +627,7 @@ jobs:
     # release, checked against its SHA-256). SDL2.dll is put on the PATH, since every program of this build links it.
     name: Windows MSVC (debug tests, ebgstudio)
     runs-on: windows-2025
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 60
     defaults:
       run:
@@ -659,6 +660,7 @@ jobs:
     # unit tests in both precisions, and ebgstudio with its window.
     name: Windows MinGW-w64 (debug tests, ebgstudio)
     runs-on: windows-2025
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 60
     defaults:
       run:
@@ -826,7 +828,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
-          full_only='["Linux-Intel", "Examples-GNUMake", "Examples-FloatPrecision"]'
+          full_only='["Linux-Intel", "Examples-GNUMake", "Examples-FloatPrecision", "Windows-MSVC", "Windows-MinGW"]'
           failed=$(jq -r --argjson full_only "$full_only" --arg draft "$DRAFT" '
             to_entries[]
             | select(.value.result != "success")
