@@ -67,8 +67,9 @@ Morton::decode(const uint64_t& a_code) noexcept
 {
   EBGEOMETRY_EXPECT(a_code <= ((static_cast<uint64_t>(1) << (3 * ValidBits)) - 1));
 
-  auto getEveryThirdBit = [](const uint64_t m) -> uint_fast32_t {
-    uint_fast32_t x = m & Mask_64[5];
+  // 64 bits wide, whatever uint_fast32_t is: the code is compacted from all 64 (MSVC's uint_fast32_t has 32).
+  auto getEveryThirdBit = [](const uint64_t m) -> uint64_t {
+    uint64_t x = m & Mask_64[5];
 
     x = (x ^ (x >> 2)) & Mask_64[4];
     x = (x ^ (x >> 4)) & Mask_64[3];

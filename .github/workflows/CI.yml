@@ -650,7 +650,7 @@ jobs:
         run: |
           cmake --preset debug -G Ninja -DCMAKE_CXX_COMPILER=cl -DEBGEOMETRY_BUILD_EXAMPLES=OFF \
             -DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON -DEBGEOMETRY_VIEWER=SDL2
-          cmake --build --preset debug --parallel "$NUMBER_OF_PROCESSORS"
+          cmake --build --preset debug --parallel "$NUMBER_OF_PROCESSORS" -- -k 0
           ctest --preset debug --parallel "$NUMBER_OF_PROCESSORS" --output-on-failure
 
   Windows-MinGW:
@@ -684,7 +684,7 @@ jobs:
         run: |
           cmake --preset debug -G Ninja -DEBGEOMETRY_BUILD_EXAMPLES=OFF \
             -DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON -DEBGEOMETRY_VIEWER=SDL2
-          cmake --build --preset debug --parallel "$(nproc)"
+          cmake --build --preset debug --parallel "$(nproc)" -- -k 0
           ctest --preset debug --parallel "$(nproc)" --output-on-failure
 
   Sanitizers:

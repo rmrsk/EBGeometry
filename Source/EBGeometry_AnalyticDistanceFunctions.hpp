@@ -1614,7 +1614,7 @@ public:
 
     auto sign = [](const T& x) -> int { return (x > zero) - (x < zero); };
 
-    const T k = sign(q[1]);
+    const T k = static_cast<T>(sign(q[1]));
     const T d = Math::min(dot(a, a), dot(b, b));
     const T s = Math::max(k * (w[0] * q[1] - w[1] * q[0]), k * (w[1] - q[1]));
 
