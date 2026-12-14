@@ -154,7 +154,7 @@ endif()
 # library's getenv() and fopen() are unsafe. Like the SIMD flags, these stay in this build.
 if(MSVC)
   set(EBGEOMETRY_PLATFORM_FLAGS /bigobj /permissive- /utf-8 /Zc:__cplusplus /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS)
-elseif(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+elseif(MINGW)
   set(EBGEOMETRY_PLATFORM_FLAGS -Wa,-mbig-obj)
 endif()
 
@@ -167,7 +167,7 @@ endif()
 # ask for it too.
 if(MSVC)
   target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:/STACK:8388608>")
-elseif(WIN32)
+elseif(MINGW)
   target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:-Wl,--stack,8388608>")
 endif()
 

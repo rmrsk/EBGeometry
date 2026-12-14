@@ -111,7 +111,7 @@ endif()
 if(_studio_alone AND MSVC)
   target_compile_options(ebgstudio PRIVATE /bigobj /permissive- /utf-8 /Zc:__cplusplus)
   target_compile_definitions(ebgstudio PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
-elseif(_studio_alone AND WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+elseif(_studio_alone AND MINGW)
   target_compile_options(ebgstudio PRIVATE -Wa,-mbig-obj)
 endif()
 
@@ -119,7 +119,7 @@ endif()
 # gives a program's main thread 1 MB).
 if(_studio_alone AND MSVC)
   target_link_options(ebgstudio PRIVATE /STACK:8388608)
-elseif(_studio_alone AND WIN32)
+elseif(_studio_alone AND MINGW)
   target_link_options(ebgstudio PRIVATE -Wl,--stack,8388608)
 endif()
 

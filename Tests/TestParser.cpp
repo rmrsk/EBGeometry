@@ -565,7 +565,21 @@ TEMPLATE_TEST_CASE("Parser: PLY and VTK properties stay aligned with the face id
   std::ostringstream captured;
   std::streambuf*    old = std::cerr.rdbuf(captured.rdbuf());
 
-  const std::vector<std::string> files = {writeScratch("properties.ply", ply), writeScratch("properties.vtk", vtk)};
+  // The same files with CRLF line endings, as written on Windows, read the same.
+  const auto crlf = [](const std::string& a_text) {
+    std::string out;
+
+    for (const char c : a_text) {
+      out += (c == '\n') ? std::string("\r\n") : std::string(1, c);
+    }
+
+    return out;
+  };
+
+  const std::vector<std::string> files = {writeScratch("properties.ply", ply),
+                                          writeScratch("properties.vtk", vtk),
+                                          writeScratch("properties_crlf.ply", crlf(ply)),
+                                          writeScratch("properties_crlf.vtk", crlf(vtk))};
 
   for (const auto& file : files) {
     INFO("file: " << file);

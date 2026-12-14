@@ -10,6 +10,7 @@
 //
 // Windows has no fork(): there the operation runs in this process, with stderr captured and a SIGABRT handler that
 // jumps back out of std::abort() (longjmp; what the operation had on the stack is abandoned, as the forked child is).
+// Its frames' destructors do not run, so what they held leaks: accepted for a test, which ends soon after.
 // exitsCleanly() needs a child process, and is not defined on Windows.
 
 #ifndef EBGEOMETRY_TEST_DEATH_HPP
