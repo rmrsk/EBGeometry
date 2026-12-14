@@ -171,13 +171,13 @@ public:
 
     const std::string temporary = a_path + ".ebgstudio-new";
 
-    // Lines typed into a text with CRLF line endings get them too.
-    m_text = withOneLineEnding(m_text);
+    // Lines typed into a text with CRLF line endings get them too. The document takes that text once it is written.
+    const std::string text = withOneLineEnding(m_text);
 
     {
       std::ofstream out(temporary, std::ios::binary);
 
-      out << m_text;
+      out << text;
       out.close();
 
       if (out.fail()) {
@@ -210,11 +210,13 @@ public:
 
     this->dropBackup();
 
-    // Saved under another name, the model is read again under it (its text's places name the file).
-    if (a_path != m_path) {
+    // Saved under another name, the model is read again under it (its text's places name the file); and with line
+    // endings it did not have, since the model's places are positions in its text, and the editor shows the text.
+    if (a_path != m_path || text != m_text) {
       m_generation = nextGeneration();
     }
 
+    m_text     = text;
     m_path     = a_path;
     m_untitled = false;
     m_saved    = m_text;

@@ -5,6 +5,7 @@
 // the viewer makes them (a clicked surface, a renamed group, a new domain), then read again; undo and redo; no write
 // over a file changed on disk; and no write at all when one of its files cannot be written.
 
+#include "Document.hpp"
 #include "Writer.hpp"
 
 #include <algorithm>
@@ -293,6 +294,59 @@ TEST_CASE("Writer: a file with CRLF line endings keeps them on every line, the n
   const auto again = Language::read<T>(folder + "/setup.ebg", pool);
 
   CHECK(again.getNumDomains() == 2U);
+}
+
+TEST_CASE("Document: a saved text with CRLF line endings has them on every line, and is read again", "[Studio]")
+{
+  namespace fs = std::filesystem;
+
+  const fs::path folder = fs::temp_directory_path() / "ebgstudio-document-crlf";
+
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+
+  const std::string file = (folder / "model.ebg").string();
+
+  std::ofstream(file, std::ios::binary) << "ebg 1\r\nobject sphere((0, 0, 0), 1)\r\n";
+
+  Studio::Document document;
+  std::string      error;
+
+  REQUIRE(document.open(file, error));
+
+  // A line typed in the editor ends in LF.
+  document.setText(document.text() + "# typed\n");
+
+  const uint64_t typed = document.generation();
+
+  REQUIRE(document.save(error));
+
+  CHECK(text(file) == "ebg 1\r\nobject sphere((0, 0, 0), 1)\r\n# typed\r\n");
+  CHECK(document.text() == text(file));
+  CHECK_FALSE(document.modified());
+  CHECK(document.generation() != typed);
+
+  // A save that fails leaves the text as typed.
+  document.setText(document.text() + "# again\n");
+
+  const std::string unsaved = document.text();
+
+  CHECK_FALSE(document.saveAs((folder / "missing" / "model.ebg").string(), error));
+  CHECK(document.text() == unsaved);
+
+  // A text with LF line endings is saved as it is, and not read again for it.
+  std::ofstream(file, std::ios::binary) << "ebg 1\nobject sphere((0, 0, 0), 1)\n";
+
+  REQUIRE(document.open(file, error));
+
+  document.setText(document.text() + "# typed\n");
+
+  const uint64_t lf = document.generation();
+
+  REQUIRE(document.save(error));
+
+  CHECK(text(file) == "ebg 1\nobject sphere((0, 0, 0), 1)\n# typed\n");
+  CHECK(document.generation() == lf);
 }
 
 TEST_CASE("Writer: a text with any CRLF line ending gets CRLF on every line, one without keeps LF", "[Studio]")

@@ -707,7 +707,8 @@ public:
   }
 
   // Put a file's text back as a whole, whatever it is now (text typed that does not read): one write, which undo takes
-  // back. False when the file could not be written.
+  // back. False when the file could not be written. A text with any CRLF line ending is written with CRLF on every line,
+  // so a text that mixed the two comes back with CRLF throughout.
   bool
   restore(const std::string& a_file, const std::string& a_text)
   {
