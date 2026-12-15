@@ -27,7 +27,7 @@ namespace EBGeometry {
 namespace TriangleRay {
 
 /**
- * @brief Where a ray crosses a triangle, or one triangle per lane (Möller–Trumbore).
+ * @brief Where a ray crosses a triangle, or one triangle per lane (Moller-Trumbore).
  * @details The ray is origin + t * direction. A crossing counts where t is in [a_tMin, a_tMax], from
  * either side of the triangle. The barycentric tests are widened by the rounding error of the crossing
  * point, a distance of a few ulps of the ray origin's and the triangle's coordinates, so that a ray through

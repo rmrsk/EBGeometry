@@ -344,12 +344,12 @@ using NodeKeyFactory = std::function<NodeKey(const NodeType& a_node)>;
  *
  * The query type tests a node's K child boxes, read from the parent's SoA row in one pass. For
  * PointQuery the SIMD paths are selected at compile time (BVH::QueryDetail::pointDistances2()):
- * - K==4,  T==float  → SSE4.1  (__m128)
- * - K==4,  T==double → AVX     (__m256d)
- * - K==8,  T==float  → AVX     (__m256)
- * - K==8,  T==double → AVX-512F (__m512d), or AVX (two __m256d passes) without AVX-512F
- * - K==16, T==float  → AVX-512F (__m512)
- * - K==4,  T==float or double → NEON on aarch64 (one float32x4_t, or two float64x2_t passes)
+ * - K==4,  T==float  -> SSE4.1  (__m128)
+ * - K==4,  T==double -> AVX     (__m256d)
+ * - K==8,  T==float  -> AVX     (__m256)
+ * - K==8,  T==double -> AVX-512F (__m512d), or AVX (two __m256d passes) without AVX-512F
+ * - K==16, T==float  -> AVX-512F (__m512)
+ * - K==4,  T==float or double -> NEON on aarch64 (one float32x4_t, or two float64x2_t passes)
  * All other combinations, and device compilation, use a scalar loop. RayQuery's slab test runs on
  * SIMD::Pack lanes where a register's width divides K.
  *
@@ -448,7 +448,7 @@ public:
     /**
      * @brief Set the depth-first index of the k-th child.
      * @param[in] a_off Node index of the child.
-     * @param[in] a_k   Child slot (0 … K-1).
+     * @param[in] a_k   Child slot (0 to K-1).
      */
     EBGEOMETRY_HOST_DEVICE
     inline void
@@ -585,7 +585,7 @@ public:
    * @c std::vector<P> containing all target primitives for that leaf:
    *
    * @code
-   * a_converter(leafPrims, offset, count) → std::vector<P>
+   * a_converter(leafPrims, offset, count) -> std::vector<P>
    * @endcode
    *
    * where @p leafPrims is the leaf's @c PrimitiveList<Q>, @p offset is the index of the leaf's first
@@ -597,7 +597,7 @@ public:
    * without conversion.
    *
    * @tparam Q         Source primitive type stored in the source tree.
-   * @tparam Converter Callable: (PrimitiveList<Q>, uint32_t offset, uint32_t count) → std::vector<P>.
+   * @tparam Converter Callable: (PrimitiveList<Q>, uint32_t offset, uint32_t count) -> std::vector<P>.
    * @param[in,out] a_pool  Pool the packed arrays are reserved from; must outlive this object.
    * @param[in] a_tree      Source tree.
    * @param[in] a_converter Leaf-conversion function.

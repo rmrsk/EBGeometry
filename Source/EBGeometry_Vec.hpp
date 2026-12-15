@@ -525,7 +525,7 @@ public:
   /**
    * @brief Vector cross product.
    * @param[in] u Other vector.
-   * @return Cross product (*this) × u.
+   * @return Cross product of (*this) and u.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   inline constexpr Vec3T<T>
@@ -534,7 +534,7 @@ public:
   /**
    * @brief Vector dot product.
    * @param[in] u Other vector.
-   * @return Scalar dot product (*this) · u.
+   * @return Scalar dot product of (*this) and u.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   inline constexpr T
@@ -644,7 +644,7 @@ max(const Vec2T<T>& u, const Vec2T<T>& v) noexcept;
  * @tparam T Floating-point precision.
  * @param[in] u First vector.
  * @param[in] v Second vector.
- * @return Scalar dot product u · v.
+ * @return Scalar dot product of u and v.
  */
 template <typename T>
 [[nodiscard]] EBGEOMETRY_HOST_DEVICE
@@ -735,7 +735,7 @@ clamp(const Vec3T<T>& v, const Vec3T<T>& lo, const Vec3T<T>& hi) noexcept;
  * @tparam T Floating-point precision.
  * @param[in] u First vector.
  * @param[in] v Second vector.
- * @return Scalar dot product u · v.
+ * @return Scalar dot product of u and v.
  */
 template <typename T>
 [[nodiscard]] EBGEOMETRY_HOST_DEVICE
@@ -747,7 +747,7 @@ dot(const Vec3T<T>& u, const Vec3T<T>& v) noexcept;
  * @tparam T Floating-point precision.
  * @param[in] u First vector.
  * @param[in] v Second vector.
- * @return Cross product u × v.
+ * @return Cross product of u and v.
  */
 template <typename T>
 [[nodiscard]] EBGEOMETRY_HOST_DEVICE

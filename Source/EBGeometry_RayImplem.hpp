@@ -471,7 +471,7 @@ scaleOf(const Vec3T<T>& a_lo, const Vec3T<T>& a_hi, const RayOptions<T>& a_optio
  * @brief The outward unit normal of a shape's surface at a point: its normalized gradient, by tetrahedral
  * differences of step a_h.
  * @details Internal helper; not part of the public API. Zero where the gradient vanishes. Out of line on a
- * device (see valueAt()). The values at the four corners a_h (±1, ±1, ±1) with an even number of minus signs,
+ * device (see valueAt()). The values at the four corners a_h (+/-1, +/-1, +/-1) with an even number of minus signs,
  * each times its offset, sum to 4 a_h times the gradient: four values of the shape, where central differences
  * take six. The error is first order in a_h (the curvature terms do not cancel, as they do in central
  * differences), small at a_h of the march's tolerance. On a marched

@@ -179,8 +179,8 @@ soupToDCEL(EBGeometry::DCEL::MeshT<T>&              a_mesh,
 /**
  * @brief Reconcile pair edges: link each half-edge with its reverse.
  * @details First builds a transient vertex-to-outgoing-half-edges table in one pass over the edges
- * (not stored on the mesh). Then, for every half-edge (u→v), it scans the half-edges starting at v
- * for one whose next edge starts at u -- the reverse half-edge (v→u) -- and sets the pair-edge index
+ * (not stored on the mesh). Then, for every half-edge (u->v), it scans the half-edges starting at v
+ * for one whose next edge starts at u -- the reverse half-edge (v->u) -- and sets the pair-edge index
  * on both. O(V + E) for bounded vertex valence; no circulation, so it needs no pair edges already
  * set. Aborts, in every build, if a half-edge's origin vertex or next edge is not a valid index
  * (possible only in a mesh assembled by hand).

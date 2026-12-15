@@ -17,12 +17,12 @@
  * @ref EBGEOMETRY_GRID_CONSTANT (a kernel parameter read in place, CUDA only).
  *
  * @par Decoration macros
- * - @ref EBGEOMETRY_HOST_DEVICE — callable from host and device (value types, the tape interpreter).
- * - @ref EBGEOMETRY_HOST — host-only. Unannotated functions are already implicitly host-only under
+ * - @ref EBGEOMETRY_HOST_DEVICE -- callable from host and device (value types, the tape interpreter).
+ * - @ref EBGEOMETRY_HOST -- host-only. Unannotated functions are already implicitly host-only under
  *   CUDA/HIP; this macro is applied to host-only public API (file parsers, mesh readers, host-side
  *   builders) to make that intent explicit and to let the device compiler reject accidental
  *   device use.
- * - @ref EBGEOMETRY_GLOBAL — device kernel entry point.
+ * - @ref EBGEOMETRY_GLOBAL -- device kernel entry point.
  *
  * @par Supported backends
  * - CUDA  (@c __CUDACC__): decorations expand to @c __host__ / @c __device__ / @c __global__.
@@ -37,7 +37,7 @@
 #ifndef EBGEOMETRY_GPU_HPP
 #define EBGEOMETRY_GPU_HPP
 
-// ── Backend detection ─────────────────────────────────────────────────────────
+// -- Backend detection ---------------------------------------------------------
 // A single #if/#elif chain, so at most one backend flag is defined per translation unit. HIP is
 // tested BEFORE CUDA: hipcc on the NVIDIA platform defines both __HIPCC__ and __CUDACC__, and there
 // the hip* entry points exist and forward to cuda*, so hip-on-NVIDIA must resolve to HIP. The flags
@@ -48,7 +48,7 @@
 #define EBGEOMETRY_CUDA
 #endif
 
-// ── Host-tuned defaults are for host-only builds ──────────────────────────────
+// -- Host-tuned defaults are for host-only builds ------------------------------
 // EBGEOMETRY_HOST_TUNED_DEFAULTS makes TriangleSoA::DefaultWidth follow the SIMD flags. The host
 // and device passes of one CUDA or HIP compile see different ISA macros, so the same type would get
 // two layouts within one translation unit. The test keys on EBGEOMETRY_CUDA/EBGEOMETRY_HIP (from
@@ -60,7 +60,7 @@
   "EBGEOMETRY_HOST_TUNED_DEFAULTS is for host-only builds; it must not be defined in a CUDA or HIP translation unit"
 #endif
 
-// ── Function decoration ───────────────────────────────────────────────────────
+// -- Function decoration -------------------------------------------------------
 // CUDA and HIP require an explicit prefix on any function that may be called from device code. On
 // every other compiler the decoration macros expand to nothing.
 #if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
@@ -87,7 +87,7 @@
 
 #endif
 
-// ── Device-compilation-pass detection ─────────────────────────────────────────
+// -- Device-compilation-pass detection -----------------------------------------
 // True only while the offload compiler is generating device code for the current __host__ __device__
 // function (CUDA/HIP compile each such function twice). Used to select device-safe code paths, e.g.
 // the assertion in EBGeometry_Macros.hpp.
@@ -95,7 +95,7 @@
 #define EBGEOMETRY_DEVICE_COMPILE
 #endif
 
-// ── Out-of-line device functions ──────────────────────────────────────────────
+// -- Out-of-line device functions ----------------------------------------------
 // HIP inlines every device function by default (-amdgpu-function-calls=false), so a function called
 // from many places is copied into each of them. A function that calls itself one level down from
 // many places (the tape's evaluate<D>) then grows as the number of call sites to the power of the
@@ -110,7 +110,7 @@
 #define EBGEOMETRY_DEVICE_NOINLINE
 #endif
 
-// ── Inlined host kernels ──────────────────────────────────────────────────────
+// -- Inlined host kernels ------------------------------------------------------
 // GCC weighs a large kernel against the code around each call and may keep it out of line, which for
 // a SIMD kernel costs a round trip of every register through memory. The host pass of a kernel that
 // must be inlined is marked so; the device pass is left to its own inliner. Use it together with
@@ -123,7 +123,7 @@
 #define EBGEOMETRY_HOST_ALWAYS_INLINE
 #endif
 
-// ── Out-of-line host functions ────────────────────────────────────────────────
+// -- Out-of-line host functions ------------------------------------------------
 // GCC's choice of what to inline into a large function can change with unrelated code elsewhere in the
 // translation unit. Where a hot function must be split at a fixed point (the tape's primitive dispatch), the
 // host pass of the part beyond it is marked so; the device pass is left to its own inliner.
@@ -135,7 +135,7 @@
 #define EBGEOMETRY_HOST_NOINLINE
 #endif
 
-// ── Kernel parameters read in place ───────────────────────────────────────────
+// -- Kernel parameters read in place -------------------------------------------
 // A kernel receives its arguments in a read-only parameter space. A function that needs the address of
 // one (a member function of a query that is not inlined, such as a Tape's evaluator) makes the compiler
 // copy the whole argument to each thread's local memory first: for a Tape, a few hundred bytes per
@@ -155,7 +155,7 @@
 #define EBGEOMETRY_GRID_CONSTANT
 #endif
 
-// ── Caller-supplied callables ─────────────────────────────────────────────────
+// -- Caller-supplied callables -------------------------------------------------
 #if defined(__NVCC__)
 /**
  * @brief Switch off nvcc's host/device call check for the function template that follows (nvcc only).
