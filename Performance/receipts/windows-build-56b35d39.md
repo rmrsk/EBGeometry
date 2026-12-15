@@ -492,7 +492,7 @@ date: 2026-12-14
 
 ## Device comparison (CUDA): yellow
 
-**Accepted:** -
+**Accepted:** Accept as noise
 
 `475db3b1` against `18394993` (18394993179b788423291f9166426b5a93134574), 2026-12-14.
 
