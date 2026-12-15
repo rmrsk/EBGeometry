@@ -270,7 +270,7 @@ pointDistances2(const ChildBoxes<T, K>& a_soa, const Vec3T<T>& a_point, T* a_dis
   }
 #endif // __AVX__
 
-#if defined(__SSE4_1__)
+#if defined(EBGEOMETRY_SIMD_SSE41)
   if constexpr (K == 4 && std::is_same_v<T, float>) {
     static_assert(alignof(ChildBoxes<T, K>) == sizeof(T) * K,
                   "ChildBoxes alignment mismatch: _mm_load_ps requires 16-byte alignment");
@@ -296,7 +296,7 @@ pointDistances2(const ChildBoxes<T, K>& a_soa, const Vec3T<T>& a_point, T* a_dis
 
     return;
   }
-#endif // __SSE4_1__
+#endif // EBGEOMETRY_SIMD_SSE41
 
   // ──────────────────────────────────────────────────────────────────────────────
   // NEON paths (aarch64): K==4/float (single pass), K==4/double (two 2-wide passes).
@@ -586,6 +586,12 @@ PointQuery<T>::key(const BoundingVolumes::AABBT<T>& a_box) const noexcept
   return delta[0] * delta[0] + (delta[1] * delta[1] + delta[2] * delta[2]);
 }
 
+// A direction along an axis has zero components, whose inverses are infinite, as the slab tests want. MSVC's optimizer
+// sees such a constant direction and warns of a division by zero (C4723), which the state at the definition governs.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(push)
+#pragma warning(disable : 4723)
+#endif
 template <class T>
 EBGEOMETRY_HOST_DEVICE
 inline RayQuery<T>::RayQuery(const Vec3T<T>& a_origin, const Vec3T<T>& a_direction, const T a_tMin) noexcept
@@ -596,6 +602,9 @@ inline RayQuery<T>::RayQuery(const Vec3T<T>& a_origin, const Vec3T<T>& a_directi
   EBGEOMETRY_EXPECT(std::isfinite(a_origin[0]) && std::isfinite(a_origin[1]) && std::isfinite(a_origin[2]));
   EBGEOMETRY_EXPECT(a_direction.length2() > T(0));
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(pop)
+#endif
 
 template <class T>
 template <size_t K>

@@ -203,9 +203,10 @@ Windows-MSVC
 
 On a Windows runner, with Visual Studio's compiler through Ninja: builds and runs the unit tests with the ``debug``
 preset and ``-DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON``, and ``ebgstudio`` with its window, against SDL2's development
-package for Visual C++ (downloaded from SDL's release and checked against its SHA-256). The tests build with MSVC's
-warnings as errors (``/W3 /WX``, without its warnings on narrowing conversions, which GCC's set leaves alone too).
-Full tier only.
+package for Visual C++ (downloaded from SDL's release and checked against its SHA-256); then the unit tests again with
+the ``release-test`` preset and ``-DEBGEOMETRY_SIMD=avx`` (``/arch:AVX2``), the optimized build with the SIMD code
+paths. The tests build with MSVC's warnings as errors (``/W3 /WX``, without its warnings on narrowing conversions,
+which GCC's set leaves alone too). Full tier only.
 
 Windows-MinGW
 ~~~~~~~~~~~~~

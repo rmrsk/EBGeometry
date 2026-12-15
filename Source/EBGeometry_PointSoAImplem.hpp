@@ -147,7 +147,7 @@ PointSoAT<T, W>::getDistances2(const Vec3T<T>& a_point) const noexcept
     return distances;
   }
 #endif
-#if defined(__SSE4_1__) && !defined(EBGEOMETRY_DEVICE_COMPILE)
+#if defined(EBGEOMETRY_SIMD_SSE41) && !defined(EBGEOMETRY_DEVICE_COMPILE)
   if constexpr (W == 4 && std::is_same_v<T, float>) {
     static_assert(alignof(SoA) == W * sizeof(T),
                   "PointSoAT alignment mismatch: _mm_load_ps requires 16-byte alignment");

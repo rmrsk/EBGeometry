@@ -623,12 +623,13 @@ jobs:
   Windows-MSVC:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]
     # Native Windows with Visual Studio's compiler (the newest on the runner image), through Ninja: the debug unit tests
-    # in both precisions, and ebgstudio with its window (SDL2's development package for Visual C++, from SDL's
-    # release, checked against its SHA-256). SDL2.dll is put on the PATH, since every program of this build links it.
-    name: Windows MSVC (debug tests, ebgstudio)
+    # in both precisions, the release unit tests with AVX, and ebgstudio with its window (SDL2's development package
+    # for Visual C++, from SDL's release, checked against its SHA-256). SDL2.dll is put on the PATH, since every
+    # program of this build links it.
+    name: Windows MSVC (debug and release tests, ebgstudio)
     runs-on: windows-2025
     if: ${{ !github.event.pull_request.draft }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -653,6 +654,13 @@ jobs:
             -DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON -DEBGEOMETRY_VIEWER=SDL2
           cmake --build --preset debug --parallel "$NUMBER_OF_PROCESSORS" -- -k 0
           ctest --preset debug --parallel "$NUMBER_OF_PROCESSORS" --output-on-failure
+      # The optimized build with the SIMD code paths (/arch:AVX2), which the debug build leaves out.
+      - name: Release build (AVX) and unit tests
+        run: |
+          cmake --preset release-test -G Ninja -DCMAKE_CXX_COMPILER=cl -DEBGEOMETRY_BUILD_EXAMPLES=OFF \
+            -DEBGEOMETRY_SIMD=avx -DEBGEOMETRY_VIEWER=SDL2
+          cmake --build --preset release-test --parallel "$NUMBER_OF_PROCESSORS" -- -k 0
+          ctest --preset release-test -L unit --parallel "$NUMBER_OF_PROCESSORS" --output-on-failure
 
   Windows-MinGW:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]
