@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iterator>
 #include <thread>
 #include <utility>
@@ -1687,15 +1688,7 @@ public:
     case Key::W: {
       // The full frame at the frame's size, rendered now, as a PPM image in the working directory, under the next name
       // not taken, so that an earlier run's images are kept.
-      const auto taken = [](const std::string& a_name) {
-        std::FILE* existing = std::fopen(a_name.c_str(), "rb");
-
-        if (existing != nullptr) {
-          std::fclose(existing);
-        }
-
-        return existing != nullptr;
-      };
+      const auto taken = [](const std::string& a_name) { return std::ifstream(a_name, std::ios::binary).is_open(); };
 
       std::string file = "ebgeometry-view-" + std::to_string(++m_saved) + ".ppm";
 

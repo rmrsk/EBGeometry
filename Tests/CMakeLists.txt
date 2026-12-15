@@ -186,9 +186,12 @@ target_compile_options(InstantiateAll PRIVATE
   # See the matching comment in ebgeometry_add_test() above.
   $<$<AND:$<CONFIG:Release>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wno-null-dereference>)
 
-# Compile-only on Windows: EBGeometry.hpp after <windows.h> and its min, max and interface macros.
+# Compile-only on Windows: EBGeometry.hpp after <windows.h> and its min, max and interface macros, compiled as a
+# project that pulls EBGeometry in compiles it. So it does not link EBGeometry::EBGeometry, which carries this
+# project's own platform flags (/permissive-, /utf-8, NOMINMAX, _CRT_SECURE_NO_WARNINGS, ...): only C++17 and the
+# warnings as errors.
 if(WIN32)
   add_library(WindowsHeaders OBJECT WindowsHeaders.cpp)
-  target_link_libraries(WindowsHeaders PRIVATE EBGeometry::EBGeometry)
+  target_compile_features(WindowsHeaders PRIVATE cxx_std_17)
   target_compile_options(WindowsHeaders PRIVATE ${EBGEOMETRY_STRICT_WARNINGS})
 endif()

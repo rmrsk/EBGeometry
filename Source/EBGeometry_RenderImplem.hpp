@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <locale>
 #include <mutex>
 #include <numeric>
@@ -3431,29 +3432,34 @@ writeImage(const Image& a_image, const std::string& a_filename)
     return false;
   }
 
-  FILE* file = std::fopen(a_filename.c_str(), "wb");
+  std::ofstream file(a_filename, std::ios::binary);
 
-  if (file == nullptr) {
+  if (!file) {
     return false;
   }
 
-  bool written = std::fprintf(file, "P6\n%u %u\n255\n", unsigned(a_image.m_width), unsigned(a_image.m_height)) > 0;
+  // The header's numbers in the classic locale, whatever the program's: no digit grouping.
+  file.imbue(std::locale::classic());
 
-  std::vector<unsigned char> row(3 * size_t(a_image.m_width));
+  file << "P6\n" << a_image.m_width << ' ' << a_image.m_height << "\n255\n";
 
-  for (uint32_t r = 0; r < a_image.m_height && written; r++) {
+  std::vector<char> row(3 * size_t(a_image.m_width));
+
+  for (uint32_t r = 0; r < a_image.m_height && file; r++) {
     for (uint32_t c = 0; c < a_image.m_width; c++) {
       const uint32_t rgba = a_image.m_pixels[size_t(r) * a_image.m_width + c];
 
-      row[3 * size_t(c) + 0] = static_cast<unsigned char>(rgba >> 24);
-      row[3 * size_t(c) + 1] = static_cast<unsigned char>(rgba >> 16);
-      row[3 * size_t(c) + 2] = static_cast<unsigned char>(rgba >> 8);
+      row[3 * size_t(c) + 0] = static_cast<char>(static_cast<unsigned char>(rgba >> 24));
+      row[3 * size_t(c) + 1] = static_cast<char>(static_cast<unsigned char>(rgba >> 16));
+      row[3 * size_t(c) + 2] = static_cast<char>(static_cast<unsigned char>(rgba >> 8));
     }
 
-    written = std::fwrite(row.data(), 1, row.size(), file) == row.size();
+    file.write(row.data(), static_cast<std::streamsize>(row.size()));
   }
 
-  return (std::fclose(file) == 0) && written;
+  file.close();
+
+  return !file.fail();
 }
 
 inline uint32_t
