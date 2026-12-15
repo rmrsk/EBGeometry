@@ -10,7 +10,8 @@
 //
 // Windows has no fork(): there the operation runs in this process, with stderr captured and a SIGABRT handler that
 // jumps back out of std::abort() (longjmp; what the operation had on the stack is abandoned, as the forked child is).
-// Its frames' destructors do not run, so what they held leaks: accepted for a test, which ends soon after.
+// The jump skips the frames between (no unwinding), so their destructors do not run and what they held leaks:
+// accepted for a test, which ends soon after.
 // exitsCleanly() needs a child process, and is not defined on Windows.
 
 #ifndef EBGEOMETRY_TEST_DEATH_HPP
@@ -103,6 +104,12 @@ abortMessage(F&& a_fn)
   }
 
   if (setjmp(TestDeathDetail::abortJump()) == 0) {
+#if defined(_WIN64)
+    // A zero frame makes longjmp restore the registers only, as on POSIX. Otherwise it unwinds the frames it leaves as
+    // an exception would, and in an optimized build it meets frames compiled as unable to throw, where it ends in
+    // std::terminate.
+    reinterpret_cast<_JUMP_BUFFER*>(&TestDeathDetail::abortJump())->Frame = 0;
+#endif
     a_fn();
   }
   else {
