@@ -330,12 +330,21 @@ hand; CI builds and runs the unit tests and builds ``ebgstudio`` with both. A fe
   FMA) and ``avx512`` gives ``/arch:AVX512``. MSVC has no level that enables only SSE4.1, so ``sse41`` is a configure
   error with MSVC. By hand, pass ``/arch:AVX2`` where Linux takes ``-mavx -mfma``.
 - **Large object files.** A program that uses much of the library can exceed the default object format's section
-  limit: compile with ``/bigobj`` (MSVC) or ``-Wa,-mbig-obj`` (MinGW-w64). EBGeometry's own CMake build adds them,
-  and with MSVC ``/permissive-``, ``/utf-8`` and ``/Zc:__cplusplus``.
+  limit: compile with ``/bigobj`` (MSVC) or ``-Wa,-mbig-obj`` (MinGW-w64). EBGeometry's own tests, examples and
+  ``ebgstudio`` are built with them, and with MSVC ``/permissive-``, ``/utf-8`` and ``/Zc:__cplusplus``. A project
+  that pulls EBGeometry in through ``add_subdirectory`` or ``FetchContent`` gets none of these from it, and adds what
+  its own programs need.
 - **The stack.** A Windows program's main thread gets a 1 MB stack (2 MB with MinGW-w64), where Linux and macOS give
   8 MB. The ``.ebg`` language's depth limits are set for 8 MB, so a program that reads deeply nested models should
   ask for it: link with ``/STACK:8388608`` (MSVC) or ``-Wl,--stack,8388608`` (MinGW-w64). EBGeometry's own tests,
   examples and ``ebgstudio`` do.
+- **<windows.h>.** It defines ``min``, ``max`` (unless ``NOMINMAX`` is defined) and ``interface`` as macros.
+  ``EBGeometry.hpp`` sets them aside while it is read and restores them after, so ``<windows.h>`` may come before or
+  after it. A single EBGeometry header included after ``<windows.h>`` stops with an error that says which macro to
+  remove; a program's own call of ``SurfaceSelector::interface`` needs ``interface`` undefined where it is written.
+- **Paths.** ``ebgstudio`` runs with UTF-8 as its code page, so it opens models and meshes in folders whose names
+  are outside the system's code page. A program of your own that takes such paths as ``std::string`` needs the same
+  (an application manifest with ``activeCodePage`` set to ``UTF-8``), or ``std::filesystem::u8path``.
 - **Line endings.** The repository checks its files out with LF line endings on every system
   (``.gitattributes``), and the files the library writes use LF.
 

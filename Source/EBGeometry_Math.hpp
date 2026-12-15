@@ -22,6 +22,11 @@
 
 #include "EBGeometry_GPU.hpp"
 
+// EBGeometry.hpp sets these macros aside for its headers; a header included alone cannot restore them.
+#if defined(min) || defined(max)
+#error "EBGeometry: min or max is a macro (<windows.h> without NOMINMAX); define NOMINMAX, or include EBGeometry.hpp"
+#endif
+
 namespace EBGeometry {
 
 /**

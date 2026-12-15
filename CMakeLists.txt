@@ -151,24 +151,27 @@ endif()
 # Windows. The tests and the studio are large translation units: past 2^16 sections an object file needs the big
 # format (MSVC's /bigobj, MinGW's -mbig-obj). MSVC also gets standard conformance (/permissive-), source files read
 # as UTF-8, a __cplusplus that tells the truth, no min/max macros from <windows.h>, and no warnings that the C
-# library's getenv() and fopen() are unsafe. Like the SIMD flags, these stay in this build.
-if(MSVC)
-  set(EBGEOMETRY_PLATFORM_FLAGS /bigobj /permissive- /utf-8 /Zc:__cplusplus /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS)
-elseif(MINGW)
-  set(EBGEOMETRY_PLATFORM_FLAGS -Wa,-mbig-obj)
-endif()
-
-if(EBGEOMETRY_PLATFORM_FLAGS)
-  target_compile_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CXX>:${EBGEOMETRY_PLATFORM_FLAGS}>>")
-endif()
-
+# library's getenv() and fopen() are unsafe.
+#
 # A Windows program's main thread gets a 1 MB stack (MinGW's 2 MB), against 8 MB on Linux and macOS. The language's
 # depth limits are set so that a model as deep as they allow compiles on the larger one, so this project's programs
 # ask for it too.
-if(MSVC)
-  target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:/STACK:8388608>")
-elseif(MINGW)
-  target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:-Wl,--stack,8388608>")
+#
+# Both are for this project's own programs (tests, examples, ebgstudio, probes), and are set only when one of them is
+# built. A project that pulls EBGeometry in for its own programs gets neither: the macros change what <windows.h> and
+# the C library declare to its code, and the stack size is its program's to choose. The headers compile without them.
+if(EBGEOMETRY_BUILD_TESTS OR EBGEOMETRY_BUILD_EXAMPLES OR EBGEOMETRY_BUILD_STUDIO OR EBGEOMETRY_BUILD_PERFORMANCE)
+  if(MSVC)
+    set(EBGEOMETRY_PLATFORM_FLAGS /bigobj /permissive- /utf-8 /Zc:__cplusplus /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS)
+    target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:/STACK:8388608>")
+  elseif(MINGW)
+    set(EBGEOMETRY_PLATFORM_FLAGS -Wa,-mbig-obj)
+    target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:-Wl,--stack,8388608>")
+  endif()
+
+  if(EBGEOMETRY_PLATFORM_FLAGS)
+    target_compile_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CXX>:${EBGEOMETRY_PLATFORM_FLAGS}>>")
+  endif()
 endif()
 
 # The warnings this project's own tests and studio fail on, and none for other projects' code built with them.

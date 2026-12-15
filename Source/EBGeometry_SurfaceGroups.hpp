@@ -24,6 +24,11 @@
 #include "EBGeometry_Pool.hpp"
 #include "EBGeometry_SurfaceRef.hpp"
 
+// EBGeometry.hpp sets this macro aside for its headers; a header included alone cannot restore it.
+#if defined(interface)
+#error "EBGeometry: interface is a macro (<windows.h>); #undef interface before this header, or include EBGeometry.hpp"
+#endif
+
 namespace EBGeometry {
 
 /**

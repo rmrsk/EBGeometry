@@ -185,3 +185,10 @@ target_compile_options(InstantiateAll PRIVATE
   ${EBGEOMETRY_STRICT_WARNINGS}
   # See the matching comment in ebgeometry_add_test() above.
   $<$<AND:$<CONFIG:Release>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wno-null-dereference>)
+
+# Compile-only on Windows: EBGeometry.hpp after <windows.h> and its min, max and interface macros.
+if(WIN32)
+  add_library(WindowsHeaders OBJECT WindowsHeaders.cpp)
+  target_link_libraries(WindowsHeaders PRIVATE EBGeometry::EBGeometry)
+  target_compile_options(WindowsHeaders PRIVATE ${EBGEOMETRY_STRICT_WARNINGS})
+endif()
