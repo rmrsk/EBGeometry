@@ -123,6 +123,17 @@ elseif(_studio_alone AND MINGW)
   target_link_options(ebgstudio PRIVATE -Wl,--stack,8388608)
 endif()
 
+# On Windows, the program's code page is UTF-8 (its manifest), as on Linux and macOS: the C and C++ libraries then
+# read the paths it is given (on the command line, from the file dialogs, which return UTF-8) as UTF-8, so a model in
+# a folder named outside the system's code page opens. MSVC merges a .manifest source into the program's own;
+# MinGW-w64 compiles it into the program through a resource file.
+if(MSVC)
+  target_sources(ebgstudio PRIVATE ebgstudio.manifest)
+elseif(MINGW)
+  enable_language(RC)
+  target_sources(ebgstudio PRIVATE ebgstudio.rc)
+endif()
+
 # Warnings fail the build only with the tests (CI and development): an install with a newer compiler warns.
 if(EBGEOMETRY_BUILD_TESTS)
   target_compile_options(ebgstudio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")

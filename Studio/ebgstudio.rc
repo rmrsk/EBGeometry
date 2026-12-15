@@ -1,0 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Robert Marskar <robert.marskar@sintef.no>
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// ebgstudio's manifest, for MinGW-w64 (MSVC takes the .manifest file itself): resource 1 of type 24, RT_MANIFEST.
+1 24 "ebgstudio.manifest"
