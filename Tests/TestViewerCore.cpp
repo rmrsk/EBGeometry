@@ -544,6 +544,133 @@ TEMPLATE_TEST_CASE("Viewer: the section plane steps by a fraction of the view, a
   CHECK(std::abs(viewer.section().m_offset) > T(0));
 }
 
+TEMPLATE_TEST_CASE("Viewer: a drag orbits about the pivot, which . and a grabbing drag set without moving the view",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T>      sphere(Vec3T<T>::zeros(), T(1));
+  const Render::Camera<T> start = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, start, smallFrame<T>());
+
+  (void)viewer.update();
+
+  // Without a pivot, a drag orbits about the target.
+  CHECK(!viewer.pivoted());
+  CHECK(viewer.pivot() == start.m_target);
+  CHECK(viewer.center() == sphere.computeBoundingVolume().getCentroid());
+
+  // A pivot set: the view does not move, and a drag turns it about the pivot, which stays where it is drawn while the
+  // target moves.
+  const Vec3T<T> pivot(T(0.5), T(0.3), T(0.2));
+
+  viewer.setPivot(pivot);
+
+  CHECK(viewer.pivoted());
+  CHECK(viewer.pivot() == pivot);
+  CHECK(viewer.camera().m_target == start.m_target);
+
+  float x0 = 0.0F;
+  float y0 = 0.0F;
+
+  REQUIRE(viewer.project(pivot, x0, y0));
+
+  viewer.pointerDown(10, 10, Render::Button::Left, Render::Modifiers());
+  viewer.pointerMove(30, 20, Render::Modifiers());
+  viewer.pointerUp(30, 20, Render::Button::Left, Render::Modifiers());
+
+  float x1 = 0.0F;
+  float y1 = 0.0F;
+
+  REQUIRE(viewer.project(pivot, x1, y1));
+  CHECK_THAT(double(x1), Catch::Matchers::WithinAbs(double(x0), 1e-2));
+  CHECK_THAT(double(y1), Catch::Matchers::WithinAbs(double(y0), 1e-2));
+  CHECK_THAT(viewer.camera().m_yaw, withinAbsT<T>(start.m_yaw - T(8), looseMargin<T>()));
+  CHECK((viewer.camera().m_target - start.m_target).length() > T(0.01));
+  CHECK_THAT((viewer.camera().eye() - pivot).length(), withinAbsT<T>((start.eye() - pivot).length(), looseMargin<T>()));
+
+  // While it is set, the pivot is marked where it is drawn.
+  (void)viewer.update();
+
+  bool marked = false;
+
+  for (const Render::ViewerMark& mark : viewer.marks()) {
+    marked = marked || (mark.m_marker && std::abs(mark.m_x0 - x1) < 1.0F && std::abs(mark.m_y0 - y1) < 1.0F);
+  }
+
+  CHECK(marked);
+
+  // Placing the camera sets the pivot back to the target, and the mark goes.
+  viewer.key(Render::Key::R, Render::Modifiers());
+
+  CHECK(!viewer.pivoted());
+
+  (void)viewer.update();
+
+  for (const Render::ViewerMark& mark : viewer.marks()) {
+    CHECK(!mark.m_marker);
+  }
+
+  // . sets the pivot to the point of the surface under the cursor, without moving the view; over the background,
+  // back to the target.
+  viewer.pointerMove(32, 24, Render::Modifiers());
+  viewer.key(Render::Key::Period, Render::Modifiers());
+
+  REQUIRE(viewer.pivoted());
+  CHECK_THAT(viewer.pivot().length(), withinAbsT<T>(T(1), T(1e-2)));
+  CHECK(viewer.camera().m_target == start.m_target);
+  CHECK(viewer.camera().m_yaw == start.m_yaw);
+
+  viewer.pointerMove(1, 1, Render::Modifiers());
+  viewer.key(Render::Key::Period, Render::Modifiers());
+
+  CHECK(!viewer.pivoted());
+
+  // Orbiting about the point grabbed: a click leaves the pivot as it was, a drag from the sphere turns about the point
+  // it grabbed, which becomes the pivot and stays where it was drawn.
+  viewer.setCamera(start);
+  viewer.setOrbitAboutGrab(true);
+
+  CHECK(viewer.orbitsAboutGrab());
+
+  viewer.pointerDown(32, 24, Render::Button::Left, Render::Modifiers());
+  viewer.pointerUp(32, 24, Render::Button::Left, Render::Modifiers());
+
+  CHECK(!viewer.pivoted());
+
+  viewer.setCamera(start);
+  viewer.pointerDown(32, 24, Render::Button::Left, Render::Modifiers());
+  viewer.pointerMove(52, 30, Render::Modifiers());
+  viewer.pointerUp(52, 30, Render::Button::Left, Render::Modifiers());
+
+  REQUIRE(viewer.pivoted());
+  CHECK_THAT(viewer.pivot().length(), withinAbsT<T>(T(1), T(1e-2)));
+
+  float gx = 0.0F;
+  float gy = 0.0F;
+
+  REQUIRE(viewer.project(viewer.pivot(), gx, gy));
+  CHECK_THAT(double(gx), Catch::Matchers::WithinAbs(32.0, 1.0));
+  CHECK_THAT(double(gy), Catch::Matchers::WithinAbs(24.0, 1.0));
+
+  // A drag from the background keeps the pivot.
+  const Vec3T<T> grabbed = viewer.pivot();
+
+  viewer.pointerDown(1, 1, Render::Button::Left, Render::Modifiers());
+  viewer.pointerMove(11, 1, Render::Modifiers());
+  viewer.pointerUp(11, 1, Render::Button::Left, Render::Modifiers());
+
+  CHECK(viewer.pivot() == grabbed);
+
+  // The pivot set back to the target.
+  viewer.resetPivot();
+
+  CHECK(!viewer.pivoted());
+  CHECK(viewer.pivot() == viewer.camera().m_target);
+}
+
 TEMPLATE_TEST_CASE("Viewer: a click picks the surface under it, Shift and two clicks measure, a right click probes",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)

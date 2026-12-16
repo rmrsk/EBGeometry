@@ -42,7 +42,8 @@ The panes stand side by side around the frame:
     (each taken off with *x*, or selected with a click); *Show in frame* colors the frame by label. A surface is
     labeled from the details once clicked (see `Labeling surfaces`_).
   * *View*: the render settings (the view, what colors the regions, the look, shadows, ambient occlusion, the floor
-    and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged, the GPU), and
+    and how much a mirror floor reflects, the rays per pixel, the light, the camera typed or dragged and what a drag orbits about (the point each drag
+    grabs, or a pivot at the model's center), the GPU), and
     under them, for a model with regions, the exploded view (on or off, and how far the regions move apart; *Put
     together* turns it off).
   * *Analyze*: looking into the model and measuring it. The section plane: the slice view, where the plane cuts, the

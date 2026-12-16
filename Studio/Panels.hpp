@@ -962,6 +962,27 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     if (ImGui::Button("Reset (R)")) {
       a_viewer.key(Render::Key::R, Render::Modifiers());
     }
+
+    // What a drag orbits about: the target, a pivot (the key . sets it to the point under the cursor), or the point
+    // each drag grabs. The view does not move when the pivot does.
+    bool grab = a_viewer.orbitsAboutGrab();
+
+    if (ImGui::Checkbox("Orbit about the point grabbed", &grab)) {
+      a_viewer.setOrbitAboutGrab(grab);
+    }
+
+    if (ImGui::Button("Pivot: center of the model")) {
+      a_viewer.setPivot(a_viewer.center());
+    }
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!a_viewer.pivoted());
+
+    if (ImGui::Button("Reset pivot")) {
+      a_viewer.resetPivot();
+    }
+
+    ImGui::EndDisabled();
   }
 
   // The device, when there is one.

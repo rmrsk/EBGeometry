@@ -107,7 +107,8 @@ enum class Key : uint8_t
   Plus,
   Minus,
   BracketLeft,
-  BracketRight
+  BracketRight,
+  Period
 };
 
 /**
@@ -760,6 +761,62 @@ public:
    */
   T
   explode() const noexcept;
+
+  /**
+   * @brief Whether a drag orbits about the point of the surface it grabs (the point under the cursor where it starts)
+   * rather than about the pivot. The eye and the target turn about that point together, so the view does not jump,
+   * and the point becomes the pivot (see setPivot()). A drag that starts over the background, or a click, leaves the
+   * pivot as it was. Off unless set.
+   * @param[in] a_on Whether a drag orbits about the point it grabs.
+   */
+  void
+  setOrbitAboutGrab(bool a_on) noexcept;
+
+  /**
+   * @brief Whether a drag orbits about the point it grabs (see setOrbitAboutGrab()).
+   * @return Whether it does.
+   */
+  bool
+  orbitsAboutGrab() const noexcept;
+
+  /**
+   * @brief Sets the point a drag orbits about, without moving the view: the eye and the camera's target turn about
+   * it together. The viewer marks it over the frame while it is set. Anything that places the camera (setCamera(),
+   * R, 1, 2 and 3, a double-click, the zoom to a rectangle, the slice view) sets it back to the target, as
+   * resetPivot() does; the key . sets it to the point under the cursor.
+   * @param[in] a_point The pivot.
+   */
+  void
+  setPivot(const Vec3T<T>& a_point) noexcept;
+
+  /**
+   * @brief Sets the point a drag orbits about back to the camera's target.
+   */
+  void
+  resetPivot() noexcept;
+
+  /**
+   * @brief The point a drag orbits about.
+   * @return The pivot set (setPivot(), the key ., a drag that orbits about the point it grabs), or else the camera's
+   * target.
+   */
+  Vec3T<T>
+  pivot() const noexcept;
+
+  /**
+   * @brief Whether a pivot other than the camera's target is set.
+   * @return Whether one is.
+   */
+  bool
+  pivoted() const noexcept;
+
+  /**
+   * @brief The middle of the shape's bounding box (the camera's target when the shape is unbounded), which the slice
+   * view centers on.
+   * @return The middle.
+   */
+  Vec3T<T>
+  center() const noexcept;
 
   /**
    * @brief Renders the full frame now, at the frame's size, and writes it as a binary PPM image.

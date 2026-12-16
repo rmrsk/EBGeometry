@@ -20,6 +20,13 @@ The window opens with a camera fitted to the shape's box. Drag to orbit the came
 the wheel to zoom; 1, 2 and 3 look from the front, the side and the top, and R puts the camera, the light and
 what is picked back as the window opened.
 
+A drag orbits about the camera's target, unless a pivot is set: . sets it to the point of the surface under the
+cursor (over the background, back to the target), without moving the view, and the drag then turns the camera about
+it, marked by a small white square. A program can also have every drag orbit about the point of the surface it grabs
+(``setOrbitAboutGrab()``), which then becomes the pivot, and set the pivot itself with ``setPivot()`` and
+``resetPivot()``; the studio's camera panel offers both. Anything that places the camera (R, 1, 2, 3, a double-click, a zoom to a
+rectangle, the slice view) sets the pivot back to the target.
+
 While the camera moves, the window shows a quick preview: one ray per pixel and no shadows, at a resolution
 it adapts so that the preview stays fluid. Once the camera rests, it refines in the background, first at full
 resolution without shadows, then with the full settings. Moving the camera, or clicking, stops the
@@ -92,8 +99,9 @@ The keys
    * - 1, 2, 3; O; R
      - Look from the front, the side, the top (pressed again: from the back, the other side, the bottom); switch
        between perspective and orthographic; reset the camera, the light and the picked surfaces.
-   * - +, -; double-click
-     - A narrower or wider field of view; center the camera on the point under the cursor.
+   * - +, -; double-click; .
+     - A narrower or wider field of view; center the camera on the point under the cursor; orbit about the point
+       under the cursor from now on, the view kept (over the background: about the target again).
    * - Home, End; Shift + Home, End; Alt + wheel; Ctrl + Home, End
      - The near clip: push it away from the eye, or bring it back, by a twentieth of the camera's distance to its
        target a step; the same by a hundredth; by a fiftieth a wheel step (rolled up pushes it away, as the wheel

@@ -496,6 +496,7 @@ keys(const bool a_device, const bool a_regions = false)
       {"Middle drag, Ctrl + drag", "Pan the camera"},
       {"Wheel", "Zoom towards the point under the cursor (over the background, towards the center)"},
       {"Double-click", "Center the camera on the point under the cursor"},
+      {".", "Orbit about the point under the cursor, the view kept (over the background: about the center again)"},
       {"1, 2, 3", "Look from the front, the side, the top; again: from the back, the other side, the bottom"},
       {"O", "Switch between perspective and orthographic"},
       {"+, -", "Narrower or wider field of view"},
@@ -1133,6 +1134,17 @@ public:
       m_pressX   = a_x;
       m_pressY   = a_y;
       m_moved    = false;
+      m_grabbed  = false;
+
+      // Orbiting about the point grabbed: the point of the surface under the cursor, which the drag turns about and
+      // which becomes the pivot once the drag moves past a click's jitter (a click leaves the pivot as it was).
+      if (m_dragging && m_orbitGrab) {
+        const HitT<T> hit = pickShown(stageSettings(2), T(a_x), T(a_y));
+
+        m_grabbed =
+          hit.hit() && std::isfinite(hit.m_point[0]) && std::isfinite(hit.m_point[1]) && std::isfinite(hit.m_point[2]);
+        m_grabPoint = hit.m_point;
+      }
     }
     else {
       m_lighting   = a_mods.m_ctrl;
@@ -1259,10 +1271,41 @@ public:
     else if (m_dragging) {
       if (m_moved) {
         endStepping(false);
+
+        if (m_grabbed) {
+          m_pivot    = m_grabPoint;
+          m_pivotSet = true;
+          m_grabbed  = false;
+        }
       }
+
+      const bool     turnsAbout = m_grabbed || m_pivotSet;
+      const Vec3T<T> pivot      = m_grabbed ? m_grabPoint : m_pivot;
+
+      Vec3T<T> forward;
+      Vec3T<T> right;
+      Vec3T<T> up;
+
+      m_camera.frame(forward, right, up);
 
       m_camera.m_yaw -= T(0.4) * unitX;
       m_camera.m_pitch = Math::clamp(m_camera.m_pitch + T(0.4) * unitY, T(-90), T(90));
+
+      // About a pivot other than the target, the eye and the target turn about it together: the target is where it
+      // was in the camera's frame before the turn, in the frame after it, so that the pivot stays where it is on
+      // screen and the view does not jump.
+      if (turnsAbout) {
+        Vec3T<T> turnedForward;
+        Vec3T<T> turnedRight;
+        Vec3T<T> turnedUp;
+
+        m_camera.frame(turnedForward, turnedRight, turnedUp);
+
+        const Vec3T<T> fromPivot = m_camera.m_target - pivot;
+
+        m_camera.m_target = pivot + dot(fromPivot, forward) * turnedForward + dot(fromPivot, right) * turnedRight +
+                            dot(fromPivot, up) * turnedUp;
+      }
 
       m_changed = true;
     }
@@ -1593,6 +1636,7 @@ public:
       }
 
       m_beforeSlice    = m_camera;
+      m_pivotSet       = false;
       m_sliceFloor     = m_settings.m_floor;
       m_sliceShadows   = m_settings.m_shadows;
       m_sliceOcclusion = m_settings.m_occlusion;
@@ -1637,6 +1681,27 @@ public:
       else {
         m_camera.m_yaw   = yaw;
         m_camera.m_pitch = pitch;
+      }
+
+      m_pivotSet = false;
+
+      break;
+    }
+    case Key::Period: {
+      // The pivot: a drag orbits about the point of the surface under the cursor, the view kept as it is; over the
+      // background, about the camera's target again.
+      const HitT<T> hit = pickShown(stageSettings(2), T(m_lastX), T(m_lastY));
+
+      if (hit.hit() && std::isfinite(hit.m_point[0]) && std::isfinite(hit.m_point[1]) &&
+          std::isfinite(hit.m_point[2])) {
+        setPivot(hit.m_point);
+
+        say("pivot at " + pointText(m_pivot));
+      }
+      else {
+        resetPivot();
+
+        say("pivot at the camera's target");
       }
 
       break;
@@ -2314,6 +2379,7 @@ public:
       leaveSlice();
 
       m_camera                        = m_home;
+      m_pivotSet                      = false;
       m_settings.m_light              = m_given.m_light;
       m_settings.m_lightIntensity     = m_given.m_lightIntensity;
       m_settings.m_ambient            = m_given.m_ambient;
@@ -2459,7 +2525,8 @@ public:
   void
   setCamera(const Camera<T>& a_camera)
   {
-    m_camera = a_camera;
+    m_camera   = a_camera;
+    m_pivotSet = false;
 
     endStepping(false);
 
@@ -2673,6 +2740,7 @@ public:
           at.m_point        = piece.m_point;
           at.m_normal       = piece.m_normal;
           m_camera.m_target = piece.m_point;
+          m_pivotSet        = false;
 
           if (!pickAt(at, false)) {
             m_pick.m_point  = piece.m_point;
@@ -2968,6 +3036,78 @@ public:
     return m_explode;
   }
 
+  /**
+   * @brief See Viewer::setOrbitAboutGrab().
+   * @param[in] a_on Whether a drag orbits about the point grabbed.
+   */
+  void
+  setOrbitAboutGrab(const bool a_on) noexcept
+  {
+    m_orbitGrab = a_on;
+  }
+
+  /**
+   * @brief See Viewer::orbitsAboutGrab().
+   * @return Whether a drag orbits about the point grabbed.
+   */
+  bool
+  orbitsAboutGrab() const noexcept
+  {
+    return m_orbitGrab;
+  }
+
+  /**
+   * @brief See Viewer::setPivot().
+   * @param[in] a_point The point a drag orbits about.
+   */
+  void
+  setPivot(const Vec3T<T>& a_point) noexcept
+  {
+    m_pivot    = a_point;
+    m_pivotSet = true;
+    m_changed  = true;
+  }
+
+  /**
+   * @brief See Viewer::resetPivot().
+   */
+  void
+  resetPivot() noexcept
+  {
+    m_pivotSet = false;
+    m_changed  = true;
+  }
+
+  /**
+   * @brief See Viewer::pivot().
+   * @return The point a drag orbits about.
+   */
+  Vec3T<T>
+  pivot() const noexcept
+  {
+    return m_pivotSet ? m_pivot : m_camera.m_target;
+  }
+
+  /**
+   * @brief See Viewer::pivoted().
+   * @return Whether a pivot other than the camera's target is set.
+   */
+  bool
+  pivoted() const noexcept
+  {
+    return m_pivotSet;
+  }
+
+  /**
+   * @brief See Viewer::center().
+   * @return The middle of the shape's box.
+   */
+  Vec3T<T>
+  middle() const noexcept
+  {
+    return m_center;
+  }
+
   // The ray a pixel (frame pixels) looks along, as PixelQuery casts it through the pixel's center: from the eye in
   // perspective, from the pixel's place on the plane through the target in an orthographic view.
   void
@@ -2997,6 +3137,8 @@ public:
   void
   zoomTo(const float a_x0, const float a_y0, const float a_x1, const float a_y1)
   {
+    m_pivotSet = false;
+
     const T wide = T(std::abs(a_x1 - a_x0));
     const T high = T(std::abs(a_y1 - a_y0));
 
@@ -3864,6 +4006,7 @@ private:
     if (pickAt(hit, together)) {
       if (a_clicks >= 2) {
         m_camera.m_target = seen.m_point;
+        m_pivotSet        = false;
       }
 
       m_dragging = false;
@@ -3881,6 +4024,7 @@ private:
     // A double-click also centers the camera on the point.
     if (m_picked && a_clicks >= 2) {
       m_camera.m_target = seen.m_point;
+      m_pivotSet        = false;
     }
 
     // The object picked: a tape's leaf or a BVHUnion's member (any other shape names primitive 0, so the
@@ -4085,6 +4229,15 @@ private:
         segment(at(T(0), lo[v]), at(T(0), hi[v]), colors[normal] | 230U);
         segment(at(lo[u], T(0)), at(hi[u], T(0)), colors[normal] | 230U);
       }
+    }
+
+    // The pivot a drag orbits about, when it is not the camera's target: a white square with a dark rim.
+    int vx = 0;
+    int vy = 0;
+
+    if (m_pivotSet && project(m_pivot, vx, vy)) {
+      m_marks.push_back(ViewerMark{float(vx), float(vy), float(vx), float(vy), 11.0F, 0x141414FFU, true});
+      m_marks.push_back(ViewerMark{float(vx), float(vy), float(vx), float(vy), 6.0F, 0xFFFFFFFFU, true});
     }
 
     // The probe: a cross with a dark rim.
@@ -5647,6 +5800,7 @@ private:
   {
     if (m_slicing) {
       m_camera                        = m_beforeSlice;
+      m_pivotSet                      = false;
       m_settings.m_floor              = m_sliceFloor;
       m_settings.m_shadows            = m_sliceShadows;
       m_settings.m_occlusion          = m_sliceOcclusion;
@@ -6842,6 +6996,31 @@ private:
   bool m_dragging = false;
 
   /**
+   * @brief Whether a drag orbits about the point of the surface grabbed (setOrbitAboutGrab()).
+   */
+  bool m_orbitGrab = false;
+
+  /**
+   * @brief Whether a pivot is set, which a drag orbits about instead of the camera's target.
+   */
+  bool m_pivotSet = false;
+
+  /**
+   * @brief The pivot, when one is set.
+   */
+  Vec3T<T> m_pivot = Vec3T<T>::zeros();
+
+  /**
+   * @brief Whether the drag under way grabbed a point of the surface (orbiting about the point grabbed).
+   */
+  bool m_grabbed = false;
+
+  /**
+   * @brief The point the drag under way grabbed.
+   */
+  Vec3T<T> m_grabPoint = Vec3T<T>::zeros();
+
+  /**
    * @brief Whether a drag pans.
    */
   bool m_panning = false;
@@ -7378,6 +7557,55 @@ inline auto
 Viewer<S>::explode() const noexcept -> T
 {
   return m_core->explodeFactor();
+}
+
+template <class S>
+inline void
+Viewer<S>::setOrbitAboutGrab(const bool a_on) noexcept
+{
+  m_core->setOrbitAboutGrab(a_on);
+}
+
+template <class S>
+inline bool
+Viewer<S>::orbitsAboutGrab() const noexcept
+{
+  return m_core->orbitsAboutGrab();
+}
+
+template <class S>
+inline void
+Viewer<S>::setPivot(const Vec3T<T>& a_point) noexcept
+{
+  m_core->setPivot(a_point);
+}
+
+template <class S>
+inline void
+Viewer<S>::resetPivot() noexcept
+{
+  m_core->resetPivot();
+}
+
+template <class S>
+inline auto
+Viewer<S>::pivot() const noexcept -> Vec3T<T>
+{
+  return m_core->pivot();
+}
+
+template <class S>
+inline bool
+Viewer<S>::pivoted() const noexcept
+{
+  return m_core->pivoted();
+}
+
+template <class S>
+inline auto
+Viewer<S>::center() const noexcept -> Vec3T<T>
+{
+  return m_core->middle();
 }
 
 template <class S>
