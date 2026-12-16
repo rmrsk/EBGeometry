@@ -1158,7 +1158,14 @@ sectionPane(EBGeometry::Render::Viewer<S>& a_viewer)
   }
 
   if (section.m_plane != Section::Plane::Off) {
-    moved = PanelsDetail::drag("Offset", section.m_offset, 0.005F) || moved;
+    // A drag moves the plane by a fraction of the view's height at the target per pixel, so that it follows the
+    // zoom like the wheel's and the keys' steps: dragged across the window, it crosses about what is seen.
+    const auto&  camera = a_viewer.camera();
+    const double angle  = 0.5 * double(camera.m_fieldOfView) * pi<double> / 180.0;
+    const double height = 2.0 * double(camera.m_distance) * std::tan(angle);
+    const float  speed  = (std::isfinite(height) && height > 0.0) ? float(0.002 * height) : 0.005F;
+
+    moved = PanelsDetail::drag("Offset", section.m_offset, speed, "%.5g") || moved;
     moved = ImGui::Checkbox("Keep the other side", &section.m_reversed) || moved;
 
     int other = !section.m_ghost ? 0 : section.m_solid ? 2 : 1;
