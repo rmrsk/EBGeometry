@@ -530,7 +530,9 @@ checkBuild(const Cloud& a_cloud, const std::vector<Vec3T<T>>& a_pos)
   std::size_t        lanes = 0;
   std::set<uint32_t> ids;
 
-  for (const auto& group : a_cloud.getBVH().getPrimitives()) {
+  const auto bvh = a_cloud.getBVH();
+
+  for (const auto& group : bvh.getPrimitives()) {
     for (std::size_t lane = 0; lane < group.numValid(); lane++) {
       ids.insert(group.getPointId(lane));
       lanes++;

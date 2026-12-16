@@ -3822,10 +3822,10 @@ Tape<T, UserPrimitives...>::acrossAtSurface(const uint32_t  a_region,
   const BoundingVolumes::AABBT<T> box      = m_layout.m_boundingVolume;
   const T                         diagonal = (box.getHighCorner() - box.getLowCorner()).length();
   const T                         scale    = (diagonal > T(0) && diagonal < Math::Limits<T>::max()) ? diagonal : T(1);
-  const T                         far      = T(16) * Math::Limits<T>::epsilon() *
-                Math::max(std::abs(a_point[0]), Math::max(std::abs(a_point[1]), std::abs(a_point[2])));
-  const T h      = Math::max(Math::max(T(1e-3) * std::abs(a_own), T(1e-6) * scale), far);
-  const T beyond = Math::max(T(1e-6) * scale, far);
+  const T                         smallest = T(16) * Math::Limits<T>::epsilon() *
+                     Math::max(std::abs(a_point[0]), Math::max(std::abs(a_point[1]), std::abs(a_point[2])));
+  const T h      = Math::max(Math::max(T(1e-3) * std::abs(a_own), T(1e-6) * scale), smallest);
+  const T beyond = Math::max(T(1e-6) * scale, smallest);
 
   // How far the surface's nearest point, and the point just across it, can be from the point asked about.
   const T reach = std::abs(a_own) + beyond;

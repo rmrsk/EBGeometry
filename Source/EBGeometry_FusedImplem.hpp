@@ -164,24 +164,23 @@ requireSmoothingLength(const char* a_who, const T a_smooth)
 }
 
 /**
- * @brief An affine map of a shape.
- * @tparam C Operand type.
- * @param[in] a_operand    Operand.
- * @param[in] a_map        Map from a query point to the point the operand sees.
- * @param[in] a_inverse    Its inverse.
- * @param[in] a_valueScale Value scale.
- * @return The mapped shape.
+ * @brief Whether a type is an affine map's node (Node<AffineOp<T>, C>).
+ * @tparam N The type.
  */
-template <class C>
-[[nodiscard]] EBGEOMETRY_HOST
-inline Node<AffineOp<ShapePrecision<C>>, C>
-affine(const C&                           a_operand,
-       const Affine3T<ShapePrecision<C>>& a_map,
-       const Affine3T<ShapePrecision<C>>& a_inverse,
-       const ShapePrecision<C>            a_valueScale)
+template <class N>
+struct IsAffineNode : std::false_type
 {
-  return make("Fused: an affine map", AffineOp<ShapePrecision<C>>{a_map, a_inverse, a_valueScale}, a_operand);
-}
+};
+
+/**
+ * @brief An affine map's node is one.
+ * @tparam T Floating-point precision.
+ * @tparam C The map's operand type.
+ */
+template <class T, class C>
+struct IsAffineNode<Node<AffineOp<T>, C>> : std::true_type
+{
+};
 
 /**
  * @brief An affine map of an affine map: one map, composed as the expression builder composes it (the
@@ -197,10 +196,10 @@ affine(const C&                           a_operand,
 template <class T, class C>
 [[nodiscard]] EBGEOMETRY_HOST
 inline Node<AffineOp<T>, C>
-affine(const Node<AffineOp<T>, C>& a_operand,
-       const Affine3T<T>&          a_map,
-       const Affine3T<T>&          a_inverse,
-       const T                     a_valueScale)
+composedAffine(const Node<AffineOp<T>, C>& a_operand,
+               const Affine3T<T>&          a_map,
+               const Affine3T<T>&          a_inverse,
+               const T                     a_valueScale)
 {
   using N = Node<AffineOp<T>, C>;
 
@@ -215,6 +214,33 @@ affine(const Node<AffineOp<T>, C>& a_operand,
   }
   else {
     return N(layout);
+  }
+}
+
+/**
+ * @brief An affine map of a shape.
+ * @tparam C Operand type.
+ * @param[in] a_operand    Operand.
+ * @param[in] a_map        Map from a query point to the point the operand sees.
+ * @param[in] a_inverse    Its inverse.
+ * @param[in] a_valueScale Value scale.
+ * @return The mapped shape (one composed map, when the operand is an affine map).
+ */
+template <class C>
+[[nodiscard]] EBGEOMETRY_HOST
+inline auto
+affine(const C&                           a_operand,
+       const Affine3T<ShapePrecision<C>>& a_map,
+       const Affine3T<ShapePrecision<C>>& a_inverse,
+       const ShapePrecision<C>            a_valueScale)
+{
+  // An affine map of an affine map is one map. Chosen here rather than by an overload for the map's node: MSVC
+  // finds such an overload as specialized as this one, and the call ambiguous.
+  if constexpr (IsAffineNode<C>::value) {
+    return composedAffine(a_operand, a_map, a_inverse, a_valueScale);
+  }
+  else {
+    return make("Fused: an affine map", AffineOp<ShapePrecision<C>>{a_map, a_inverse, a_valueScale}, a_operand);
   }
 }
 

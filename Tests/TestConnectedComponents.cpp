@@ -26,7 +26,7 @@ template <class T>
 T
 ballVolume(const T a_radius)
 {
-  return T(4.0 / 3.0 * M_PI) * a_radius * a_radius * a_radius;
+  return T(4.0 / 3.0 * 3.14159265358979323846) * a_radius * a_radius * a_radius;
 }
 
 } // namespace

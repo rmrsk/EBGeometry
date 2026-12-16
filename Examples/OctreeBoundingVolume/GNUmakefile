@@ -42,7 +42,12 @@ ifeq ($(ASSERTIONS),ON)
   CXXFLAGS += -DEBGEOMETRY_ENABLE_ASSERTIONS
 endif
 
-TARGET := OctreeBoundingVolume.ex
+# Windows runs only programs named .exe.
+ifeq ($(OS),Windows_NT)
+  TARGET := OctreeBoundingVolume.exe
+else
+  TARGET := OctreeBoundingVolume.ex
+endif
 
 $(TARGET): main.cpp
 	$(CXX) -std=c++17 $(CXXFLAGS) -I$(EBGEOMETRY_HOME) -DEBGEOMETRY_PRECISION=$(PRECISION) $< -o $@

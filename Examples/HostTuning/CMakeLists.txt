@@ -35,15 +35,39 @@ endif()
 add_executable(HostTuning main.cpp)
 
 # Give the binary a .ex extension so it's covered by the repo-wide *.ex .gitignore rule,
-# without needing a per-example ignore entry. Always place it directly in this
+# without needing a per-example ignore entry (.exe on Windows, which runs only programs
+# named so, and which the .gitignore covers too). Always place it directly in this
 # source directory (not wherever -B/--preset pointed the build tree), so all three
 # documented build methods (direct compile, GNU make, CMake) produce the binary in
 # the same place: ./HostTuning.ex.
+if(WIN32)
+  set(_example_suffix ".exe")
+else()
+  set(_example_suffix ".ex")
+endif()
+
 set_target_properties(HostTuning PROPERTIES
-  SUFFIX ".ex"
+  SUFFIX "${_example_suffix}"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(HostTuning PRIVATE EBGeometry::EBGeometry)
-target_compile_options(HostTuning PRIVATE -Wall -Wextra -Wno-unused-parameter)
+
+# MSVC spells the warnings its own way. On Windows, on its own (the EBGeometry project sets these on its target):
+# objects past 2^16 sections, for MSVC standard conformance, UTF-8 sources, a truthful __cplusplus and no min/max
+# macros from <windows.h>, and the 8 MB stack of Linux and macOS, which the .ebg language's depth limits are set for.
+if(MSVC)
+  target_compile_options(HostTuning PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W3 /wd4244 /wd4267 /wd4305>)
+else()
+  target_compile_options(HostTuning PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND MSVC)
+  target_compile_options(HostTuning PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/bigobj /permissive- /utf-8 /Zc:__cplusplus>)
+  target_compile_definitions(HostTuning PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+  target_link_options(HostTuning PRIVATE /STACK:8388608)
+elseif(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND MINGW)
+  target_compile_options(HostTuning PRIVATE -Wa,-mbig-obj)
+  target_link_options(HostTuning PRIVATE -Wl,--stack,8388608)
+endif()
 
 # This example compares the portable K and W with the ones tuned to the host's SIMD flags, so built
 # on its own it tunes for this machine. Inside the EBGeometry project the flags are EBGEOMETRY_SIMD's.

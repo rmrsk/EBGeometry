@@ -24,7 +24,7 @@ static constexpr unsigned int kMaxCoord = static_cast<unsigned int>(SFC::ValidSp
 // Morton SFC
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST_CASE("Morton SFC: encode → decode roundtrip", "[SFC][Morton]")
+TEST_CASE("Morton SFC: encode then decode round trip", "[SFC][Morton]")
 {
   const std::vector<SFC::Index> points = {
     {0, 0, 0},
@@ -67,7 +67,7 @@ TEST_CASE("Morton SFC: distinct points produce distinct codes", "[SFC][Morton]")
 // Nested SFC
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST_CASE("Nested SFC: encode → decode roundtrip", "[SFC][Nested]")
+TEST_CASE("Nested SFC: encode then decode round trip", "[SFC][Nested]")
 {
   const std::vector<SFC::Index> points = {
     {0, 0, 0},
@@ -121,7 +121,7 @@ TEST_CASE("Nested SFC: encode(0,0,0) == 0", "[SFC][Nested]")
 // Hilbert SFC
 // ─────────────────────────────────────────────────────────────────────────────
 
-TEST_CASE("Hilbert SFC: encode → decode roundtrip", "[SFC][Hilbert]")
+TEST_CASE("Hilbert SFC: encode then decode round trip", "[SFC][Hilbert]")
 {
   std::vector<SFC::Index> points = {
     {0, 0, 0},

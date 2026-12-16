@@ -28,7 +28,7 @@ namespace EBGeometry {
  * @brief Exponential smooth minimum for blending two signed-distance values.
  * @details Evaluates `-s log(exp(-a/s) + exp(-b/s))`, which approximates min(a, b) with exponential
  * weighting; the blend region width scales with s. Useful when a differentiable interface is
- * required. Approaches min(a, b) as s → 0. Computed as `min(a, b) - s log1p(exp(-|a - b| / s))`,
+ * required. Approaches min(a, b) as s -> 0. Computed as `min(a, b) - s log1p(exp(-|a - b| / s))`,
  * which equals the formula above but cannot overflow or underflow however far a and b are from zero.
  * A trivially copyable function object, so it can be stored in a BVHSmoothUnion and evaluated on
  * a device.
@@ -59,7 +59,7 @@ struct ExpMinOp
 /**
  * @brief Exponential smooth maximum for blending two signed-distance values.
  * @details Evaluates `s log(exp(a/s) + exp(b/s))`, the counterpart of ExpMinOp for intersections
- * and differences: approximates max(a, b) and approaches it as s → 0. Computed as
+ * and differences: approximates max(a, b) and approaches it as s -> 0. Computed as
  * `max(a, b) + s log1p(exp(-|a - b| / s))`, which cannot overflow. A trivially copyable function
  * object.
  * @tparam T Floating-point precision.

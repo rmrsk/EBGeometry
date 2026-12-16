@@ -11,6 +11,19 @@
 #ifndef EBGEOMETRY_HPP
 #define EBGEOMETRY_HPP
 
+// <windows.h> defines min, max (unless NOMINMAX is defined) and interface as macros, which would rewrite the
+// library's Math::min/max and SurfaceSelector::interface. They are set aside while the library's headers are read and
+// restored after, so that <windows.h> can come before or after this file. A header included alone instead stops with
+// an #error that says so.
+#if defined(_WIN32)
+#pragma push_macro("min")
+#pragma push_macro("max")
+#pragma push_macro("interface")
+#undef min
+#undef max
+#undef interface
+#endif
+
 #include "Source/EBGeometry_Affine.hpp"
 #include "Source/EBGeometry_AnalyticDistanceFunctions.hpp"
 #include "Source/EBGeometry_AnalyticRayForms.hpp"
@@ -94,5 +107,11 @@
  *          (include EBGeometry_Random.hpp or EBGeometry_SimpleTimer.hpp for those).
  */
 namespace EBGeometry {}
+
+#if defined(_WIN32)
+#pragma pop_macro("interface")
+#pragma pop_macro("max")
+#pragma pop_macro("min")
+#endif
 
 #endif

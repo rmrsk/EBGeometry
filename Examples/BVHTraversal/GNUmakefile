@@ -42,7 +42,12 @@ ifeq ($(ASSERTIONS),ON)
   CXXFLAGS += -DEBGEOMETRY_ENABLE_ASSERTIONS
 endif
 
-TARGET := BVHTraversal.ex
+# Windows runs only programs named .exe.
+ifeq ($(OS),Windows_NT)
+  TARGET := BVHTraversal.exe
+else
+  TARGET := BVHTraversal.ex
+endif
 
 $(TARGET): main.cpp
 	$(CXX) -std=c++17 $(CXXFLAGS) -I$(EBGEOMETRY_HOME) -DEBGEOMETRY_PRECISION=$(PRECISION) $< -o $@

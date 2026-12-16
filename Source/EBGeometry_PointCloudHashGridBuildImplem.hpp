@@ -111,7 +111,7 @@ struct PointCloudHashGrid<T>::CellGather
   Source m_source;
 
   /// @brief Positions in cell order.
-  Vec3T<T>* m_positions;
+  Position* m_positions;
 
   /// @brief Each slot's cloud index.
   uint32_t* m_cellPoints;

@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <locale>
 #include <mutex>
 #include <numeric>
@@ -1701,9 +1702,9 @@ private:
       const T        t = this->blocked(RayT<T>{origin, r}, reach);
 
       if (t < reach) {
-        const T near = T(1) - t / reach;
+        const T closeness = T(1) - t / reach;
 
-        dark += near * near;
+        dark += closeness * closeness;
       }
     }
 
@@ -2092,12 +2093,12 @@ private:
     // bound (on its line |f| is at most the distance to the surface); a user shape that counts as a bound but changes
     // faster may lose lines of equal distance here, and should declare itself NotADistance. Measured on an assembly of 67 meshes cut by the plane: a third of the frame's time.
     const T    rootTwo = std::sqrt(T(2));
-    const bool near =
+    const bool isNear =
       !m_distanceLike || std::abs(f) < rootTwo * half || (lines && std::abs(rest) < rootTwo * T(0.75) * width);
 
     T slope = Math::Limits<T>::min();
 
-    if (near) {
+    if (isNear) {
       const T du = Math::max(std::abs(m_object.contourDistance(q + width * u).m_value - f),
                              std::abs(m_object.contourDistance(q - width * u).m_value - f)) /
                    width;
@@ -3431,29 +3432,34 @@ writeImage(const Image& a_image, const std::string& a_filename)
     return false;
   }
 
-  FILE* file = std::fopen(a_filename.c_str(), "wb");
+  std::ofstream file(a_filename, std::ios::binary);
 
-  if (file == nullptr) {
+  if (!file) {
     return false;
   }
 
-  bool written = std::fprintf(file, "P6\n%u %u\n255\n", unsigned(a_image.m_width), unsigned(a_image.m_height)) > 0;
+  // The header's numbers in the classic locale, whatever the program's: no digit grouping.
+  file.imbue(std::locale::classic());
 
-  std::vector<unsigned char> row(3 * size_t(a_image.m_width));
+  file << "P6\n" << a_image.m_width << ' ' << a_image.m_height << "\n255\n";
 
-  for (uint32_t r = 0; r < a_image.m_height && written; r++) {
+  std::vector<char> row(3 * size_t(a_image.m_width));
+
+  for (uint32_t r = 0; r < a_image.m_height && file; r++) {
     for (uint32_t c = 0; c < a_image.m_width; c++) {
       const uint32_t rgba = a_image.m_pixels[size_t(r) * a_image.m_width + c];
 
-      row[3 * size_t(c) + 0] = static_cast<unsigned char>(rgba >> 24);
-      row[3 * size_t(c) + 1] = static_cast<unsigned char>(rgba >> 16);
-      row[3 * size_t(c) + 2] = static_cast<unsigned char>(rgba >> 8);
+      row[3 * size_t(c) + 0] = static_cast<char>(static_cast<unsigned char>(rgba >> 24));
+      row[3 * size_t(c) + 1] = static_cast<char>(static_cast<unsigned char>(rgba >> 16));
+      row[3 * size_t(c) + 2] = static_cast<char>(static_cast<unsigned char>(rgba >> 8));
     }
 
-    written = std::fwrite(row.data(), 1, row.size(), file) == row.size();
+    file.write(row.data(), static_cast<std::streamsize>(row.size()));
   }
 
-  return (std::fclose(file) == 0) && written;
+  file.close();
+
+  return !file.fail();
 }
 
 inline uint32_t
@@ -3535,9 +3541,9 @@ PixelQuery<T, S>::operator()(const uint32_t& a_index) const noexcept
                                  ? shader.orthographicStart(m_view.m_eye + m_view.m_distance * (x * right + y * up))
                                  : m_view.m_eye;
     const Vec3T<T> direction = m_camera.m_orthographic ? forward : RenderDetail::unit(forward + x * right + y * up);
-    const T        near      = m_camera.m_orthographic ? shader.nearAlong(m_camera.m_nearClip) : m_camera.m_nearClip;
+    const T        nearClip  = m_camera.m_orthographic ? shader.nearAlong(m_camera.m_nearClip) : m_camera.m_nearClip;
 
-    color += shader.shade(origin, direction, near, result);
+    color += shader.shade(origin, direction, nearClip, result);
   }
 
   color = color / T(n * n);
@@ -3630,9 +3636,9 @@ struct InspectQuery
           : view.m_eye;
       const Vec3T<T> direction =
         camera.m_orthographic ? view.m_forward : unit(view.m_forward + x * view.m_right + y * view.m_up);
-      const T near = camera.m_orthographic ? shader.nearAlong(camera.m_nearClip) : camera.m_nearClip;
+      const T nearClip = camera.m_orthographic ? shader.nearAlong(camera.m_nearClip) : camera.m_nearClip;
 
-      color += shader.inspect(origin, direction, near, result, cost);
+      color += shader.inspect(origin, direction, nearClip, result, cost);
     }
 
     if (timed) {

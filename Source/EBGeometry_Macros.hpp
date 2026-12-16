@@ -86,7 +86,11 @@ throwingScopes() noexcept
  * @param[in] ...      Its arguments.
  */
 [[noreturn]]
-#if defined(__GNUC__)
+#if defined(__MINGW32__) && !defined(__clang__)
+// MinGW-w64's GCC checks plain printf formats against Microsoft's older C runtime, which has no %zu; the
+// message is formatted by std::vsnprintf, which takes C99 formats.
+__attribute__((format(gnu_printf, 4, 5)))
+#elif defined(__GNUC__)
 __attribute__((format(printf, 4, 5)))
 #endif
 inline void

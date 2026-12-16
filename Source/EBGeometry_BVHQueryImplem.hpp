@@ -94,7 +94,7 @@ pointDistances2(const ChildBoxes<T, K>& a_soa, const Vec3T<T>& a_point, T* a_dis
   // guard has to be on the compilation pass rather than on the intrinsics being available.
 #if !defined(EBGEOMETRY_DEVICE_COMPILE)
 
-  // ──────────────────────────────────────────────────────────────────────────────
+  // ------------------------------------------------------------------------------
   // AVX-512F paths: K==8/double and K==16/float.
   //
   // These appear first and return, so on -mavx512f hardware the compiler dead-code-eliminates the
@@ -114,7 +114,7 @@ pointDistances2(const ChildBoxes<T, K>& a_soa, const Vec3T<T>& a_point, T* a_dis
   //   float  -> K=16, W=16  (one _mm512_load_ps covers all children and one leaf group)
   //   double -> K=8,  W=8   (one _mm512_load_pd covers all children; AVX-512F replaces
   //                          the 2x_mm256_load_pd emulation in the AVX fallback below)
-  // ──────────────────────────────────────────────────────────────────────────────
+  // ------------------------------------------------------------------------------
 #if defined(__AVX512F__)
   if constexpr (K == 8 && std::is_same_v<T, double>) {
     static_assert(alignof(ChildBoxes<T, K>) == sizeof(T) * K,
@@ -170,10 +170,10 @@ pointDistances2(const ChildBoxes<T, K>& a_soa, const Vec3T<T>& a_point, T* a_dis
   }
 #endif // __AVX512F__
 
-  // ──────────────────────────────────────────────────────────────────────────────
+  // ------------------------------------------------------------------------------
   // AVX paths: K==4/double (single pass), K==8/float (single pass),
   //            K==8/double (two 4-wide passes -- superseded by AVX-512F above).
-  // ──────────────────────────────────────────────────────────────────────────────
+  // ------------------------------------------------------------------------------
 #if defined(__AVX__)
   if constexpr (K == 4 && std::is_same_v<T, double>) {
     static_assert(alignof(ChildBoxes<T, K>) == sizeof(T) * K,
@@ -270,7 +270,7 @@ pointDistances2(const ChildBoxes<T, K>& a_soa, const Vec3T<T>& a_point, T* a_dis
   }
 #endif // __AVX__
 
-#if defined(__SSE4_1__)
+#if defined(EBGEOMETRY_SIMD_SSE41)
   if constexpr (K == 4 && std::is_same_v<T, float>) {
     static_assert(alignof(ChildBoxes<T, K>) == sizeof(T) * K,
                   "ChildBoxes alignment mismatch: _mm_load_ps requires 16-byte alignment");
@@ -296,16 +296,16 @@ pointDistances2(const ChildBoxes<T, K>& a_soa, const Vec3T<T>& a_point, T* a_dis
 
     return;
   }
-#endif // __SSE4_1__
+#endif // EBGEOMETRY_SIMD_SSE41
 
-  // ──────────────────────────────────────────────────────────────────────────────
+  // ------------------------------------------------------------------------------
   // NEON paths (aarch64): K==4/float (single pass), K==4/double (two 2-wide passes).
   //
   // NEON's max returns NaN where either side is NaN, unlike x86's, so each max is written as the
   // scalar path's comparison and a select: (a > b) ? a : b. GCC implements the NEON arithmetic
   // intrinsics as plain vector arithmetic and may contract them into fused multiply-adds, which is why
   // pointDistance2InRow() recomputes a row through this same function rather than the scalar one.
-  // ──────────────────────────────────────────────────────────────────────────────
+  // ------------------------------------------------------------------------------
 #if defined(EBGEOMETRY_SIMD_NEON)
   if constexpr (K == 4 && std::is_same_v<T, float>) {
     const float32x4_t px   = vdupq_n_f32(a_point[0]);
@@ -586,6 +586,12 @@ PointQuery<T>::key(const BoundingVolumes::AABBT<T>& a_box) const noexcept
   return delta[0] * delta[0] + (delta[1] * delta[1] + delta[2] * delta[2]);
 }
 
+// A direction along an axis has zero components, whose inverses are infinite, as the slab tests want. MSVC's optimizer
+// sees such a constant direction and warns of a division by zero (C4723), which the state at the definition governs.
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(push)
+#pragma warning(disable : 4723)
+#endif
 template <class T>
 EBGEOMETRY_HOST_DEVICE
 inline RayQuery<T>::RayQuery(const Vec3T<T>& a_origin, const Vec3T<T>& a_direction, const T a_tMin) noexcept
@@ -596,6 +602,9 @@ inline RayQuery<T>::RayQuery(const Vec3T<T>& a_origin, const Vec3T<T>& a_directi
   EBGEOMETRY_EXPECT(std::isfinite(a_origin[0]) && std::isfinite(a_origin[1]) && std::isfinite(a_origin[2]));
   EBGEOMETRY_EXPECT(a_direction.length2() > T(0));
 }
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(pop)
+#endif
 
 template <class T>
 template <size_t K>

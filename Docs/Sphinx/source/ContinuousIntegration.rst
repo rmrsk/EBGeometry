@@ -28,8 +28,8 @@ Two tiers
 The pipeline runs in two tiers, so that a pull request under development gets its answer quickly:
 
 * A **draft** pull request runs the *fast tier*: one or two cells of each matrix, and no
-  ``Linux-Intel``, ``Examples-GNUMake``, ``Examples-FloatPrecision``, ``Static-analysis`` or ``GPU-CUDA``
-  job; ``GPU-HIP`` builds only its optimized configuration. It takes about eight minutes.
+  ``Linux-Intel``, ``Examples-GNUMake``, ``Examples-FloatPrecision``, ``Static-analysis``, ``GPU-CUDA``,
+  ``Windows-MSVC`` or ``Windows-MinGW`` job; ``GPU-HIP`` builds only its optimized configuration. It takes about eight minutes.
 * A pull request that is **ready for review** (marking it ready runs CI again) and every **push** to
   that branch run the *full tier*: every job and every matrix cell described below.
 
@@ -198,6 +198,23 @@ compiler enables; the release build checks that ``EBGEOMETRY_SIMD`` defaulted to
 SDL2 and builds ``ebgstudio`` with its window (a Release build, with the test builds' warnings as errors). It is the only lane on that processor, so it runs
 in both tiers and is the one test of the NEON paths.
 
+Windows-MSVC
+~~~~~~~~~~~~
+
+On a Windows runner, with Visual Studio's compiler through Ninja: builds and runs the unit tests with the ``debug``
+preset and ``-DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON``, and ``ebgstudio`` with its window, against SDL2's development
+package for Visual C++ (downloaded from SDL's release and checked against its SHA-256); then the unit tests again, and
+every example, with the ``release-test`` preset and ``-DEBGEOMETRY_SIMD=avx`` (``/arch:AVX2``), the optimized build
+with the SIMD code paths. The tests build with MSVC's warnings as errors (``/W3 /WX``, without its warnings on
+narrowing conversions, which GCC's set leaves alone too). Full tier only.
+
+Windows-MinGW
+~~~~~~~~~~~~~
+
+The debug build, unit tests and ``ebgstudio`` of the MSVC lane, with MinGW-w64's GCC, from MSYS2's UCRT64 environment
+(its CMake, Ninja and SDL2), with the test builds' GCC warnings as errors; then checks that ``ebgstudio.exe`` is a
+console program, whose commands print to the console it is started from. Full tier only.
+
 Sanitizers
 ~~~~~~~~~~
 
@@ -260,6 +277,8 @@ Dependency graph
     +-- Unit-Tests
     +-- Release-Test
     +-- Linux-ARM
+    +-- Windows-MSVC
+    +-- Windows-MinGW
     +-- Sanitizers
     +-- GPU-CUDA                 (advisory; not required by CI-passed)
     +-- GPU-HIP

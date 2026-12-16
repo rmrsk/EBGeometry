@@ -5510,15 +5510,15 @@ completeness(const Model<T>&                   a_model,
 
   // The search needs a bounded object: an unbounded one (a half-space) is reported, not searched.
   {
-    const auto box = a_tape.computeBoundingVolume();
-    const T    far = T(0.5) * Math::Limits<T>::max();
+    const auto box  = a_tape.computeBoundingVolume();
+    const T    huge = T(0.5) * Math::Limits<T>::max();
 
     bool bounded = true;
 
     bool fits = true;
 
     for (size_t d = 0; d < 3; d++) {
-      bounded = bounded && std::abs(box.getLowCorner()[d]) < far && std::abs(box.getHighCorner()[d]) < far &&
+      bounded = bounded && std::abs(box.getLowCorner()[d]) < huge && std::abs(box.getHighCorner()[d]) < huge &&
                 box.getLowCorner()[d] <= box.getHighCorner()[d];
       fits = fits && (!bounded || double(box.getHighCorner()[d] - box.getLowCorner()[d]) / double(a_resolution) + 4.0 <=
                                     double(ComponentsDetail::MaxCellsPerAxis));

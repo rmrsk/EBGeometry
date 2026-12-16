@@ -178,8 +178,8 @@ auto EqualCounts = [](std::vector<X> a_primitives) -> Array<std::vector<X>, K> {
 
   EBGEOMETRY_EXPECT(!a_primitives.empty());
 
-  const int length = a_primitives.size() / K;
-  int       remain = a_primitives.size() % K;
+  const int length = static_cast<int>(a_primitives.size() / K);
+  int       remain = static_cast<int>(a_primitives.size() % K);
 
   int begin = 0;
   int end   = 0;
@@ -394,7 +394,7 @@ SAH2WaySplit(PrimAndBVList<P, BV>& a_list,
     }
   }
 
-  // All axes degenerate — equal split
+  // All axes degenerate -- equal split
   if (bestAxis < 0) {
     return a_begin + N / 2;
   }
@@ -461,19 +461,19 @@ SAHKWaySplit(PrimAndBVList<P, BV>&                   a_list,
  * @details For each split, evaluates 32 candidate planes per axis and picks the one
  * minimizing @c SA(left)*N_left + SA(right)*N_right (the standard ray-tracing SAH
  * cost without the traversal constant).  K groups are produced by recursively splitting
- * into std::floor(K/2) and std::ceil(K/2) subsets — exact for power-of-two K; a reasonable
+ * into std::floor(K/2) and std::ceil(K/2) subsets -- exact for power-of-two K; a reasonable
  * approximation for other values.
  *
  * The K whose child boxes fill one SIMD register, by ISA (what HostBranchingRatio() returns; the
  * default K = 4, DefaultBranchingRatio(), measured as fast on the host and is the one device code can
  * share):
- * - AVX-512F, float  → K=16 (one @c _mm512_load_ps covers all K children)
- * - AVX-512F, double → K=8  (one @c _mm512_load_pd covers all K children)
- * - AVX,      float  → K=8  (one @c _mm256_load_ps)
- * - AVX,      double → K=4  (one @c _mm256_load_pd)
- * - SSE4.1,   float  → K=4  (one @c _mm_load_ps)
- * - NEON,     float  → K=4  (one 4-lane register)
- * - NEON,     double → K=4  (two 2-lane registers)
+ * - AVX-512F, float  -> K=16 (one @c _mm512_load_ps covers all K children)
+ * - AVX-512F, double -> K=8  (one @c _mm512_load_pd covers all K children)
+ * - AVX,      float  -> K=8  (one @c _mm256_load_ps)
+ * - AVX,      double -> K=4  (one @c _mm256_load_pd)
+ * - SSE4.1,   float  -> K=4  (one @c _mm_load_ps)
+ * - NEON,     float  -> K=4  (one 4-lane register)
+ * - NEON,     double -> K=4  (two 2-lane registers)
  *
  * @note Requires BV == AABBT<T>.
  * @tparam T  Floating-point precision.
@@ -650,10 +650,11 @@ auto MidpointPartitioner = [](PrimAndBVList<P, BV> a_primsAndBVs) -> Array<PrimA
  * @tparam K  Tree branching factor.
  * @param[in] a_node BVH node.
  * @return True if the node has fewer than K primitives.
+ * @details The node's type is deduced: TreeBVH is incomplete here, and MSVC compiles the body of a variable
+ * template's lambda where the variable is declared.
  */
 template <class T, class P, class BV, size_t K>
-auto DefaultLeafPredicate =
-  [](const BVH::TreeBVH<T, P, BV, K>& a_node) noexcept -> bool { return (a_node.getPrimitives()).size() < K; };
+auto DefaultLeafPredicate = [](const auto& a_node) noexcept -> bool { return (a_node.getPrimitives()).size() < K; };
 
 /**
  * @brief Tree-structured BVH node used during construction.
@@ -891,7 +892,7 @@ public:
    * Because the stack is LIFO, the child pushed last is visited first. @p a_childOrderer
    * should therefore place the most promising child last in the array. For a
    * nearest-distance query this means sorting children in descending order of
-   * distance — farthest child first, nearest child last — so the nearest child
+   * distance -- farthest child first, nearest child last -- so the nearest child
    * sits on top of the stack and is expanded next.
    *
    * @tparam NodeKey Auxiliary data type carried on the traversal stack (e.g. a running minimum distance).
@@ -949,12 +950,12 @@ public:
   /**
    * @brief Flatten and convert this tree into a PackedBVH with a different primitive type Q.
    * @details a_converter is called once per leaf:
-   * a_converter(leafPrims, 0, count) → std::vector<Q>
+   * a_converter(leafPrims, 0, count) -> std::vector<Q>
    * All returned values are accumulated into a single contiguous buffer, which becomes the
    * resulting PackedBVH's primitive array, preserving cache locality.
    * Requires BV == AABBT<T>; enforced by static_assert at instantiation.
    * @tparam Q         Destination primitive type.
-   * @tparam Converter Callable: (PrimitiveList<P>, uint32_t offset, uint32_t count) → std::vector<Q>.
+   * @tparam Converter Callable: (PrimitiveList<P>, uint32_t offset, uint32_t count) -> std::vector<Q>.
    * @param[in,out] a_pool Pool the packed arrays are reserved from; must outlive the result.
    * @param[in] a_converter Leaf-conversion function.
    * @return The resulting PackedBVH<T, Q, K>, a handle into @p a_pool.

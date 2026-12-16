@@ -91,12 +91,61 @@ set(EBGEOMETRY_STUDIO_PRECISION float CACHE STRING "Precision ebgstudio builds m
 set_property(CACHE EBGEOMETRY_STUDIO_PRECISION PROPERTY STRINGS float double)
 target_compile_definitions(ebgstudio PRIVATE EBGEOMETRY_STUDIO_PRECISION=${EBGEOMETRY_STUDIO_PRECISION})
 
+# The compiler's spelling of the warning sets and of an unoptimized compile: MSVC's, or GCC's and Clang's.
+if(MSVC)
+  # Without the warnings on narrowing conversions, which GCC's set leaves alone too.
+  set(_studio_strict /W3 /WX /wd4244 /wd4267 /wd4305)
+  set(_studio_warnings /W3 /wd4244 /wd4267 /wd4305)
+  set(_studio_quiet /w)
+  set(_studio_unoptimized /Od)
+else()
+  set(_studio_strict -Wall -Wextra -Wpedantic -Wdouble-promotion -Werror)
+  set(_studio_warnings -Wall -Wextra)
+  set(_studio_quiet -w)
+  set(_studio_unoptimized -O0)
+endif()
+
+# On Windows, on its own (the EBGeometry project sets these on its target): objects past 2^16 sections, and for MSVC
+# standard conformance, UTF-8 sources, a truthful __cplusplus, no min/max macros from <windows.h> and no warnings
+# that getenv() and fopen() are unsafe.
+if(_studio_alone AND MSVC)
+  target_compile_options(ebgstudio PRIVATE /bigobj /permissive- /utf-8 /Zc:__cplusplus)
+  target_compile_definitions(ebgstudio PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+elseif(_studio_alone AND MINGW)
+  target_compile_options(ebgstudio PRIVATE -Wa,-mbig-obj)
+endif()
+
+# On Windows, on its own: the 8 MB stack of Linux and macOS, which the language's depth limits are set for (Windows
+# gives a program's main thread 1 MB).
+if(_studio_alone AND MSVC)
+  target_link_options(ebgstudio PRIVATE /STACK:8388608)
+elseif(_studio_alone AND MINGW)
+  target_link_options(ebgstudio PRIVATE -Wl,--stack,8388608)
+endif()
+
+# On Windows, the program's code page is UTF-8 (its manifest), as on Linux and macOS: the C and C++ libraries then
+# read the paths it is given (on the command line, from the file dialogs, which return UTF-8) as UTF-8, so a model in
+# a folder named outside the system's code page opens. MSVC merges a .manifest source into the program's own;
+# MinGW-w64 compiles it into the program through a resource file.
+if(MSVC)
+  target_sources(ebgstudio PRIVATE ebgstudio.manifest)
+elseif(MINGW)
+  enable_language(RC)
+  target_sources(ebgstudio PRIVATE ebgstudio.rc)
+endif()
+
+# ebgstudio is a console program on Windows, as its commands print to the console it is started from. SDL2's MinGW
+# packages link a program as a window-only one (-mwindows), whose output a console never shows; -mconsole wins over it
+# wherever the two stand on the link line.
+if(MINGW)
+  target_link_options(ebgstudio PRIVATE -mconsole)
+endif()
+
 # Warnings fail the build only with the tests (CI and development): an install with a newer compiler warns.
 if(EBGEOMETRY_BUILD_TESTS)
-  target_compile_options(ebgstudio PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-Wdouble-promotion;-Werror>)
+  target_compile_options(ebgstudio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")
 else()
-  target_compile_options(ebgstudio PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra>)
+  target_compile_options(ebgstudio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_warnings}>")
 endif()
 
 if(EBGEOMETRY_ENABLE_SANITIZERS)
@@ -152,7 +201,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   target_link_libraries(ebgstudio_imgui PUBLIC SDL2::SDL2)
   target_compile_features(ebgstudio_imgui PUBLIC cxx_std_17)
   # Another project's code: its warnings are its own (a build with -Werror in CMAKE_CXX_FLAGS still builds it).
-  target_compile_options(ebgstudio_imgui PRIVATE -w)
+  target_compile_options(ebgstudio_imgui PRIVATE ${_studio_quiet})
 
   # The fonts, checked, and ImGui's tool that writes a font as a compressed C array.
   set(_fonts "${CMAKE_CURRENT_BINARY_DIR}/fonts")
@@ -177,7 +226,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   endforeach()
 
   add_executable(ebgstudio_binary_to_compressed_c "${_imgui}/misc/fonts/binary_to_compressed_c.cpp")
-  target_compile_options(ebgstudio_binary_to_compressed_c PRIVATE -w)
+  target_compile_options(ebgstudio_binary_to_compressed_c PRIVATE ${_studio_quiet})
 
   add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/studio-fonts.cpp"
                      COMMAND "${CMAKE_COMMAND}" -DTOOL=$<TARGET_FILE:ebgstudio_binary_to_compressed_c>
@@ -189,7 +238,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
                      VERBATIM)
 
   add_library(ebgstudio_fonts OBJECT "${CMAKE_CURRENT_BINARY_DIR}/studio-fonts.cpp")
-  target_compile_options(ebgstudio_fonts PRIVATE -w -O0)
+  target_compile_options(ebgstudio_fonts PRIVATE ${_studio_quiet} ${_studio_unoptimized})
 
   target_sources(ebgstudio PRIVATE $<TARGET_OBJECTS:ebgstudio_fonts>)
   target_link_libraries(ebgstudio PRIVATE ebgstudio_imgui)
@@ -317,8 +366,9 @@ set_tests_properties(ebgstudio-check-cubes ebgstudio-print-cubes ebgstudio-param
 if(TARGET Catch2::Catch2WithMain)
   add_executable(TestStudioWriter TestWriter.cpp)
   target_link_libraries(TestStudioWriter PRIVATE EBGeometry::EBGeometry Catch2::Catch2WithMain)
-  target_compile_options(TestStudioWriter PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-Wdouble-promotion;-Werror>)
+  target_compile_options(TestStudioWriter PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")
   target_compile_definitions(TestStudioWriter PRIVATE EBGEOMETRY_TEST_DATA_DIR="${_studio_repo}/Tests/data")
-  catch_discover_tests(TestStudioWriter TEST_SPEC "*" PROPERTIES LABELS "unit;studio")
+  # One label: Catch2's discovery splits a list of them into the properties, and loses what follows the first,
+  # Catch2's own code for a skipped test among them.
+  catch_discover_tests(TestStudioWriter TEST_SPEC "*" PROPERTIES LABELS "unit")
 endif()

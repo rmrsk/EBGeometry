@@ -414,7 +414,8 @@ writeFaceParts(const std::string&    a_file,
     throw ParseError(a_file, 0, e.reason());
   }
 
-  std::ofstream file(a_file);
+  // Binary: LF line endings on every system, so that a parts file is the same file wherever it was written.
+  std::ofstream file(a_file, std::ios::binary);
 
   if (!file) {
     throw ParseError(a_file, 0, "cannot write the parts file");

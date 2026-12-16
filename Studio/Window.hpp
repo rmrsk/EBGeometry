@@ -894,11 +894,20 @@ private:
   // The text's size at a text scale of 1, in screen units.
   static constexpr float FontSize = 15.0F;
 
-  // Where the user's choices are kept between runs: $XDG_CONFIG_HOME/ebgstudio/studio.conf, or ~/.config/...; empty
-  // for nowhere.
+  // Where the user's choices are kept between runs: $XDG_CONFIG_HOME/ebgstudio/studio.conf, or ~/.config/... (on
+  // Windows, %APPDATA%\ebgstudio\studio.conf); empty for nowhere.
   static std::filesystem::path
   settingsPath()
   {
+#if defined(_WIN32)
+    const char* appData = std::getenv("APPDATA");
+
+    if (appData != nullptr && *appData != '\0') {
+      return std::filesystem::path(appData) / "ebgstudio" / "studio.conf";
+    }
+
+    return {};
+#else
     const char* config = std::getenv("XDG_CONFIG_HOME");
     const char* home   = std::getenv("HOME");
 
@@ -911,6 +920,7 @@ private:
     }
 
     return {};
+#endif
   }
 
   // Read the user's choices (the theme, the text's scale, the panes shown and their sizes, the grid lines); a missing
@@ -4518,7 +4528,7 @@ private:
     if (m_overFrame && mouse.x > inner.x && mouse.y > inner.y && onPlane(mouse, a, b) && inBox(a, b)) {
       // The cross: the plane's two lines through the point, each straight on screen, drawn across the frame.
       const ImVec2 low(inner.x, inner.y);
-      const ImVec2 far(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y);
+      const ImVec2 high(m_frameAt.x + a_size.x, m_frameAt.y + a_size.y);
 
       for (const bool acrossA : {true, false}) {
         ImVec2 next;
@@ -4536,7 +4546,7 @@ private:
           const float dk = (k == 0) ? d.x : d.y;
           const float mk = (k == 0) ? mouse.x : mouse.y;
           const float lo = (k == 0) ? low.x : low.y;
-          const float hi = (k == 0) ? far.x : far.y;
+          const float hi = (k == 0) ? high.x : high.y;
 
           if (std::abs(dk) < 1e-6F) {
             continue;

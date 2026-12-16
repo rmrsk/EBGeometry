@@ -727,7 +727,7 @@ public:
    * tree's leaf size, not the packed representation directly: each leaf's triangles become their
    * own TriangleSoA group(s) during packing, with no batching across leaves, so a leaf smaller
    * than W wastes some of its group's SIMD lanes on padding. For the top-down methods it is an upper
-   * bound, not a target — the partitioner still splits down to tighter, more selective leaves wherever
+   * bound, not a target -- the partitioner still splits down to tighter, more selective leaves wherever
    * the geometry warrants it; the space-filling curves aim for it. Expressing this as a count of W-sized groups (rather
    * than a raw triangle
    * count) makes it impossible to accidentally pick a leaf size that isn't a multiple of W. Must

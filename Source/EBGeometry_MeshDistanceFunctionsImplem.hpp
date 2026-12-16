@@ -996,7 +996,10 @@ TriMeshSDF<T, K, W>::getNumParts() const noexcept
   // Every lane holds a face id, the padding lanes their group's last; the faces are numbered from 0.
   uint32_t numFaces = 0;
 
-  for (const auto& group : this->getRoot().getPrimitives()) {
+  // The root named first: GCC 13 and later take a span of a temporary's primitives for one that points into it.
+  const Root root = this->getRoot();
+
+  for (const auto& group : root.getPrimitives()) {
     for (size_t lane = 0; lane < W; lane++) {
       numFaces = Math::max(numFaces, group.getFaceId(lane) + 1U);
     }

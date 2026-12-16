@@ -560,7 +560,7 @@ protected:
  * @details The torus ring lies in the xz-plane, around an axis along y, and is centered at
  * `m_center`. The major radius `m_majorRadius` is the distance from the torus center to the
  * center-line of the tube; the minor radius `m_minorRadius` is the tube radius. The bounding box
- * spans `[center ± (majorRadius + minorRadius)]` in x and z, and `[center ± minorRadius]` in y.
+ * spans `[center +/- (majorRadius + minorRadius)]` in x and z, and `[center +/- minorRadius]` in y.
  * The SDF is negative inside the tube and positive outside. The minor radius must be strictly
  * less than the major radius; otherwise the tube would self-intersect at the torus center.
  * By default the torus is centered at the origin with major radius 1 and minor radius 0.5.
@@ -1385,12 +1385,12 @@ protected:
  * cone surface). The full opening angle `a_angle` (tip-to-tip across the cone) is halved
  * internally; the half-angle is stored as `m_c = (std::sin(half_angle), std::cos(half_angle))`.
  *
- * For a 45° full opening angle the half-angle is 22.5°; a point directly below the tip at
+ * For a full opening angle of 45 degrees the half-angle is 22.5 degrees; a point directly below the tip at
  * depth `d` sits on the cone surface when its radial distance from the axis equals
  * `d * std::tan(half_angle)`.
  *
  * The cone is infinite: it has no base plane. By default the tip is at the origin and the full
- * opening angle is 45°, with the body extending along -y.
+ * opening angle is 45 degrees, with the body extending along -y.
  * @tparam T Floating-point precision.
  */
 template <class T>
@@ -1405,7 +1405,7 @@ public:
   static constexpr DistanceQuality distanceQuality = DistanceQuality::Exact;
 
   /**
-   * @brief Default constructor. Constructs an infinite cone with tip at the origin, 45° full
+   * @brief Default constructor. Constructs an infinite cone with tip at the origin, a 45-degree full
    * opening angle, and body extending in the -y direction.
    */
   InfiniteConeSDF() = default;
@@ -1413,7 +1413,7 @@ public:
   /**
    * @brief Full constructor.
    * @param[in] a_tip   Cone tip position.
-   * @param[in] a_angle Full opening angle in degrees (must be in (0°, 180°)). The half-angle
+   * @param[in] a_angle Full opening angle in degrees (must be in (0, 180)). The half-angle
    * `a_angle / 2` is used internally and encoded as `m_c = (sin, cos)` of that half-angle.
    */
   InfiniteConeSDF(const Vec3T<T>& a_tip, const T& a_angle)
@@ -1502,7 +1502,7 @@ protected:
   Vec3T<T> m_tip = Vec3T<T>::zeros();
 
   /**
-   * @brief (sin, cos) of the half opening-angle. Default: 45° full angle → half-angle 22.5°.
+   * @brief (sin, cos) of the half opening-angle. Default: a full angle of 45 degrees, a half-angle of 22.5 degrees.
    */
   Vec2T<T> m_c = Vec2T<T>(std::sin(pi<T> / T(8)), std::cos(pi<T> / T(8)));
 };
@@ -1515,8 +1515,8 @@ protected:
  * The base radius equals `m_height * std::tan(half_angle) = m_height * m_c[0] / m_c[1]`.
  *
  * The SDF is negative inside the solid cone (including the base disc) and positive outside.
- * By default the tip is at the origin, the height is 1, and the full opening angle is 45°,
- * giving a base radius of `std::tan(22.5°) ≈ 0.414`.
+ * By default the tip is at the origin, the height is 1, and the full opening angle is 45 degrees,
+ * giving a base radius of `std::tan(22.5 degrees)`, about 0.414.
  * @tparam T Floating-point precision.
  */
 template <class T>
@@ -1540,7 +1540,7 @@ public:
    * @brief Full constructor.
    * @param[in] a_tip    Cone tip position.
    * @param[in] a_height Cone height (tip to base).
-   * @param[in] a_angle  Full opening angle in degrees (must be in (0°, 180°)).
+   * @param[in] a_angle  Full opening angle in degrees (must be in (0, 180)).
    */
   ConeSDF(const Vec3T<T>& a_tip, const T& a_height, const T& a_angle)
   {
@@ -1614,7 +1614,7 @@ public:
 
     auto sign = [](const T& x) -> int { return (x > zero) - (x < zero); };
 
-    const T k = sign(q[1]);
+    const T k = static_cast<T>(sign(q[1]));
     const T d = Math::min(dot(a, a), dot(b, b));
     const T s = Math::max(k * (w[0] * q[1] - w[1] * q[0]), k * (w[1] - q[1]));
 
@@ -1673,7 +1673,7 @@ protected:
   Vec3T<T> m_tip = Vec3T<T>::zeros();
 
   /**
-   * @brief (sin, cos) of the half opening-angle. Default: 45° full angle → half-angle 22.5°.
+   * @brief (sin, cos) of the half opening-angle. Default: a full angle of 45 degrees, a half-angle of 22.5 degrees.
    */
   Vec2T<T> m_c = Vec2T<T>(std::sin(pi<T> / T(8)), std::cos(pi<T> / T(8)));
 

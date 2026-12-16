@@ -24,7 +24,12 @@ ifeq ($(ASSERTIONS),ON)
   CXXFLAGS += -DEBGEOMETRY_ENABLE_ASSERTIONS
 endif
 
-TARGET := HostTuning.ex
+# Windows runs only programs named .exe.
+ifeq ($(OS),Windows_NT)
+  TARGET := HostTuning.exe
+else
+  TARGET := HostTuning.ex
+endif
 
 $(TARGET): main.cpp
 	$(CXX) -std=c++17 $(CXXFLAGS) -I$(EBGEOMETRY_HOME) -DEBGEOMETRY_PRECISION=$(PRECISION) $< -o $@

@@ -37,6 +37,15 @@
 #include <arm_neon.h>
 #endif
 
+// EBGEOMETRY_SIMD_SSE41 (internal) is defined where the SSE4.1 code paths (the 128-bit packs) may be compiled: where
+// the compiler enables SSE4.1. GCC and Clang say so with __SSE4_1__, which their AVX levels define too; MSVC never
+// defines it, and has no level that enables SSE4.1 alone, but every level from /arch:AVX up includes it, so there
+// __AVX__ stands for it. Without that, MSVC's AVX builds would compile the AVX paths, which use the 128-bit packs,
+// without the packs.
+#if defined(__SSE4_1__) || (defined(_MSC_VER) && defined(__AVX__))
+#define EBGEOMETRY_SIMD_SSE41
+#endif
+
 namespace EBGeometry {
 
 /**
@@ -141,7 +150,7 @@ WidestPack() noexcept
   return 64 / sizeof(T);
 #elif defined(__AVX__)
   return 32 / sizeof(T);
-#elif defined(__SSE4_1__) || defined(EBGEOMETRY_SIMD_NEON)
+#elif defined(EBGEOMETRY_SIMD_SSE41) || defined(EBGEOMETRY_SIMD_NEON)
   return 16 / sizeof(T);
 #else
   return 1;
@@ -216,7 +225,7 @@ struct Pack;
 
 #if !defined(EBGEOMETRY_DEVICE_COMPILE)
 
-#if defined(__SSE4_1__)
+#if defined(EBGEOMETRY_SIMD_SSE41)
 
 /**
  * @brief Mask of a Pack<float, 4>: a lane is all ones where the comparison held.

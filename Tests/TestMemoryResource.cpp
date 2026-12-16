@@ -96,9 +96,13 @@ TEST_CASE("hostMemoryResource: a Pool with static storage frees its block at exi
 {
   // The resource used to be a function-local static, destroyed at exit before this Pool, whose
   // destructor then called deallocate() on the destroyed resource ("pure virtual method called").
+#if defined(_WIN32)
+  SKIP("a check at program exit needs fork(), which Windows does not have");
+#else
   REQUIRE(exitsCleanly([] {
     s_staticPool.emplace(hostMemoryResource());
 
     (void)s_staticPool->reserve(1000, 8, 8);
   }));
+#endif
 }

@@ -126,7 +126,17 @@ endif()
 # SIMD flags are host-compiler flags, so scope them to C++ compilation only ($<COMPILE_LANGUAGE:CXX>).
 # This is identical for ordinary C++ consumers, but keeps -mavx/-msse4.1 from leaking onto a CUDA
 # (or other offload) compile of a translation unit that links EBGeometry, where nvcc would reject them.
-if(EBGEOMETRY_SIMD STREQUAL "avx512")
+# MSVC names a whole instruction set instead (/arch:AVX2 is the first that includes FMA), and has no level that
+# defines __SSE4_1__, which the SSE4.1 code paths are keyed on.
+if(MSVC)
+  if(EBGEOMETRY_SIMD STREQUAL "avx512")
+    set(EBGEOMETRY_SIMD_FLAGS /arch:AVX512)
+  elseif(EBGEOMETRY_SIMD STREQUAL "avx")
+    set(EBGEOMETRY_SIMD_FLAGS /arch:AVX2)
+  elseif(EBGEOMETRY_SIMD STREQUAL "sse41")
+    message(FATAL_ERROR "EBGEOMETRY_SIMD=sse41 does not exist with MSVC; choose avx, avx512 or none")
+  endif()
+elseif(EBGEOMETRY_SIMD STREQUAL "avx512")
   set(EBGEOMETRY_SIMD_FLAGS -mavx512f -mavx2 -mavx -mfma -msse4.1)
 elseif(EBGEOMETRY_SIMD STREQUAL "avx")
   set(EBGEOMETRY_SIMD_FLAGS -mavx -mfma -msse4.1)
@@ -136,6 +146,44 @@ endif()
 
 if(EBGEOMETRY_SIMD_FLAGS)
   target_compile_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CXX>:${EBGEOMETRY_SIMD_FLAGS}>>")
+endif()
+
+# Windows. The tests and the studio are large translation units: past 2^16 sections an object file needs the big
+# format (MSVC's /bigobj, MinGW's -mbig-obj). MSVC also gets standard conformance (/permissive-), source files read
+# as UTF-8, a __cplusplus that tells the truth, no min/max macros from <windows.h>, and no warnings that the C
+# library's getenv() and fopen() are unsafe.
+#
+# A Windows program's main thread gets a 1 MB stack (MinGW's 2 MB), against 8 MB on Linux and macOS. The language's
+# depth limits are set so that a model as deep as they allow compiles on the larger one, so this project's programs
+# ask for it too.
+#
+# Both are for this project's own programs (tests, examples, ebgstudio, probes), and are set only when one of them is
+# built. A project that pulls EBGeometry in for its own programs gets neither: the macros change what <windows.h> and
+# the C library declare to its code, and the stack size is its program's to choose. The headers compile without them.
+if(EBGEOMETRY_BUILD_TESTS OR EBGEOMETRY_BUILD_EXAMPLES OR EBGEOMETRY_BUILD_STUDIO OR EBGEOMETRY_BUILD_PERFORMANCE)
+  if(MSVC)
+    set(EBGEOMETRY_PLATFORM_FLAGS /bigobj /permissive- /utf-8 /Zc:__cplusplus /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS)
+    target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:/STACK:8388608>")
+  elseif(MINGW)
+    set(EBGEOMETRY_PLATFORM_FLAGS -Wa,-mbig-obj)
+    target_link_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:-Wl,--stack,8388608>")
+  endif()
+
+  if(EBGEOMETRY_PLATFORM_FLAGS)
+    target_compile_options(EBGeometry INTERFACE "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CXX>:${EBGEOMETRY_PLATFORM_FLAGS}>>")
+  endif()
+endif()
+
+# The warnings this project's own tests and studio fail on, and none for other projects' code built with them.
+# MSVC's /W3 is its recommended level for production code, without its warnings on narrowing conversions
+# (C4244, C4267, C4305), which GCC's set leaves alone too (-Wconversion is not on).
+if(MSVC)
+  set(EBGEOMETRY_STRICT_WARNINGS /W3 /WX /wd4244 /wd4267 /wd4305)
+  set(EBGEOMETRY_NO_WARNINGS /w)
+else()
+  set(EBGEOMETRY_STRICT_WARNINGS -Wall -Wextra -Wpedantic -Wcast-qual -Wcast-align -Wnon-virtual-dtor
+      -Wdouble-promotion -Woverloaded-virtual -Wnull-dereference -Wno-unused-parameter -Werror)
+  set(EBGEOMETRY_NO_WARNINGS -w)
 endif()
 
 # Host-tuned defaults: TriangleSoA::DefaultWidth returns TriangleSoA::HostWidth, which follows the SIMD

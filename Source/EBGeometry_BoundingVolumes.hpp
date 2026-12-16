@@ -44,7 +44,7 @@ public:
   using Vec3 = Vec3T<T>;
 
   /**
-   * @brief Default constructor. Sets lo = +∞, hi = −∞ (inverted sentinel).
+   * @brief Default constructor. Sets lo = +inf, hi = -inf (inverted sentinel).
    * @details The inverted state is the identity element for AABB union and also
    * ensures that any geometric query (distance, volume, intersection) fires an
    * @c EBGEOMETRY_EXPECT assertion when assertions are enabled. Call define() or use the explicit
@@ -253,12 +253,12 @@ public:
 
 protected:
   /**
-   * @brief Low corner of the bounding box. Initialized to +∞ (inverted sentinel).
+   * @brief Low corner of the bounding box. Initialized to +inf (inverted sentinel).
    */
   Vec3 m_loCorner = Vec3::infinity();
 
   /**
-   * @brief High corner of the bounding box. Initialized to −∞ (inverted sentinel).
+   * @brief High corner of the bounding box. Initialized to -inf (inverted sentinel).
    */
   Vec3 m_hiCorner = -Vec3::infinity();
 };

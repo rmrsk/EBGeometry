@@ -16,6 +16,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 
 // Our includes
 #include "EBGeometry_GPU.hpp"
@@ -34,13 +37,19 @@ HostMemoryResource::allocate(size_t a_bytes, size_t a_alignment)
 
   // std::aligned_alloc requires the size to be a multiple of the alignment, and a zero-byte
   // request is implementation-defined, so round the byte count up to a non-zero multiple.
+  // Windows' C runtime has no std::aligned_alloc (its free() cannot release an over-aligned block);
+  // there, _aligned_malloc() and _aligned_free() are the pair, in MSVC and MinGW-w64 alike.
   size_t rounded = (a_bytes + a_alignment - 1) & ~(a_alignment - 1);
 
   if (rounded == 0) {
     rounded = a_alignment;
   }
 
+#if defined(_WIN32)
+  void* ptr = _aligned_malloc(rounded, a_alignment);
+#else
   void* ptr = std::aligned_alloc(a_alignment, rounded);
+#endif
 
   // Always on, as the declaration promises: a Release build would otherwise carry on with a null
   // base, and every later write would land at nullptr + offset.
@@ -55,7 +64,11 @@ HostMemoryResource::deallocate(void* a_ptr, size_t a_bytes, size_t a_alignment) 
   (void)a_bytes;
   (void)a_alignment;
 
+#if defined(_WIN32)
+  _aligned_free(a_ptr);
+#else
   std::free(a_ptr);
+#endif
 }
 
 inline HostMemoryResource&

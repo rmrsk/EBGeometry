@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iterator>
 #include <thread>
 #include <utility>
@@ -444,26 +445,26 @@ outlineOf(const S&                                                              
     for (int x = 0; x < w; x++) {
       const uint32_t own = objectAt(x, y);
 
-      bool near  = false;
-      int  nearU = x;
-      int  nearV = y;
+      bool isNear = false;
+      int  nearU  = x;
+      int  nearV  = y;
 
-      for (int dy = -reach; dy <= reach && !near; dy++) {
-        for (int dx = -reach; dx <= reach && !near; dx++) {
+      for (int dy = -reach; dy <= reach && !isNear; dy++) {
+        for (int dx = -reach; dx <= reach && !isNear; dx++) {
           const int u = x + dx;
           const int v = y + dy;
 
           if (u >= 0 && v >= 0 && u < w && v < h) {
             const uint32_t other = objectAt(u, v);
 
-            near  = other != Outside && other != own && (own == Outside || own < other);
-            nearU = u;
-            nearV = v;
+            isNear = other != Outside && other != own && (own == Outside || own < other);
+            nearU  = u;
+            nearV  = v;
           }
         }
       }
 
-      if (near && (!a_several || !hidden(x, y, nearU, nearV))) {
+      if (isNear && (!a_several || !hidden(x, y, nearU, nearV))) {
         outline[std::size_t(y) * width + std::size_t(x)] = 1U;
       }
     }
@@ -1687,15 +1688,7 @@ public:
     case Key::W: {
       // The full frame at the frame's size, rendered now, as a PPM image in the working directory, under the next name
       // not taken, so that an earlier run's images are kept.
-      const auto taken = [](const std::string& a_name) {
-        std::FILE* existing = std::fopen(a_name.c_str(), "rb");
-
-        if (existing != nullptr) {
-          std::fclose(existing);
-        }
-
-        return existing != nullptr;
-      };
+      const auto taken = [](const std::string& a_name) { return std::ifstream(a_name, std::ios::binary).is_open(); };
 
       std::string file = "ebgeometry-view-" + std::to_string(++m_saved) + ".ppm";
 

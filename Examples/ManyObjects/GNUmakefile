@@ -56,7 +56,8 @@ endif
 # VIEWER=SDL2 opens a window at the end (Render::view()); it needs SDL2 and sdl2-config.
 ifeq ($(VIEWER),SDL2)
   CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags)
-  LDLIBS   += $(shell sdl2-config --libs)
+  # Without sdl2-config's -mwindows (Windows), which makes a GUI program whose output a console does not show.
+  LDLIBS   += $(filter-out -mwindows,$(shell sdl2-config --libs))
   ifeq ($(GPU),CUDA)
     CXXFLAGS += -DSDL_DISABLE_IMMINTRIN_H
   endif
@@ -64,7 +65,12 @@ else ifneq ($(VIEWER),OFF)
   $(error VIEWER must be OFF or SDL2)
 endif
 
-TARGET := ManyObjects.ex
+# Windows runs only programs named .exe.
+ifeq ($(OS),Windows_NT)
+  TARGET := ManyObjects.exe
+else
+  TARGET := ManyObjects.ex
+endif
 
 $(TARGET): main.cpp
 	$(CXX) -std=c++17 $(CXXFLAGS) -I$(EBGEOMETRY_HOME) -DEBGEOMETRY_PRECISION=$(PRECISION) $< -o $@ $(LDLIBS)

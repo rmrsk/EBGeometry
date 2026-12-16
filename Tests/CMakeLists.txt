@@ -40,13 +40,14 @@ function(ebgeometry_add_test name)
   # they have a review backlog (see the narrowing-conversion clang-tidy findings).
   # Gated to CXX so that a test compiled as CUDA/HIP (the GPU device blocks below) does not
   # forward these host-compiler flags straight to nvcc/hipcc, which do not understand them.
+  # The set is EBGEOMETRY_STRICT_WARNINGS (the top-level CMakeLists.txt), MSVC's own there.
   target_compile_options(${name} PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-Wcast-qual;-Wcast-align;-Wnon-virtual-dtor;-Wdouble-promotion;-Woverloaded-virtual;-Wnull-dereference;-Wno-unused-parameter;-Werror>
+    "$<$<COMPILE_LANGUAGE:CXX>:${EBGEOMETRY_STRICT_WARNINGS}>"
     # GCC's -Wnull-dereference has confirmed false positives in heavily-inlined
     # shared_ptr/Vec3T template code that only surface at -O2/-O3 (Release);
     # Clang does not warn on the same code at the same optimization level. Not an
     # issue at -O0 (Debug), so only suppressed for Release-type configs.
-    $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:-Wno-null-dereference>
+    $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wno-null-dereference>
     # A test compiled as CUDA fails on any nvcc warning, so that a device path needing a flag the library does
     # not require of its users (a constexpr host function called from host-device code, which nvcc allows only
     # with --expt-relaxed-constexpr) breaks the build instead of passing with a warning.
@@ -181,8 +182,16 @@ endif()
 add_library(InstantiateAll OBJECT InstantiateAll.cpp)
 target_link_libraries(InstantiateAll PRIVATE EBGeometry::EBGeometry)
 target_compile_options(InstantiateAll PRIVATE
-  -Wall -Wextra -Wpedantic -Wcast-qual -Wcast-align -Wnon-virtual-dtor
-  -Wdouble-promotion -Woverloaded-virtual -Wnull-dereference
-  -Wno-unused-parameter -Werror
+  ${EBGEOMETRY_STRICT_WARNINGS}
   # See the matching comment in ebgeometry_add_test() above.
-  $<$<CONFIG:Release>:-Wno-null-dereference>)
+  $<$<AND:$<CONFIG:Release>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wno-null-dereference>)
+
+# Compile-only on Windows: EBGeometry.hpp after <windows.h> and its min, max and interface macros, compiled as a
+# project that pulls EBGeometry in compiles it. So it does not link EBGeometry::EBGeometry, which carries this
+# project's own platform flags (/permissive-, /utf-8, NOMINMAX, _CRT_SECURE_NO_WARNINGS, ...): only C++17 and the
+# warnings as errors.
+if(WIN32)
+  add_library(WindowsHeaders OBJECT WindowsHeaders.cpp)
+  target_compile_features(WindowsHeaders PRIVATE cxx_std_17)
+  target_compile_options(WindowsHeaders PRIVATE ${EBGEOMETRY_STRICT_WARNINGS})
+endif()

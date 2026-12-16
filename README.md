@@ -251,7 +251,9 @@ g++ -std=c++17 -O3 -march=native -I../.. main.cpp -o Shapes.ex
 Every example under `Examples/` can also be built with [CMake](https://cmake.org/) or GNU make (see
 [Examples/README.md](Examples/README.md) for the reading order), and with `make GPU=CUDA` or
 `make GPU=HIP` for a GPU. The [Quickstart](https://rmrsk.github.io/EBGeometry/Quickstart.html) writes a
-first program of your own.
+first program of your own. On Windows, with Visual Studio's compiler or MinGW-w64, see
+[Building on Windows](https://rmrsk.github.io/EBGeometry/Building.html#windows): the commands are the same, with
+`.exe` programs.
 
 To build and run the whole test suite and every example, use the
 [CMake presets](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html):

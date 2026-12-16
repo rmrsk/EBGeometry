@@ -300,6 +300,12 @@ public:
 
 private:
   /**
+   * @brief A point, as the nested functors name it (private, which they may use): MSVC does not see the class's T
+   * in the out-of-line definition of a nested class template.
+   */
+  using Position = Vec3T<T>;
+
+  /**
    * @brief An empty grid, to be reserved and filled.
    */
   PointCloudHashGrid() noexcept = default;

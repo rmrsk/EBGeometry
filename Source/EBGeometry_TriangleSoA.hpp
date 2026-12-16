@@ -124,9 +124,9 @@ DefaultWidth() noexcept
  * @warning This type is over-aligned (up to 64 bytes, for AVX-512F) via alignas. The library's own
  * usage is safe: PackedBVH stores groups (inside TriangleAoSoA) in a Pool-backed PODVector, which reserves
  * each array at its element's alignment inside a block aligned to PoolBaseAlign (256 bytes), and the
- * build-time std::vector staging relies on C++17's std::allocator respecting over-alignment. If you allocate a TriangleSoAT yourself outside of that path —
+ * build-time std::vector staging relies on C++17's std::allocator respecting over-alignment. If you allocate a TriangleSoAT yourself outside of that path --
  * a raw `new`, a container with a custom/pre-C++17-style allocator, placement-new into
- * externally-owned storage, or a `malloc`'d buffer — you are responsible for ensuring the memory is
+ * externally-owned storage, or a `malloc`'d buffer -- you are responsible for ensuring the memory is
  * aligned to `alignof(TriangleSoAT<T, W>)`; nothing in this class enforces or checks that, and a
  * misaligned SIMD load will crash (or silently read the wrong data on some platforms) rather than
  * failing gracefully.
