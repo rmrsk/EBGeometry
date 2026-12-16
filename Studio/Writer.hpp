@@ -23,6 +23,8 @@
 #include "Source/EBGeometry_Language.hpp"
 #include "Source/EBGeometry_LanguageEdit.hpp"
 
+#include "LineEndings.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -705,14 +707,15 @@ public:
   }
 
   // Put a file's text back as a whole, whatever it is now (text typed that does not read): one write, which undo takes
-  // back. False when the file could not be written.
+  // back. False when the file could not be written. A text with any CRLF line ending is written with CRLF on every line,
+  // so a text that mixed the two comes back with CRLF throughout.
   bool
   restore(const std::string& a_file, const std::string& a_text)
   {
     Write record;
 
     record.m_before.emplace_back(a_file, m_store.m_read(a_file));
-    record.m_after.emplace_back(a_file, a_text);
+    record.m_after.emplace_back(a_file, withOneLineEnding(a_text));
 
     if (!m_store.m_write(record.m_after, record.m_before)) {
       m_note = "not written: " + a_file + " could not be written";
@@ -1677,9 +1680,10 @@ private:
 
     Write record;
 
+    // An edited file keeps CRLF line endings when it has them: the edits' new lines are written with them too.
     for (const auto& [file, text] : before) {
       record.m_before.emplace_back(file, text);
-      record.m_after.emplace_back(file, after[file]);
+      record.m_after.emplace_back(file, withOneLineEnding(after[file]));
     }
 
     if (!m_store.m_write(record.m_after, record.m_before)) {

@@ -108,7 +108,7 @@ JOBS    ?= 7
 LIBRARY  := $(wildcard $(EBGEOMETRY_HOME)/EBGeometry.hpp $(EBGEOMETRY_HOME)/Source/*.hpp)
 SETTINGS := $(CXX) $(CXXFLAGS) $(DEFINES) $(LDLIBS)
 $(shell printf '%s\n' '$(SETTINGS)' | cmp -s - .build-flags || printf '%s\n' '$(SETTINGS)' > .build-flags)
-DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Theme.hpp Document.hpp) \
+DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Theme.hpp Document.hpp LineEndings.hpp) \
             $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h _deps/pfd/portable-file-dialogs.h)
 
 ifeq ($(GPU),CUDA)

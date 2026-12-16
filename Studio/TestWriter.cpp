@@ -5,6 +5,7 @@
 // the viewer makes them (a clicked surface, a renamed group, a new domain), then read again; undo and redo; no write
 // over a file changed on disk; and no write at all when one of its files cannot be written.
 
+#include "Document.hpp"
 #include "Writer.hpp"
 
 #include <algorithm>
@@ -243,6 +244,117 @@ TEST_CASE("Writer: surface groups without a domain make a new one, named when as
   const auto again = Language::read<T>(folder + "/setup.ebg", pool);
 
   CHECK(again.getNumDomains() == 2U);
+}
+
+TEST_CASE("Writer: a file with CRLF line endings keeps them on every line, the new ones too", "[Studio]")
+{
+  // The test model as an editor on Windows saves it.
+  const std::string folder = copyOfWire("crlf");
+
+  for (const char* file : {"/model.ebg", "/setup.ebg"}) {
+    const std::string lf = text(folder + file);
+
+    std::string crlf;
+
+    for (const char c : lf) {
+      crlf += (c == '\n') ? std::string("\r\n") : std::string(1, c);
+    }
+
+    std::ofstream(folder + file, std::ios::binary) << crlf;
+  }
+
+  const std::string model = text(folder + "/model.ebg");
+
+  Pool pool(hostMemoryResource());
+
+  const auto read = Language::read<T>(folder + "/setup.ebg", pool);
+
+  Studio::Writer<T> writer(folder + "/setup.ebg");
+
+  writer.attach(read);
+
+  RegionNames names(read.index());
+  DomainSetup setup;
+
+  const uint32_t group = setup.addSurfaceGroup();
+
+  setup.add(group, SurfaceSelector::region(1));
+  names.setSurfaceGroup(group, "gas walls");
+
+  writer.newDomainName("heat");
+
+  CHECK(writer.edited(names, setup).empty());
+
+  const std::string written = text(folder + "/setup.ebg");
+
+  CHECK_THAT(written, Catch::Matchers::EndsWith("}\r\n\r\ndomain heat {\r\n  group gas_walls = region(gas)\r\n}\r\n"));
+  CHECK(Studio::withOneLineEnding(written) == written);
+  CHECK(text(folder + "/model.ebg") == model);
+
+  const auto again = Language::read<T>(folder + "/setup.ebg", pool);
+
+  CHECK(again.getNumDomains() == 2U);
+}
+
+TEST_CASE("Document: a saved text with CRLF line endings has them on every line, and is read again", "[Studio]")
+{
+  namespace fs = std::filesystem;
+
+  const fs::path folder = fs::temp_directory_path() / "ebgstudio-document-crlf";
+
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+
+  const std::string file = (folder / "model.ebg").string();
+
+  std::ofstream(file, std::ios::binary) << "ebg 1\r\nobject sphere((0, 0, 0), 1)\r\n";
+
+  Studio::Document document;
+  std::string      error;
+
+  REQUIRE(document.open(file, error));
+
+  // A line typed in the editor ends in LF.
+  document.setText(document.text() + "# typed\n");
+
+  const uint64_t typed = document.generation();
+
+  REQUIRE(document.save(error));
+
+  CHECK(text(file) == "ebg 1\r\nobject sphere((0, 0, 0), 1)\r\n# typed\r\n");
+  CHECK(document.text() == text(file));
+  CHECK_FALSE(document.modified());
+  CHECK(document.generation() != typed);
+
+  // A save that fails leaves the text as typed.
+  document.setText(document.text() + "# again\n");
+
+  const std::string unsaved = document.text();
+
+  CHECK_FALSE(document.saveAs((folder / "missing" / "model.ebg").string(), error));
+  CHECK(document.text() == unsaved);
+
+  // A text with LF line endings is saved as it is, and not read again for it.
+  std::ofstream(file, std::ios::binary) << "ebg 1\nobject sphere((0, 0, 0), 1)\n";
+
+  REQUIRE(document.open(file, error));
+
+  document.setText(document.text() + "# typed\n");
+
+  const uint64_t lf = document.generation();
+
+  REQUIRE(document.save(error));
+
+  CHECK(text(file) == "ebg 1\nobject sphere((0, 0, 0), 1)\n# typed\n");
+  CHECK(document.generation() == lf);
+}
+
+TEST_CASE("Writer: a text with any CRLF line ending gets CRLF on every line, one without keeps LF", "[Studio]")
+{
+  CHECK(Studio::withOneLineEnding("a\nb\n") == "a\nb\n");
+  CHECK(Studio::withOneLineEnding("a\r\nb\nc\n") == "a\r\nb\r\nc\r\n");
+  CHECK(Studio::withOneLineEnding("\na\r\n") == "\r\na\r\n");
+  CHECK(Studio::withOneLineEnding("") == "");
 }
 
 TEST_CASE("Writer: a new domain takes the name given beforehand, kept apart from the model's names", "[Studio]")
