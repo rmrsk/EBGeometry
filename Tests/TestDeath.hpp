@@ -89,8 +89,11 @@ abortMessage(F&& a_fn)
   }
 
   // No "abort() has been called" message box or crash report; left so for the rest of the test process, which
-  // only aborts this way.
+  // only aborts this way. The older C runtime (msvcrt, which MinGW-w64 may link instead of the UCRT) has no such
+  // function, and needs none: its abort() raises SIGABRT before it writes anything, and the handler jumps back out.
+#if defined(_MSC_VER) || defined(_UCRT)
   (void)_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
 
   const auto previous = std::signal(SIGABRT, TestDeathDetail::onAbort);
   bool       aborted  = false;
