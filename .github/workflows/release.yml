@@ -1,7 +1,7 @@
 name: ebgstudio binaries
 
-# Builds ebgstudio for Linux (x86-64) and Windows (x64), CPU only, packaged with its window's shared libraries, the
-# models it comes with and the licenses of what it is built from. A tag v* also attaches the packages, and a
+# Builds ebgstudio for Linux (x86-64, with SDL2's shared library beside it) and Windows (x64, one self-contained
+# ebgstudio.exe), CPU only, packaged with the models it comes with and the licenses of what it is built from. A tag v* also attaches the packages, and a
 # SHA256SUMS.txt of them, to a draft release of that tag, which the maintainer publishes. A pull request that changes this workflow builds and checks the
 # packages, without a release; so can a run started by hand (workflow_dispatch).
 #
@@ -78,13 +78,16 @@ jobs:
 
   Windows:
     needs: [Version]
-    # Visual Studio's compiler, with its C++ runtime linked in (/MT), so that the binary needs no Visual C++
-    # redistributable; SDL2.dll, from SDL's release, beside it.
+    # A self-contained ebgstudio.exe: Visual Studio's compiler with its C++ runtime linked in (/MT), so that the binary
+    # needs no Visual C++ redistributable, and SDL2 linked in statically, from vcpkg's x64-windows-static at a pinned
+    # vcpkg release (which fixes SDL2's version).
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:
       run:
         shell: bash
+    env:
+      VCPKG_RELEASE: '2026.10.16'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -92,21 +95,37 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Install SDL2
         run: |
-          curl -fsSL -o sdl2.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.10/SDL2-devel-2.30.10-VC.zip
-          echo "a9adab9a570a72d2e4f1565dcf0275b7d9ef7b487e05ba0cf7a7a0f35c79c5e7 *sdl2.zip" | sha256sum -c -
-          7z x -y -o"$RUNNER_TEMP" sdl2.zip > /dev/null
-          echo "SDL2_DIR=$RUNNER_TEMP/SDL2-2.30.10/cmake" >> "$GITHUB_ENV"
+          git clone --quiet --depth 1 --branch "$VCPKG_RELEASE" https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+          "$RUNNER_TEMP/vcpkg/vcpkg.exe" install sdl2:x64-windows-static --disable-metrics
       - name: Build
         run: |
           cmake -S Studio -B build/studio -G Ninja -DCMAKE_CXX_COMPILER=cl -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DEBGEOMETRY_VIEWER=SDL2
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DEBGEOMETRY_VIEWER=SDL2 \
+            -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/vcpkg/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static
           cmake --build build/studio --parallel "$NUMBER_OF_PROCESSORS"
       - name: Package
-        run: Scripts/package-studio.sh windows "${GITHUB_REF_NAME}" build/studio "$RUNNER_TEMP/SDL2-2.30.10"
+        run: |
+          Scripts/package-studio.sh windows "${GITHUB_REF_NAME}" build/studio \
+            "$RUNNER_TEMP/vcpkg/installed/x64-windows-static"
+      # The package holds ebgstudio.exe and no DLL, and the program imports only Windows' own DLLs (those in System32).
       - name: Check the package
         run: |
           mkdir -p "$RUNNER_TEMP/check" && 7z x -y -o"$RUNNER_TEMP/check" ebgstudio-*-windows-x64.zip > /dev/null
           cd "$RUNNER_TEMP/check"/ebgstudio-*
+          if find . -iname '*.dll' | grep -q .; then
+            echo "::error::The package holds DLLs:"; find . -iname '*.dll'; exit 1
+          fi
+          imports=$(dumpbin -nologo -dependents ebgstudio.exe | grep -iE '^ +[^ ]+\.dll$' | tr -d ' \r')
+          echo "ebgstudio.exe imports:" $imports
+          [[ -n "$imports" ]] || { echo "::error::dumpbin listed no imports"; exit 1; }
+          for dll in $imports; do
+            if [[ ! -f "/c/Windows/System32/$dll" ]]; then
+              echo "::error::ebgstudio.exe imports $dll, which is not one of Windows' own DLLs"
+              exit 1
+            fi
+          done
           ./ebgstudio.exe check Models/cooling_block/setup.ebg --all-domains
           ./ebgstudio.exe render Models/cooling_block/setup.ebg -o frame.ppm --size 64 64
       - uses: actions/upload-artifact@v7

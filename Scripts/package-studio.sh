@@ -3,19 +3,20 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# Packages a built ebgstudio for download: the program, SDL2's shared library beside it, the models it comes with,
-# a short README and the licenses of what it is built from. Run from the top of the repository, after a standalone
-# Release build of Studio/ (which puts the binary in Studio/). Used by .github/workflows/release.yml.
+# Packages a built ebgstudio for download: the program (with SDL2's shared library beside it on Linux; on Windows, SDL2
+# is linked in), the models it comes with, a short README and the licenses of what it is built from. Run from the top
+# of the repository, after a standalone Release build of Studio/ (which puts the binary in Studio/). Used by
+# .github/workflows/release.yml.
 #
 #   Scripts/package-studio.sh linux   <version> <build dir>
-#   Scripts/package-studio.sh windows <version> <build dir> <SDL2 development package dir>
+#   Scripts/package-studio.sh windows <version> <build dir> <vcpkg's installed/x64-windows-static dir>
 #
 # Writes ebgstudio-<version>-linux-x86_64.tar.gz or ebgstudio-<version>-windows-x64.zip in the current directory.
 
 set -euo pipefail
 
 if [[ $# -lt 3 ]]; then
-  sed -n '6,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '6,14p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 
@@ -29,7 +30,7 @@ linux)
   ;;
 windows)
   name="ebgstudio-${version}-windows-x64"
-  sdl=${4:?the SDL2 development package directory is needed on Windows}
+  vcpkgInstalled=${4:?the vcpkg installed directory SDL2 was linked from is needed on Windows}
   ;;
 *)
   echo "package-studio.sh: the platform is linux or windows, not '$platform'" >&2
@@ -41,7 +42,7 @@ rm -rf "$name"
 mkdir -p "$name/licenses"
 
 # The program and SDL2. On Linux, the library the build linked, beside the binary in lib/, which the binary's RUNPATH
-# names; on Windows, SDL2.dll beside ebgstudio.exe, where Windows looks first.
+# names; on Windows, SDL2 is linked into ebgstudio.exe (vcpkg's static SDL2), so only its license is copied.
 if [[ "$platform" == linux ]]; then
   cp Studio/ebgstudio "$name/"
   mkdir -p "$name/lib"
@@ -67,8 +68,7 @@ if [[ "$platform" == linux ]]; then
   cp "/usr/share/doc/$sdlPackage/copyright" "$name/licenses/SDL2.txt"
 else
   cp Studio/ebgstudio.exe "$name/"
-  cp "$sdl/lib/x64/SDL2.dll" "$name/"
-  cp "$sdl/LICENSE.txt" "$name/licenses/SDL2.txt"
+  cp "$vcpkgInstalled/share/sdl2/copyright" "$name/licenses/SDL2.txt"
 fi
 
 # The models it comes with.
@@ -92,7 +92,8 @@ ebgstudio ${version}
 
 ebgstudio opens a model written in EBGeometry's .ebg language in a window that reloads it whenever its files change;
 it also checks, prints and renders models from the command line. This build runs on the CPU. The window needs a
-desktop: on Linux, X11 or Wayland, whose libraries SDL2 (in lib/) opens when the window starts.
+desktop: on Linux, X11 or Wayland, whose libraries SDL2 (in lib/) opens when the window starts. On Windows,
+ebgstudio.exe is self-contained: it needs nothing else installed.
 
   ebgstudio                                   the window, empty (File > New or Open)
   ebgstudio Models/cooling_block/setup.ebg    open a model in the window

@@ -171,7 +171,9 @@ if(_studio_alone)
     find_package(SDL2 REQUIRED)
     target_compile_definitions(ebgstudio PRIVATE EBGEOMETRY_VIEWER_SDL2
                                                  $<$<COMPILE_LANGUAGE:CUDA>:SDL_DISABLE_IMMINTRIN_H>)
-    target_link_libraries(ebgstudio PRIVATE SDL2::SDL2)
+    # A static SDL2 (vcpkg's x64-windows-static, which makes a self-contained executable) has only
+    # SDL2::SDL2-static.
+    target_link_libraries(ebgstudio PRIVATE $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>)
   elseif(NOT EBGEOMETRY_VIEWER STREQUAL "OFF")
     message(FATAL_ERROR "EBGEOMETRY_VIEWER must be OFF or SDL2 (got '${EBGEOMETRY_VIEWER}')")
   endif()
@@ -198,7 +200,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
               "${_imgui}/imgui_widgets.cpp" "${_imgui}/backends/imgui_impl_sdl2.cpp"
               "${_imgui}/backends/imgui_impl_sdlrenderer2.cpp")
   target_include_directories(ebgstudio_imgui SYSTEM PUBLIC "${_imgui}" "${_imgui}/backends")
-  target_link_libraries(ebgstudio_imgui PUBLIC SDL2::SDL2)
+  target_link_libraries(ebgstudio_imgui PUBLIC $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>)
   target_compile_features(ebgstudio_imgui PUBLIC cxx_std_17)
   # Another project's code: its warnings are its own (a build with -Werror in CMAKE_CXX_FLAGS still builds it).
   target_compile_options(ebgstudio_imgui PRIVATE ${_studio_quiet})

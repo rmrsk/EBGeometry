@@ -115,7 +115,9 @@ set_property(CACHE EBGEOMETRY_VIEWER PROPERTY STRINGS OFF SDL2)
 if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   find_package(SDL2 REQUIRED)
   target_compile_definitions(EBGeometry INTERFACE $<BUILD_INTERFACE:EBGEOMETRY_VIEWER_SDL2>)
-  target_link_libraries(EBGeometry INTERFACE $<BUILD_INTERFACE:SDL2::SDL2>)
+  # A static SDL2 (vcpkg's x64-windows-static) has only SDL2::SDL2-static.
+  set(_sdl2 $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>)
+  target_link_libraries(EBGeometry INTERFACE $<BUILD_INTERFACE:${_sdl2}>)
 
   # SDL's x86 intrinsics headers do not get through nvcc.
   target_compile_definitions(EBGeometry INTERFACE $<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CUDA>:SDL_DISABLE_IMMINTRIN_H>>)
