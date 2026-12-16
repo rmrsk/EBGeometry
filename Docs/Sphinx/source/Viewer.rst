@@ -57,11 +57,14 @@ To look inside:
   keeps the other side, ghosts each side and shows both sides solid in turn, Shift + X sees through the cut
   (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it: Page Up and
   the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
-  its normal). I draws lines of equal distance on the plane, spaced to the view. Shift + N shows a clean cutaway:
+  its normal). The steps follow the zoom: a fraction of the view's height, or of the shape's size when the view is
+  larger, so that zoomed in on a detail of a large shape the plane moves within what is seen. I draws lines of equal
+  distance on the plane, spaced to the view. Shift + N shows a clean cutaway:
   only the opaque cut face, filled by what it cuts.
 * **Slice view.** Z shows only the section plane, flat on screen and seen square from the removed side, like a CT
   scan: opaque everywhere in the shape's box, a view of regions filled by material, with the contours, so that nothing
-  behind it shows. The wheel or Up and Down move the plane through the object (Shift + Up, Down in fine steps), and a
+  behind it shows. The wheel or Up and Down move the plane through the object (Shift + Up, Down in fine steps, all
+  following the zoom, + and - included), and a
   drag (or a middle drag) pans.
 * **Exploded view.** For a view of regions, Ctrl + E moves the regions apart from the middle, as in an assembly
   drawing, each by the distance of its box's center from the middle times a factor (0.5 at first), so that nested and

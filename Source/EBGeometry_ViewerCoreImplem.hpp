@@ -535,9 +535,9 @@ keys(const bool a_device, const bool a_regions = false)
       {"N", "Keep the other side; each side with the other ghosted; both sides solid (five in turn)"},
       {"Shift + N",
        "Clean cutaway: an opaque cut face filled by what it cuts, no sheet or lines; Shift + N again goes back"},
-      {"Page Up, Page Down", "Move the plane away or back, in coarse steps"},
+      {"Page Up, Page Down", "Move the plane away or back, in coarse steps (these follow the zoom)"},
       {"Z", "Slice view: only the plane, flat on screen (wheel or Up, Down move it, drag pans); Z again leaves"},
-      {"Ctrl + wheel", "Move the plane away (rolled up) or back, in fine steps"},
+      {"Ctrl + wheel", "Move the plane away (rolled up) or back, in fine steps (these follow the zoom)"},
       {"I", "Lines of equal distance: off, as set, coarse, fine, finer (these follow the zoom)"}}},
     {"Picking and measuring",
      "Picking",
@@ -1283,7 +1283,7 @@ public:
   void
   wheel(const float a_x, const float a_y, const int a_steps, const Modifiers a_mods)
   {
-    // With Ctrl held the wheel moves the section plane in fine steps; otherwise it zooms. A sideways
+    // With Ctrl held the wheel moves the section plane in fine steps (sectionStep()); otherwise it zooms. A sideways
     // scroll (y = 0) does neither.
     if (a_steps != 0) {
       // Ctrl, Shift and the wheel, while exploded: the regions farther apart (rolled up) or closer, by 0.05 a step.
@@ -1388,11 +1388,11 @@ public:
         }
       }
       else if (a_mods.m_ctrl && m_sectionMode != 0) {
-        m_sectionOffset += awayFromEye() * T(0.005) * m_scale * T(a_steps);
+        m_sectionOffset += awayFromEye() * sectionStep(T(0.005)) * T(a_steps);
       }
       else if (m_slicing) {
         // In the slice view the wheel moves the plane through the object, in coarse steps.
-        m_sectionOffset += awayFromEye() * T(0.02) * m_scale * T(a_steps);
+        m_sectionOffset += awayFromEye() * sectionStep(T(0.02)) * T(a_steps);
       }
       else {
         // The wheel zooms towards what is under the cursor: the camera is scaled about the point there, so that
@@ -1922,7 +1922,7 @@ public:
       // In the slice view, the arrows move the plane through the object, as the wheel does; with Shift, in fine
       // steps.
       if (m_slicing && !a_mods.m_ctrl) {
-        m_sectionOffset += awayFromEye() * step * ((a_mods.m_shift) ? T(0.005) : T(0.02)) * m_scale;
+        m_sectionOffset += awayFromEye() * step * sectionStep((a_mods.m_shift) ? T(0.005) : T(0.02));
 
         break;
       }
@@ -1992,7 +1992,7 @@ public:
     case Key::PageUp:
     case Key::PageDown: {
       // The section plane, in coarse steps: Page Up away from the eye.
-      m_sectionOffset += awayFromEye() * ((a_key == Key::PageUp) ? T(0.02) : T(-0.02)) * m_scale;
+      m_sectionOffset += awayFromEye() * ((a_key == Key::PageUp) ? T(1) : T(-1)) * sectionStep(T(0.02));
 
       break;
     }
@@ -5134,6 +5134,19 @@ private:
     if (m_sectionFlip) {
       a_normal = -a_normal;
     }
+  }
+
+  // How far one step of the section plane moves it: a_fraction of the view's height at the target (2 d tan(fov / 2),
+  // as tall in an orthographic view), at most that fraction of the shape's size. Zoomed in on a detail of a large
+  // shape, by the wheel or by narrowing the field of view, the steps shrink with the view, so that the plane can be
+  // placed within what is seen; in a view of the whole shape, which is at least as tall as the shape is large, they
+  // are a fixed fraction of its size.
+  T
+  sectionStep(const T a_fraction) const
+  {
+    const T height = T(2) * m_camera.m_distance * std::tan(T(0.5) * m_camera.m_fieldOfView * pi<T> / T(180));
+
+    return a_fraction * ((height > T(0) && height < m_scale) ? height : m_scale);
   }
 
   // How the section plane's offset grows to move it away from the eye: 1 or -1, by which way its normal faces the

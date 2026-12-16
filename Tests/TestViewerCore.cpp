@@ -480,6 +480,70 @@ TEMPLATE_TEST_CASE("Viewer: keys step the section plane, its side and its lines"
   CHECK(!viewer.section().m_reversed);
 }
 
+TEMPLATE_TEST_CASE("Viewer: the section plane steps by a fraction of the view, at most of the shape's size",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T       = TestType;
+  using Section = Render::SectionState<T>;
+
+  const SphereSDF<T>      sphere(Vec3T<T>::zeros(), T(1));
+  const Render::Camera<T> start = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+  const T                 size  = T(2) * std::sqrt(T(3));
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, start, smallFrame<T>());
+
+  Section across;
+
+  across.m_plane = Section::Plane::AcrossX;
+
+  Render::Modifiers ctrl;
+
+  ctrl.m_ctrl = true;
+
+  // The view of the whole sphere is taller than its box's diagonal: Page Up moves the plane by a fiftieth of that
+  // diagonal, Ctrl and the wheel by a two-hundredth.
+  viewer.setSection(across);
+  viewer.key(Render::Key::PageUp, Render::Modifiers());
+
+  CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.02) * size, looseMargin<T>()));
+
+  viewer.setSection(across);
+  viewer.wheel(1, 1, 1, ctrl);
+
+  CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.005) * size, looseMargin<T>()));
+
+  // A hundred times closer, the view is a hundred times smaller, and so are the steps, by the same fractions of the
+  // view's height at the target.
+  Render::Camera<T> close = start;
+
+  close.m_distance = start.m_distance / T(100);
+
+  viewer.setCamera(close);
+
+  const T height = T(2) * close.m_distance * std::tan(T(0.5) * close.m_fieldOfView * pi<T> / T(180));
+
+  REQUIRE(height < size / T(10));
+
+  viewer.setSection(across);
+  viewer.key(Render::Key::PageUp, Render::Modifiers());
+
+  CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.02) * height, looseMargin<T>()));
+
+  viewer.setSection(across);
+  viewer.wheel(1, 1, 1, ctrl);
+
+  CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.005) * height, looseMargin<T>()));
+
+  // A narrower field of view (+) is a smaller view too.
+  viewer.key(Render::Key::Plus, Render::Modifiers());
+  viewer.setSection(across);
+  viewer.wheel(1, 1, 1, ctrl);
+
+  CHECK(std::abs(viewer.section().m_offset) < T(0.005) * height);
+  CHECK(std::abs(viewer.section().m_offset) > T(0));
+}
+
 TEMPLATE_TEST_CASE("Viewer: a click picks the surface under it, Shift and two clicks measure, a right click probes",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)
