@@ -89,6 +89,16 @@ else ifneq ($(VIEWER),OFF)
   $(error VIEWER must be OFF or SDL2)
 endif
 
+# On Windows (MinGW-w64, in MSYS2): a console program, as CMake builds it (sdl2-config's -mwindows would make it a GUI
+# one, whose commands print nothing), with COM's libraries for the file dialogs, objects past 2^16 sections, the 8 MB
+# stack of Linux and macOS, which the language's depth limits are set for, and its manifest (ebgstudio.rc), which
+# makes its code page UTF-8 so that it opens models in folders with any name.
+ifeq ($(OS),Windows_NT)
+  CXXFLAGS  += -Wa,-mbig-obj
+  LDLIBS    := $(filter-out -mwindows,$(LDLIBS)) -lole32 -luuid -lshell32 -Wl,--stack,8388608
+  RESOURCES := _deps/ebgstudio-resources.o
+endif
+
 TARGET  := ebgstudio
 DEFINES := -I$(EBGEOMETRY_HOME) -DEBGEOMETRY_STUDIO_PRECISION=$(PRECISION)
 JOBS    ?= 7
@@ -112,7 +122,7 @@ KERNELS := $(foreach k,$(shell seq 0 $$(($(COUNT) - 1))),kernel$(k).o)
 
 MAKEFLAGS += -j$(JOBS)
 
-$(TARGET): main.o $(KERNELS) $(IMGUI_OBJECTS)
+$(TARGET): main.o $(KERNELS) $(IMGUI_OBJECTS) $(RESOURCES)
 	$(CXX) $(LINKFLAGS) $^ -o $@ $(LDLIBS)
 
 main.o: main.cpp Writer.hpp Kernels.hpp $(DEPENDS)
@@ -121,9 +131,14 @@ main.o: main.cpp Writer.hpp Kernels.hpp $(DEPENDS)
 kernel%.o: Kernels.cpp Kernels.hpp $(DEPENDS)
 	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) -DEBGEOMETRY_STUDIO_KERNEL=$* -c $< -o $@
 else
-$(TARGET): main.cpp Writer.hpp $(DEPENDS) $(IMGUI_OBJECTS)
-	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) $< $(IMGUI_OBJECTS) -o $@ $(LDLIBS)
+$(TARGET): main.cpp Writer.hpp $(DEPENDS) $(IMGUI_OBJECTS) $(RESOURCES)
+	$(CXX) -std=c++17 $(CXXFLAGS) $(DEFINES) $< $(IMGUI_OBJECTS) $(RESOURCES) -o $@ $(LDLIBS)
 endif
+
+# The manifest, compiled into an object the linker takes (Windows only).
+_deps/ebgstudio-resources.o: ebgstudio.rc ebgstudio.manifest
+	mkdir -p _deps
+	windres $< -O coff -o $@
 
 # Dear ImGui: fetched once, at its tag; its sources compiled with the host compiler.
 $(IMGUI_DIR)/imgui.h:
