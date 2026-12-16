@@ -57,7 +57,8 @@ or test the library itself — only to run those with their default (no-argument
 
 Three independent, equally-supported ways to build any `Examples/<something>` program
 (see `Examples/README.md` and each example's own `README.md`); all three now place the resulting
-binary in the same location: `<Example>.ex`, directly in that example's own folder.
+binary in the same location: `<Example>.ex` (`<Example>.exe` on Windows, which runs programs only by that name),
+directly in that example's own folder.
 
 ```bash
 # 1. Direct compiler invocation

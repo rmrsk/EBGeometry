@@ -91,19 +91,43 @@ if(_example_gpu STREQUAL "HIP" OR _example_gpu STREQUAL "CUDA")
 endif()
 
 # Give the binary a .ex extension so it's covered by the repo-wide *.ex .gitignore rule,
-# without needing a per-example ignore entry. Always place it directly in this
+# without needing a per-example ignore entry (.exe on Windows, which runs only programs
+# named so, and which the .gitignore covers too). Always place it directly in this
 # source directory (not wherever -B/--preset pointed the build tree), so all three
 # documented build methods (direct compile, GNU make, CMake) produce the binary in
 # the same place: ./LanguageDomains.ex.
+if(WIN32)
+  set(_example_suffix ".exe")
+else()
+  set(_example_suffix ".ex")
+endif()
+
 set_target_properties(LanguageDomains PROPERTIES
-  SUFFIX ".ex"
+  SUFFIX "${_example_suffix}"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(LanguageDomains PRIVATE EBGeometry::EBGeometry)
 
 # The renderer draws on std::thread; older C libraries need -pthread for it.
 find_package(Threads REQUIRED)
 target_link_libraries(LanguageDomains PRIVATE Threads::Threads)
-target_compile_options(LanguageDomains PRIVATE $<$<COMPILE_LANGUAGE:CXX,HIP>:-Wall -Wextra -Wno-unused-parameter>)
+
+# MSVC spells the warnings its own way. On Windows, on its own (the EBGeometry project sets these on its target):
+# objects past 2^16 sections, for MSVC standard conformance, UTF-8 sources, a truthful __cplusplus and no min/max
+# macros from <windows.h>, and the 8 MB stack of Linux and macOS, which the .ebg language's depth limits are set for.
+if(MSVC)
+  target_compile_options(LanguageDomains PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W3 /wd4244 /wd4267 /wd4305>)
+else()
+  target_compile_options(LanguageDomains PRIVATE $<$<COMPILE_LANGUAGE:CXX,HIP>:-Wall -Wextra -Wno-unused-parameter>)
+endif()
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND MSVC)
+  target_compile_options(LanguageDomains PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/bigobj /permissive- /utf-8 /Zc:__cplusplus>)
+  target_compile_definitions(LanguageDomains PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+  target_link_options(LanguageDomains PRIVATE /STACK:8388608)
+elseif(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND MINGW)
+  target_compile_options(LanguageDomains PRIVATE -Wa,-mbig-obj)
+  target_link_options(LanguageDomains PRIVATE -Wl,--stack,8388608)
+endif()
 
 # ---------------------------------------------------------------------------
 # Floating-point precision for this example.

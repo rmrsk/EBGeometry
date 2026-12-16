@@ -1,5 +1,8 @@
 *.out
 *.ex
+# Programs and the DLLs copied beside them on Windows.
+*.exe
+*.dll
 *.mod
 .serena
 
