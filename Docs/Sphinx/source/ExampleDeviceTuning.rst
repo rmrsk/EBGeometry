@@ -54,7 +54,8 @@ Building and running
 --------------------
 
 Build it for a GPU (see :ref:`Chap:Building` for the three ways to compile it, and
-:ref:`Sec:ExamplesGPU`), in single precision, since many GPUs are much slower in double:
+:ref:`Sec:ExamplesGPU`), here in single precision; build it in both to compare them on your device (see
+:ref:`Sec:ChoosingPrecision`):
 
 .. code-block:: bash
 

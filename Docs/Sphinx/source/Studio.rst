@@ -109,10 +109,10 @@ Built on its own, it takes the examples' switches: ``VIEWER=OFF`` builds it with
   build: ``make`` runs ``JOBS`` compilations at once (``JOBS=3`` for a machine with less memory, ``JOBS=1`` for one at
   a time), and CMake as many as ``cmake --build`` is given with ``-j``.
 
-It builds models in single precision (``float``): a GPU computes in ``double`` many times slower, which would make a
-GPU build slower than the host. ``PRECISION=double`` (CMake: ``-DEBGEOMETRY_STUDIO_PRECISION=double``) builds it in
-double precision, for a model whose features are too small for ``float`` at its coordinates (about seven significant
-digits).
+It builds models in single precision (``float``), the precision of the pre-built packages. ``PRECISION=double``
+(CMake: ``-DEBGEOMETRY_STUDIO_PRECISION=double``) builds it in double precision, for a model whose features are too
+small for ``float`` at its coordinates (about seven significant digits). Which of the two renders faster depends on the
+machine; see :ref:`Sec:ChoosingPrecision`.
 
 **On Windows**, the binary is ``ebgstudio.exe``, built for the CPU: with MSVC through CMake (add ``-G Ninja``), and
 with MinGW-w64 through CMake or, in MSYS2's shell, ``make``. :ref:`Sec:BuildingWindows` sets up either compiler and

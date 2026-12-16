@@ -112,8 +112,9 @@ A surface seen from inside the solid is drawn red: that is what the inside looks
 section plane's cut, and what a mesh whose faces are wound the wrong way looks like from outside.
 The `TriMeshSDF` is ray traced (rays through its BVH, tested against its triangles), so the window
 follows the mouse: a quick preview while the camera moves, refined to the full frame once it rests.
-In a GPU build the window renders on the GPU (`G` switches to the CPU and back). Build that in single
-precision, since many GPUs are much slower in double precision:
+In a GPU build the window renders on the GPU (`G` switches to the CPU and back), in either precision;
+which renders faster depends on the GPU (see
+[choosing a precision](https://rmrsk.github.io/EBGeometry/ConfigurationOptions.html#sec-choosingprecision)):
 
     make GPU=CUDA VIEWER=SDL2 PRECISION=float
 

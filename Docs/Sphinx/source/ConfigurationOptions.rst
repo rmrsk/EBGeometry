@@ -41,6 +41,22 @@ a preprocessor define so it can be overridden from the build system without edit
 
 See :ref:`Chap:Building` for how to set ``EBGEOMETRY_PRECISION`` from each build method.
 
+.. _Sec:ChoosingPrecision:
+
+Choosing a precision
+~~~~~~~~~~~~~~~~~~~~
+
+``float`` carries about seven significant digits and ``double`` about sixteen. ``float`` halves the memory a
+structure takes in its pool, and the data a query reads, and a SIMD register holds twice as many ``float`` lanes as
+``double`` lanes. ``double`` is for geometry whose smallest features are too small for ``float`` at their coordinates:
+a feature of size :math:`h` at a distance :math:`L` from the origin needs :math:`h/L` well above ``float``'s relative
+precision (about :math:`10^{-7}`).
+
+How fast each precision runs depends on the hardware: processors, and GPUs in particular, differ in how their
+``double`` arithmetic compares with their ``float`` arithmetic. Measure the queries you run on the hardware you run
+them on: :ref:`Chap:ExampleHostTuning` and :ref:`Chap:ExampleDeviceTuning` time a query in the precision they are
+built in, and the performance probes (:ref:`Chap:PerformanceTesting`) time every structure in both.
+
 .. _Chap:SIMDAcceleration:
 
 .. _Sec:SIMD:
