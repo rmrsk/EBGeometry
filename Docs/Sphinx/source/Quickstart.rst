@@ -57,9 +57,16 @@ with C++17.
 
    g++ -std=c++17 -O3 -I/path/to/EBGeometry main.cpp -o first.ex && ./first.ex
 
+On Windows, with Visual Studio's compiler in its developer shell (with MinGW-w64, the line above with
+``first.exe``):
+
+.. code-block:: powershell
+
+   cl /std:c++17 /O2 /EHsc /permissive- /I C:\path\to\EBGeometry main.cpp /Fe:first.exe; .\first.exe
+
 The origin is inside the box, about 0.93 from the ball's surface; the point near the corner is in the hole
 the ball cut; the last is outside, 1 from the box's face. :ref:`Chap:Building` describes adding EBGeometry to
-a CMake or make project.
+a CMake or make project, and :ref:`Sec:BuildingWindows` setting up either compiler on Windows.
 
 Where to go next
 ----------------

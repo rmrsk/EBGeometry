@@ -37,6 +37,10 @@ A successful unit-test run ends with::
 
    100% tests passed, 0 tests failed out of <N>
 
+On Windows the same commands work from Visual Studio's developer shell, given ``-G Ninja
+-DCMAKE_CXX_COMPILER=cl`` when configuring, and from MSYS2's UCRT64 shell for MinGW-w64, given ``-G Ninja``;
+``--parallel`` without a number uses every core. :ref:`Sec:BuildingWindows` sets up either compiler.
+
 Most test files are written with Catch2's ``TEMPLATE_TEST_CASE`` so they can run under both
 ``float`` and ``double``, but locally, by default, only ``double`` runs (fast iteration,
 matching whatever the CMake preset otherwise builds). CI additionally configures with

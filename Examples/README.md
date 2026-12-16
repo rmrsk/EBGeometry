@@ -87,6 +87,10 @@ then renders on the device, and an example with a last section of queries runs t
 `EBGeometry::GPU::transform`. In a plain C++ build that section runs in a host loop; a GPU build without a
 visible GPU skips it and renders on the host.
 
+On Windows an example builds as `<Example>.exe` (run it as `.\<Example>.exe`): with Visual Studio's compiler through
+CMake from its developer shell (`cmake -S . -B build -G Ninja && cmake --build build`), and with MinGW-w64 through
+`make` or CMake in MSYS2's UCRT64 shell. The *Windows* section of *Building* in the user guide sets up either.
+
 Examples that couple EBGeometry to a third-party application code live under
 [`Integrations/`](../Integrations/README.md) at the repository root instead.
 

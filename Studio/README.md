@@ -18,6 +18,10 @@ or with CMake: `cmake -S . -B build && cmake --build build`, which also puts the
 (`-DEBGEOMETRY_STUDIO_GPU=CUDA`, `-DEBGEOMETRY_STUDIO_PRECISION=double`, `-DEBGEOMETRY_VIEWER=OFF`). With the library,
 `-DEBGEOMETRY_BUILD_STUDIO=ON` builds it in the library's build tree and installs it with the library.
 
+On Windows the binary is `ebgstudio.exe`: with Visual Studio's compiler, from its developer shell,
+`cmake -S . -B build -G Ninja && cmake --build build`; with MinGW-w64, `make` or the same CMake commands in MSYS2's
+UCRT64 shell. The *Windows* section of *Building* in the user guide sets up either compiler and SDL2.
+
 The window's panes are [Dear ImGui](https://github.com/ocornut/imgui)'s, with the fonts Inter and JetBrains Mono (SIL
 Open Font License 1.1) and the file dialogs of
 [portable-file-dialogs](https://github.com/samhocevar/portable-file-dialogs) (WTFPL). Both builds fetch them at fixed

@@ -45,6 +45,10 @@ one place.
      - the above, then ``cmake --install <build>``
      - ``<prefix>/bin/ebgstudio``
 
+On Windows the binary is ``ebgstudio.exe``. It builds with Visual Studio's compiler through CMake (add ``-G Ninja``),
+and with MinGW-w64 through CMake or, in MSYS2's shell, ``make``; :ref:`Sec:BuildingWindows` sets up either compiler
+and SDL2, and lists the DLLs to copy beside the program to start it from Explorer.
+
 Built on its own, it takes the examples' switches: ``make GPU=CUDA`` (or ``HIP``) renders on a GPU, ``VIEWER=OFF``
 builds it without the window (``view`` then says so), and ``EBGEOMETRY_HOME`` points at the library elsewhere; with
 CMake, ``-DEBGEOMETRY_STUDIO_GPU=CUDA`` and ``-DEBGEOMETRY_VIEWER=OFF``. A CUDA build compiles its render kernels in

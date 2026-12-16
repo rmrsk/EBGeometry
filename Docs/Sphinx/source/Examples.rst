@@ -91,6 +91,10 @@ tree itself lives:
    g++ -std=c++17 -O3 -march=native -DEBGEOMETRY_PRECISION=float -I../.. main.cpp -o <Example>.ex
    ./<Example>.ex
 
+On Windows the binary is ``<Example>.exe``, the only name Windows runs as a program, and is run as
+``.\<Example>.exe``. With Visual Studio's compiler, build with CMake from its developer shell and add ``-G Ninja``;
+with MinGW-w64, any of the three works in MSYS2's shell (see :ref:`Sec:BuildingWindows`).
+
 Built on its own with CMake, an example defaults to an optimized (``Release``) build; add
 ``-DCMAKE_CXX_FLAGS=-march=native`` to tune it for the local machine. Built as part of the
 EBGeometry project (see :ref:`Chap:Building`), the examples follow the project's build type and
