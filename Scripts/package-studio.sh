@@ -92,7 +92,8 @@ ebgstudio ${version}
 
 ebgstudio opens a model written in EBGeometry's .ebg language in a window that reloads it whenever its files change;
 it also checks, prints and renders models from the command line. This build runs on the CPU. The window needs a
-desktop: on Linux, X11 or Wayland, whose libraries SDL2 (in lib/) opens when the window starts. On Windows,
+desktop: on Linux, X11 or Wayland, whose libraries SDL2 (in lib/) opens when the window starts. If the window does
+not open on Linux, name the one to use: SDL_VIDEODRIVER=x11 ./ebgstudio (or SDL_VIDEODRIVER=wayland). On Windows,
 ebgstudio.exe is self-contained: it needs nothing else installed.
 
   ebgstudio                                   the window, empty (File > New or Open)
