@@ -75,7 +75,8 @@ The empty cells are choices, not missing pieces of one design:
 The four sections
 -----------------
 
-The rest of this guide follows the table.
+The library's part of this guide follows the table, in four sections; models written as text, and the studio that
+writes them, have parts of their own after it (:ref:`Chap:Language`, :ref:`Chap:Studio`).
 
 * **Geometry**: what you can describe. A shape is anything with a signed value at a point and a bounding box
   (:ref:`Chap:GeometryRepresentations`): analytic shapes and your own, meshes read from files
@@ -97,7 +98,8 @@ words these pages give a meaning of their own.
 Finding a call by task
 ----------------------
 
-``#include <EBGeometry.hpp>`` gives all of the library, in the namespace ``EBGeometry``.
+``#include <EBGeometry.hpp>`` gives all of the library, in the namespace ``EBGeometry``, except the reader of
+``.ebg`` models, which is ``#include <Source/EBGeometry_Language.hpp>``.
 
 .. list-table::
    :header-rows: 1
@@ -141,7 +143,7 @@ A handful of choices recur throughout the library:
 
 * **Precision templating.** The geometry is templated on a floating-point type ``T``, ``float``
   or ``double``. Precision is a compile-time choice: the library has no "current" precision at run
-  time, and nothing dispatches on it.
+  time, and nothing dispatches on it. See :ref:`Sec:ChoosingPrecision`.
 
 * **Plain value types everywhere, and a compiled tape for composition.** The analytic shapes, the
   surface-mesh distance fields and the BVH unions are plain, trivially copyable value types with no
@@ -180,3 +182,20 @@ A handful of choices recur throughout the library:
   at compile time; the always-on ``EBGEOMETRY_REQUIRE`` macro checks what a caller controls, once,
   when an object is built; the opt-in ``EBGEOMETRY_EXPECT`` macro guards internal invariants,
   including on hot paths. See :ref:`Chap:ConfigurationOptions`.
+
+.. _Sec:HowItCompares:
+
+How it compares
+---------------
+
+EBGeometry overlaps with several excellent libraries:
+`TriangleMeshDistance <https://github.com/InteractiveComputerGraphics/TriangleMeshDistance>`__ and
+`fcpw <https://github.com/rohan-sawhney/fcpw>`__ for mesh distances, `libfive <https://libfive.com>`__ for functional
+solid modeling, `nanoflann <https://github.com/jlblancoc/nanoflann>`__ for neighbor search,
+`Embree <https://www.embree.org>`__ and `OptiX <https://developer.nvidia.com/rtx/ray-tracing/optix>`__ for ray tracing,
+and `CGAL <https://www.cgal.org>`__ for exact computational geometry. What it adds is the combination: every kind of
+geometry, composed freely, queried the same way on CPUs and GPUs, from one header.
+`EBGeometry-benchmarks <https://github.com/rmrsk/EBGeometry-benchmarks>`__ measures it beside several of them.
+
+EBGeometry was written for embedded-boundary codes; :ref:`Chap:Integrations` shows how to couple it to one. It is
+general-purpose.

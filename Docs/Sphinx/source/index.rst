@@ -23,9 +23,8 @@ and on GPUs, from the same code, with no dependencies.
   (SSE to AVX-512), CUDA and HIP on the device, and a performance comparison on every change.
 * **No dependencies:** include ``EBGeometry.hpp`` in any C++17 project, in ``float`` or ``double``.
 
-There are two ways in. **A library user** writing C++ starts with :ref:`Chap:Quickstart`, the
-:ref:`Chap:Overview` of which queries each kind of geometry answers, and the :ref:`Chap:Examples`. **A
-modeler** describing geometry, materials and boundary conditions for a solver starts with :ref:`Chap:Language` and the :ref:`ebgstudio tutorial <Chap:StudioCoolingBlock>`.
+There are two ways in. :ref:`Chap:TryTheStudio` downloads ``ebgstudio``, the modeler, and opens a model in it, with
+nothing to compile. :ref:`Chap:Quickstart` writes a first program with the library, and reads a first model into it.
 
 .. important::
 
@@ -47,13 +46,9 @@ modeler** describing geometry, materials and boundary conditions for a solver st
 
    <style>
    section#getting-started,
-   section#overview,
-   section#geometry,
-   section#queries,
-   section#acceleration,
-   section#where-it-runs,
-   section#the-ebg-language,
-   section#studio,
+   section#the-library,
+   section#models-in-ebg-files,
+   section#ebgstudio-the-modeler,
    section#examples,
    section#contributing-and-testing,
    section#references,
@@ -68,34 +63,32 @@ modeler** describing geometry, materials and boundary conditions for a solver st
       :caption: Contents
 
 Getting started
-****************
+***************
 
 .. toctree::
    :maxdepth: 3
-   :caption: Getting started
+   :caption: I. Getting started
    :hidden:
 
+   TryTheStudio.rst
    Quickstart.rst
    Building.rst
    ConfigurationOptions.rst
    Glossary.rst
 
-Overview
-********
+The library
+***********
 
 .. toctree::
    :maxdepth: 3
-   :caption: Overview
+   :caption: II. The library
    :hidden:
 
    Overview.rst
 
-Geometry
-********
-
 .. toctree::
    :maxdepth: 3
-   :caption: Geometry
+   :caption: II. Geometry
    :hidden:
 
    GeometryRepresentations.rst
@@ -105,24 +98,18 @@ Geometry
    GeometryComposition.rst
    ImplemOctree.rst
 
-Queries
-*******
-
 .. toctree::
    :maxdepth: 3
-   :caption: Queries
+   :caption: II. Queries
    :hidden:
 
    Queries.rst
    QueriesRays.rst
    ImplemPointCloud.rst
 
-Acceleration
-************
-
 .. toctree::
    :maxdepth: 3
-   :caption: Acceleration
+   :caption: II. Acceleration
    :hidden:
 
    BVH.rst
@@ -131,52 +118,50 @@ Acceleration
    ImplemBVHTraversal.rst
    SIMDClasses.rst
 
-Where it runs
-*************
-
 .. toctree::
    :maxdepth: 3
-   :caption: Where it runs
+   :caption: II. Where it runs
    :hidden:
 
    MemoryModel.rst
    RunningOnGPU.rst
    ThreadSafety.rst
 
-The .ebg language
-*****************
+Models in .ebg files
+********************
 
 .. toctree::
    :maxdepth: 3
-   :caption: The .ebg language
+   :caption: III. Models in .ebg files
    :hidden:
 
    Language.rst
+   ImplemLanguage.rst
    LanguageModels.rst
    LanguageDomains.rst
    LanguageShapes.rst
    LanguageOperations.rst
    LanguageReference.rst
 
-Studio
-******
+ebgstudio, the modeler
+**********************
 
 .. toctree::
    :maxdepth: 3
-   :caption: Studio
+   :caption: IV. ebgstudio, the modeler
    :hidden:
 
    Studio.rst
    StudioCoolingBlock.rst
-   StudioCommands.rst
    StudioViewer.rst
+   StudioCommands.rst
 
 Examples
 ********
 
 .. toctree::
    :maxdepth: 3
-   :caption: Examples
+   :caption: V. Examples
    :hidden:
 
    Examples.rst
@@ -195,7 +180,7 @@ Contributing and testing
 
 .. toctree::
    :maxdepth: 3
-   :caption: Contributing and testing
+   :caption: VI. Contributing and testing
    :hidden:
 
    Contributing.rst

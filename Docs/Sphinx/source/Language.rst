@@ -144,6 +144,7 @@ whenever a file is saved, and ``ebgstudio check`` reports what is wrong, line by
 The pages of this section
 -------------------------
 
+* :ref:`Chap:ImplemLanguage`: the C++ calls that read a model, and its properties as tables a GPU reads.
 * :ref:`Chap:LanguageModels`: values and params, shapes and operations, the object, regions and
   materials, labels, files, and how a larger model is organized.
 * :ref:`Chap:LanguageDomains`: subdomains, properties, surface groups and their selectors, when a

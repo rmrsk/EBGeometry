@@ -2,8 +2,11 @@
 
 .. _Chap:ObtainingEBGeometry:
 
-Quickstart
-==========
+Use it in code
+==============
+
+EBGeometry is a C++17 library: this page gets it, compiles a first program with it, and reads a first model, written
+in the ``.ebg`` language, into a program.
 
 .. _Sec:Cloning:
 
@@ -68,6 +71,54 @@ The origin is inside the box, about 0.93 from the ball's surface; the point near
 the ball cut; the last is outside, 1 from the box's face. :ref:`Chap:Building` describes adding EBGeometry to
 a CMake or make project, and :ref:`Sec:BuildingWindows` setting up either compiler on Windows.
 
+A first model
+-------------
+
+The same object can be written as text, in the ``.ebg`` language, and read at run time. In a file ``first.ebg``:
+
+.. code-block:: text
+
+   ebg 1
+
+   param r = 0.8   # the ball's radius
+
+   cube = box((-1, -1, -1), (1, 1, 1))
+   ball = sphere((1, 1, 1), radius = r)
+
+   object difference(cube, ball)
+
+The program reads it with ``Language::read()``, from a header of its own, and compiles its object into a tape as the
+first program did; from there on, nothing knows the object came from a file:
+
+.. code-block:: cpp
+
+   #include <iostream>
+
+   #include <EBGeometry.hpp>
+   #include <Source/EBGeometry_Language.hpp>
+
+   using namespace EBGeometry;
+   using T = double;
+
+   int
+   main()
+   {
+     Pool pool(hostMemoryResource());
+
+     // Read the model; a model with errors throws them all, each with its file, line and column.
+     const auto    model = Language::read<T>("first.ebg", pool);
+     const Tape<T> object(pool, model.object());
+
+     for (const Vec3T<T>& p : {Vec3T<T>(0, 0, 0), Vec3T<T>(0.9, 0.9, 0.9), Vec3T<T>(2, 0, 0)}) {
+       std::cout << p << ": " << object.signedDistance(p) << '\n';
+     }
+   }
+
+It is compiled as the first program was, and prints the same distances. Change ``r`` in the file and run it again:
+nothing is compiled. A program can also set a param as it reads the model
+(``Language::read<T>("first.ebg", pool, {{"r", "0.5"}})``). ``ebgstudio first.ebg`` opens the model in a window that
+reloads it on every save (see :ref:`Chap:TryTheStudio`), which is the easiest way to write one.
+
 Where to go next
 ----------------
 
@@ -79,8 +130,7 @@ Where to go next
      cd Examples/Shapes
      make && ./Shapes.ex
 
-* **The .ebg language** (:ref:`Chap:Language`) describes a model, its materials and its domains as text,
-  with no C++; ``ebgstudio`` checks it and shows it, and its tutorial (:ref:`Chap:StudioCoolingBlock`)
-  builds one step by step.
-* **The overview** (:ref:`Chap:Overview`) shows which queries each kind of geometry answers, and lists the
-  classes and calls by task; the sections after it explain each idea, then its classes and calls.
+* **The library** starts with the :ref:`Chap:Overview`, which shows which queries each kind of geometry answers and
+  lists the classes and calls by task; the sections after it explain each idea, then its classes and calls.
+* **Models in .ebg files** start with :ref:`Chap:Language`, which describes a model, its regions, materials and
+  domains as text, and :ref:`Chap:ImplemLanguage`, the calls that read one.

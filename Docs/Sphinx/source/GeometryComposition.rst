@@ -16,7 +16,9 @@ the geometry: what a part of it is, and what a solver does with it.
 * :ref:`Chap:ImplemCSG`: the analytic shapes, the expression builder, the tape, fused composition and BVH
   unions.
 * :ref:`Chap:ImplemRegions`: regions, materials, domains and their checks.
-* :ref:`Chap:ImplemLanguage`: reading models written in the .ebg language, and their properties as tables.
+
+A composition can also be written as text, in the ``.ebg`` language, and read at run time: see
+:ref:`Chap:Language`, and :ref:`Chap:ImplemLanguage` for the calls.
 
 .. toctree::
    :hidden:
@@ -27,4 +29,3 @@ the geometry: what a part of it is, and what a solver does with it.
    Regions.rst
    ImplemCSG.rst
    ImplemRegions.rst
-   ImplemLanguage.rst
