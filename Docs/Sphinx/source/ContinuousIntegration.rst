@@ -296,8 +296,9 @@ A second workflow, ``release.yml``, builds ``ebgstudio`` for download, on the CP
 linked in, ``SDL2.dll`` beside it). ``Scripts/package-studio.sh`` packages each with the models it comes with and the
 licenses of what it is built from, and the job checks the unpacked package (``check`` and ``render`` on a model). A tag
 ``v*`` must name the version ``CMakeLists.txt`` declares (``v1.1.0`` for ``project(EBGeometry VERSION 1.1.0)``), or
-nothing is built; it attaches both packages to a draft release of the tag, which the maintainer publishes; a pull request that
-changes the workflow or the script builds and checks them without a release.
+nothing is built; it attaches both packages and a ``SHA256SUMS.txt`` of them to a draft release of the tag, with notes
+that name the package for each system, which the maintainer publishes; a pull request that changes the workflow or the
+script builds and checks them without a release.
 
 Package installs and time limits
 ----------------------------------

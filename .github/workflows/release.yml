@@ -1,8 +1,8 @@
 name: ebgstudio binaries
 
 # Builds ebgstudio for Linux (x86-64) and Windows (x64), CPU only, packaged with its window's shared libraries, the
-# models it comes with and the licenses of what it is built from. A tag v* also attaches the packages to a draft
-# release of that tag, which the maintainer publishes. A pull request that changes this workflow builds and checks the
+# models it comes with and the licenses of what it is built from. A tag v* also attaches the packages, and a
+# SHA256SUMS.txt of them, to a draft release of that tag, which the maintainer publishes. A pull request that changes this workflow builds and checks the
 # packages, without a release; so can a run started by hand (workflow_dispatch).
 #
 # CPU only: a GPU build ties a binary to one device architecture and a driver version, so it stays a build from
@@ -115,7 +115,7 @@ jobs:
           path: ebgstudio-*-windows-x64.zip
 
   Release:
-    # On a tag only: a draft release of the tag, with both packages, for the maintainer to publish.
+    # On a tag only: a draft release of the tag, with both packages and their checksums, for the maintainer to publish.
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [Linux, Windows]
     runs-on: ubuntu-24.04
@@ -125,16 +125,29 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
+      # The SHA-256 of each package, attached beside them, so that a download can be checked.
+      - name: Checksums
+        run: sha256sum ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip > SHA256SUMS.txt
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
-        # A re-run (of a failed job, or for a tag pushed again) replaces the packages of the draft made before.
+        # A re-run (of a failed job, or for a tag pushed again) replaces the files of the draft made before. The notes
+        # name the file to download for each system, since GitHub lists its own "Source code" archives beside them.
         run: |
+          cat > notes.md << EOF
+          ebgstudio ${GITHUB_REF_NAME}, for the CPU. Download the package for your system and unpack it:
+
+          - Windows (x64): ebgstudio-${GITHUB_REF_NAME}-windows-x64.zip
+          - Linux (x86-64): ebgstudio-${GITHUB_REF_NAME}-linux-x86_64.tar.gz
+
+          SHA256SUMS.txt holds their SHA-256 checksums. The "Source code" archives are the repository itself; building
+          ebgstudio from it, for a GPU too, is described in https://rmrsk.github.io/EBGeometry/Studio.html.
+          EOF
+          files=(ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip SHA256SUMS.txt)
+
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
-              ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
           else
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --title "ebgstudio $GITHUB_REF_NAME" --notes "ebgstudio $GITHUB_REF_NAME for Linux (x86-64) and Windows (x64), CPU only." \
-              ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip
+              --title "ebgstudio $GITHUB_REF_NAME" --notes-file notes.md "${files[@]}"
           fi

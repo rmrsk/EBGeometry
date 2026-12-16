@@ -29,9 +29,16 @@ architecture and driver, so it is always built from source.
 Downloading
 ~~~~~~~~~~~
 
-Pre-built ``ebgstudio`` for Linux (x86-64) and Windows (x64) is attached to each release on GitHub: a package to
-unpack and run, with the models it comes with. It runs on the CPU. On Linux, the window needs a desktop (X11 or
-Wayland); SDL2 comes with the package.
+Pre-built ``ebgstudio`` for Linux (x86-64) and Windows (x64) is attached to each release on GitHub, the newest at
+`github.com/rmrsk/EBGeometry/releases/latest <https://github.com/rmrsk/EBGeometry/releases/latest>`__: under
+*Assets*, ``ebgstudio-<version>-windows-x64.zip`` or ``ebgstudio-<version>-linux-x86_64.tar.gz`` (the *Source code*
+archives beside them are the repository). Each is a package to unpack and run, with the models it comes with, and
+``SHA256SUMS.txt`` holds their checksums. It runs on the CPU. On Linux, the window needs a desktop (X11 or Wayland);
+SDL2 comes with the package.
+
+The program is not signed. On Windows, a downloaded program that is not signed may be stopped by SmartScreen
+("Windows protected your PC"): *More info*, then *Run anyway*, starts it; or, before starting it,
+``Unblock-File .\ebgstudio.exe`` in PowerShell, in the unpacked folder.
 
 .. _Sec:StudioBuilding:
 
