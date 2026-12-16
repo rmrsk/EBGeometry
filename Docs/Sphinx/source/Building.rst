@@ -8,7 +8,7 @@ section below that matches your workflow: :ref:`Sec:BuildingCMake`, :ref:`Sec:Bu
 or :ref:`Sec:BuildingDirectCompile`. All three methods expose the same configuration knobs —
 described in :ref:`Chap:ConfigurationOptions`. They work on Linux, macOS and Windows; on Windows, start with
 :ref:`Sec:BuildingWindows`, which sets up Visual Studio's compiler or MinGW-w64 and builds ``ebgstudio``, the tests
-and the examples.
+and the examples. To build the ``ebgstudio`` program, for the CPU or a GPU, see :ref:`Sec:StudioBuilding`.
 
 .. contents:: On this page
    :local:
