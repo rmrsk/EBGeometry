@@ -288,6 +288,20 @@ Dependency graph
 ``Formatting``, ``Codespell``, ``Reuse``, and ``Doxygen-check`` themselves have no
 dependencies and run first, in parallel; every other job depends on all four of them.
 
+Release builds of ebgstudio
+-----------------------------
+
+A second workflow, ``release.yml``, builds ``ebgstudio`` for download, on the CPU, with its window: on Linux (Ubuntu
+22.04, so the binary runs on that glibc and newer, with SDL2 bundled beside it) and on Windows (one self-contained
+``ebgstudio.exe``: MSVC with its C++ runtime linked in, and SDL2 linked in statically from vcpkg's
+``x64-windows-static`` at a pinned vcpkg release). ``Scripts/package-studio.sh`` packages each with the models it comes
+with and the licenses of what it is built from, and the job checks the unpacked package (``check`` and ``render`` on a
+model; on Windows also that the package holds no DLL and that ``ebgstudio.exe`` imports only Windows' own DLLs). A tag
+``v*`` must name the version ``CMakeLists.txt`` declares (``v1.1.0`` for ``project(EBGeometry VERSION 1.1.0)``), or
+nothing is built; it attaches both packages and a ``SHA256SUMS.txt`` of them to a draft release of the tag, with notes
+that name the package for each system, which the maintainer publishes; a pull request that changes the workflow or the
+script builds and checks them without a release.
+
 Package installs and time limits
 ----------------------------------
 

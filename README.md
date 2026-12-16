@@ -17,6 +17,11 @@ can ask questions: how far away is it, which surface is closest, where a ray hit
 nearest. It answers them fast on CPUs and on GPUs, from the same code, with no dependencies: include
 one header and compile with C++17.
 
+**[Download ebgstudio](https://github.com/rmrsk/EBGeometry/releases/latest)**, the program for models written in
+EBGeometry's `.ebg` language, for Windows (x64) and Linux (x86-64): unpack the package for your system and run it, on
+the CPU. See [ebgstudio](https://rmrsk.github.io/EBGeometry/Studio.html) for what it does and how to build it for a
+GPU.
+
 <p align="center">
    <img src="Docs/Sphinx/source/_static/f18_assembly.gif" width="800" alt="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"/>
    <br/>
