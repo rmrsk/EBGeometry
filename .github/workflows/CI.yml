@@ -696,6 +696,10 @@ jobs:
             -DEBGEOMETRY_TEST_BOTH_PRECISIONS=ON -DEBGEOMETRY_VIEWER=SDL2
           cmake --build --preset debug --parallel "$(nproc)" -- -k 0
           ctest --preset debug --parallel "$(nproc)" --output-on-failure
+      # SDL2's MinGW package links a program as window-only, whose output a console never shows: ebgstudio must
+      # stay a console program (Studio/CMakeLists.txt).
+      - name: ebgstudio is a console program
+        run: objdump -p build/debug/Studio/ebgstudio.exe | grep -q '(Windows CUI)'
 
   Sanitizers:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]

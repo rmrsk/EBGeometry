@@ -134,6 +134,13 @@ elseif(MINGW)
   target_sources(ebgstudio PRIVATE ebgstudio.rc)
 endif()
 
+# ebgstudio is a console program on Windows, as its commands print to the console it is started from. SDL2's MinGW
+# packages link a program as a window-only one (-mwindows), whose output a console never shows; -mconsole wins over it
+# wherever the two stand on the link line.
+if(MINGW)
+  target_link_options(ebgstudio PRIVATE -mconsole)
+endif()
+
 # Warnings fail the build only with the tests (CI and development): an install with a newer compiler warns.
 if(EBGEOMETRY_BUILD_TESTS)
   target_compile_options(ebgstudio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_studio_strict}>")

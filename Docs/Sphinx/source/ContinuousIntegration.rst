@@ -211,8 +211,9 @@ which GCC's set leaves alone too). Full tier only.
 Windows-MinGW
 ~~~~~~~~~~~~~
 
-The same build and tests with MinGW-w64's GCC, from MSYS2's UCRT64 environment (its CMake, Ninja and SDL2), with the
-test builds' GCC warnings as errors. Full tier only.
+The debug build, unit tests and ``ebgstudio`` of the MSVC lane, with MinGW-w64's GCC, from MSYS2's UCRT64 environment
+(its CMake, Ninja and SDL2), with the test builds' GCC warnings as errors; then checks that ``ebgstudio.exe`` is a
+console program, whose commands print to the console it is started from. Full tier only.
 
 Sanitizers
 ~~~~~~~~~~
