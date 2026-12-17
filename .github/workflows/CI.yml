@@ -15,7 +15,8 @@ concurrency:
 
 # Two tiers. A draft pull request runs the fast tier: one or two cells of each matrix, and no
 # Linux-Intel, GNUmake, float-example, clang-tidy, CUDA or Windows jobs. A pull request that is ready for
-# review (marking it ready re-runs CI) and every push to main run the full matrix. On a push,
+# review (marking it ready re-runs CI) and every push to main run the full matrix (unless Tested-merge finds the push
+# already tested; see there). On a push,
 # github.event.pull_request is absent, so `github.event.pull_request.draft` is false there too.
 # Builds and test runs use every core of the runner (4 on a public repository's standard runner).
 #
@@ -23,7 +24,74 @@ concurrency:
 # which has no clang-14 package. Moving to 26.04 needs a newer clang in the matrix; until then, the image is
 # pinned.
 jobs:
+  # On a push to main only: decides whether this run would repeat a test that already passed. A squash merge of a
+  # pull request that was up to date with main has the same tree as the pull request's head, which the full tier
+  # tested. Every condition below must hold to skip; anything else (no pull request found, an API error, a
+  # different tree, no passing full run) runs everything. When it skips, the four jobs below skip, every other job
+  # skips with them, and CI-passed succeeds with a notice naming the run it relies on. Skipped on a pull request,
+  # where it changes nothing.
+  Tested-merge:
+    name: Tested merge
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Find the pull request this commit merged and its full run
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          run_all() {
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Tested merge::Running everything: $1"
+            exit 0
+          }
+
+          # The merged pull request whose merge commit is this push.
+          prs=$(gh api "repos/$REPO/commits/$SHA/pulls") || run_all "the pull requests of $SHA could not be listed."
+          pr=$(jq -c --arg sha "$SHA" '[.[] | select(.merged_at != null and .merge_commit_sha == $sha and .base.ref == "main")]
+                                       | if length == 1 then .[0] else empty end' <<< "$prs")
+          [[ -n "$pr" ]] || run_all "$SHA is not the merge commit of exactly one pull request."
+          number=$(jq -r .number <<< "$pr")
+          head=$(jq -r .head.sha <<< "$pr")
+
+          # The same tree: the pull request's head is exactly what main now holds.
+          tree=$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha) || run_all "the tree of $SHA could not be read."
+          head_tree=$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha) || run_all "the tree of #$number's head could not be read."
+          [[ -n "$tree" && "$tree" == "$head_tree" ]] || run_all "main differs from #$number's head $head (it was not up to date with main)."
+
+          # A full-tier run of this workflow on that head whose CI-passed succeeded. A draft run skips the jobs of
+          # the full tier, so a run is full when none of its jobs was skipped (this job aside, which skips on
+          # every pull request). Jobs are those of the run's latest attempt.
+          runs=$(gh api "repos/$REPO/actions/workflows/CI.yml/runs?head_sha=$head&event=pull_request&status=completed&per_page=100" \
+                 --jq '.workflow_runs[].id') || run_all "the runs on #$number's head could not be listed."
+          for id in $runs; do
+            jobs=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100") || run_all "the jobs of run $id could not be listed."
+            full=$(jq -r '[.jobs[] | select(.name != "Tested merge")] as $jobs
+                          | ($jobs | any(.name == "CI-passed" and .conclusion == "success"))
+                            and ($jobs | all(.conclusion != "skipped"))' <<< "$jobs")
+            if [[ "$full" == "true" ]]; then
+              url="https://github.com/$REPO/actions/runs/$id"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "reason=main is #$number's head $head, whose full CI run passed: $url" >> "$GITHUB_OUTPUT"
+              echo "::notice title=Tested merge::Skipping: main is #$number's head, whose full CI run passed ($url)."
+              exit 0
+            fi
+          done
+          run_all "no full CI run on #$number's head $head passed."
+
   Formatting:
+    needs: Tested-merge
+    if: ${{ !cancelled() && needs.Tested-merge.outputs.skip != 'true' }}
     name: Format source
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -42,6 +110,8 @@ jobs:
           check-path: ${{ matrix.directory }}
 
   Codespell:
+    needs: Tested-merge
+    if: ${{ !cancelled() && needs.Tested-merge.outputs.skip != 'true' }}
     name: Codespell
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -64,6 +134,8 @@ jobs:
         run: pre-commit run --show-diff-on-failure --color=always codespell --all-files
 
   Reuse:
+    needs: Tested-merge
+    if: ${{ !cancelled() && needs.Tested-merge.outputs.skip != 'true' }}
     name: REUSE license compliance
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -82,6 +154,8 @@ jobs:
         run: pre-commit run --show-diff-on-failure --color=always reuse --all-files
 
   Doxygen-check:
+    needs: Tested-merge
+    if: ${{ !cancelled() && needs.Tested-merge.outputs.skip != 'true' }}
     name: Doxygen (warnings as errors), docs rules and device contract
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -834,18 +908,27 @@ jobs:
     # then fails unless every dependency succeeded. Static-analysis and GPU-CUDA are advisory and
     # deliberately not listed.
     if: always()
-    needs: [Formatting, Codespell, Reuse, Doxygen-check, Linux-GNU, Linux-ARM, Linux-Intel, Examples-GNUMake, Examples-CMake, Examples-FloatPrecision, Viewer-SDL2, Performance-smoke, Performance-receipt, Build-documentation, Unit-Tests, Release-Test, Sanitizers, GPU-HIP, CMake-consumer, Windows-MSVC, Windows-MinGW]
+    needs: [Tested-merge, Formatting, Codespell, Reuse, Doxygen-check, Linux-GNU, Linux-ARM, Linux-Intel, Examples-GNUMake, Examples-CMake, Examples-FloatPrecision, Viewer-SDL2, Performance-smoke, Performance-receipt, Build-documentation, Unit-Tests, Release-Test, Sanitizers, GPU-HIP, CMake-consumer, Windows-MSVC, Windows-MinGW]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every dependency to have succeeded
-        # A job of the full tier only is skipped on a draft pull request, and that is not a failure.
+        # A job of the full tier only is skipped on a draft pull request, and that is not a failure. A push to main
+        # that Tested-merge skipped succeeds: the pull request's full run tested the same tree. Tested-merge itself
+        # only decides: when it skips (on a pull request) or fails, everything runs and is judged as before.
         env:
           RESULTS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
+          TESTED_MERGE: ${{ needs.Tested-merge.outputs.skip == 'true' }}
+          TESTED_REASON: ${{ needs.Tested-merge.outputs.reason }}
         run: |
+          if [[ "$TESTED_MERGE" == "true" ]]; then
+            echo "::notice title=CI-passed::Skipped as already tested: $TESTED_REASON"
+            exit 0
+          fi
           full_only='["Linux-Intel", "Examples-GNUMake", "Examples-FloatPrecision", "Windows-MSVC", "Windows-MinGW"]'
           failed=$(jq -r --argjson full_only "$full_only" --arg draft "$DRAFT" '
-            to_entries[]
+            del(.["Tested-merge"])
+            | to_entries[]
             | select(.value.result != "success")
             | select(($draft == "true" and .value.result == "skipped" and (.key | IN($full_only[]))) | not)
             | "\(.key): \(.value.result)"' <<< "$RESULTS")
