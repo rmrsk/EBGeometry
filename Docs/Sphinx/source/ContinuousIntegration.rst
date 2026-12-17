@@ -36,6 +36,14 @@ The pipeline runs in two tiers, so that a pull request under development gets it
 The tier is chosen from ``github.event.pull_request.draft``, which is false on a push. Every build and
 test run uses all the runner's cores (four on a public repository's standard runner).
 
+A push that only repeats a passed test is skipped. When a pull request that was up to date with ``main`` is
+merged, the merge commit has the same tree as the pull request's head, which its full tier already tested. On
+such a push, a first job (``Tested-merge``) finds the merged pull request, compares the two trees and looks for
+a full-tier run on that head whose ``CI-passed`` succeeded. When all of these hold, every other job is skipped and
+``CI-passed`` succeeds, with a notice naming the run it relies on. Otherwise (a pull request that was not up to
+date, so that ``main`` holds a combination no run has tested, or anything the job cannot establish) the push runs
+the full tier. Pull requests always run.
+
 Jobs overview
 ---------------
 
@@ -255,7 +263,8 @@ CI-passed
 Aggregates every job above -- except the advisory ``Static-analysis`` and ``GPU-CUDA`` -- as a single
 required status check. It runs even when one of those jobs fails or is canceled, and fails unless
 every one of them succeeded; a skipped dependency counts as a failure too, since a skipped required
-check would not block a merge, except a full-tier-only job skipped on a draft. Branch-protection rules can target this job instead of each
+check would not block a merge, except a full-tier-only job skipped on a draft. On a push to ``main`` that
+``Tested-merge`` skips, it succeeds without them. Branch-protection rules can target this job instead of each
 individual job.
 
 Dependency graph
@@ -263,7 +272,8 @@ Dependency graph
 
 .. code-block:: text
 
-   Formatting, Codespell, Reuse, Doxygen-check
+   Tested-merge                  (on a push to main, skips everything below when already tested)
+    +-- Formatting, Codespell, Reuse, Doxygen-check
     +-- Static-analysis          (three shards; advisory, not required by CI-passed)
     +-- Linux-GNU
     +-- Linux-Intel
@@ -285,8 +295,8 @@ Dependency graph
     +-- CMake-consumer
          (all of the above except Static-analysis and GPU-CUDA) --> CI-passed
 
-``Formatting``, ``Codespell``, ``Reuse``, and ``Doxygen-check`` themselves have no
-dependencies and run first, in parallel; every other job depends on all four of them.
+``Formatting``, ``Codespell``, ``Reuse``, and ``Doxygen-check`` run first, in parallel, after ``Tested-merge``
+(which, on a pull request, decides at once to run everything); every other job depends on all four of them.
 
 .. _Sec:ReleaseBuilds:
 
