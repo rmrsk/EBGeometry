@@ -1287,8 +1287,8 @@ explodePane(EBGeometry::Render::Viewer<S>& a_viewer)
   }
 
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-    ImGui::SetTooltip(
-      "How far the regions move apart from the middle; Ctrl + Shift + wheel over the frame changes it (with no section plane)");
+    ImGui::SetTooltip("How far the regions move apart from the middle; Ctrl + Shift + wheel over the frame changes it "
+                      "(with no section plane)");
   }
 
   if (on) {
