@@ -54,10 +54,12 @@ CPUs and GPUs, from the same code, with no dependencies.
 
 .. rubric:: Where to go next
 
-* **Getting started**: :ref:`Chap:TryTheStudio`, :ref:`Chap:Quickstart`, :ref:`Chap:Building` and
-  :ref:`Chap:ConfigurationOptions`.
-* **The library**: the :ref:`Chap:Overview` of which queries each kind of geometry answers, then its geometry, queries,
-  acceleration and where it runs.
+* **Getting started**: :ref:`Chap:TryTheStudio`, :ref:`Chap:Quickstart`, :ref:`Chap:Building`,
+  :ref:`Chap:ConfigurationOptions`, and the :ref:`Chap:Overview` of which queries each kind of geometry answers.
+* **Geometry**: the ideas, from :ref:`Chap:GeometryRepresentations` to meshes, clouds, composition, acceleration,
+  queries and rays.
+* **The library**: how EBGeometry implements them, from :ref:`Chap:LibraryDesign` to the classes and calls of each
+  component, and running them on a GPU.
 * **Models in .ebg files**: :ref:`Chap:Language`, and :ref:`Chap:ImplemLanguage`.
 * **ebgstudio, the modeler**: :ref:`Chap:Studio`, and its tutorial, :ref:`Chap:StudioCoolingBlock`.
 * **Examples**: :ref:`Chap:Examples`, short programs that build on each other, each with a page.
@@ -77,6 +79,7 @@ is BSD-3-Clause licensed; if you use it in published work, please cite it (GitHu
 
    <style>
    section#getting-started,
+   section#geometry,
    section#the-library,
    section#models-in-ebg-files,
    section#ebgstudio-the-modeler,
@@ -108,8 +111,8 @@ Getting started
    Glossary.rst
    Overview.rst
 
-The library
-***********
+Geometry
+********
 
 .. toctree::
    :maxdepth: 3
@@ -117,37 +120,36 @@ The library
    :hidden:
 
    GeometryRepresentations.rst
-   ImplemVec.rst
-   GeometryMeshes.rst
+   Meshes.rst
    PointCloud.rst
-   GeometryComposition.rst
-   ImplemOctree.rst
-
-.. toctree::
-   :maxdepth: 3
-   :caption: Queries
-   :hidden:
-
-   Queries.rst
-   QueriesRays.rst
-   ImplemPointCloud.rst
-
-.. toctree::
-   :maxdepth: 3
-   :caption: Acceleration
-   :hidden:
-
+   CSG.rst
+   Regions.rst
    BVH.rst
    CloudSearch.rst
+   Queries.rst
+   Rays.rst
+   RayTracing.rst
+   SphereTracing.rst
+   Rendering.rst
+
+The library
+***********
+
+.. toctree::
+   :maxdepth: 3
+   :caption: The library
+   :hidden:
+
+   LibraryDesign.rst
+   ImplemVec.rst
+   GeometryMeshes.rst
+   GeometryComposition.rst
+   ImplemPointCloud.rst
    ImplemBVH.rst
    ImplemBVHTraversal.rst
    SIMDClasses.rst
-
-.. toctree::
-   :maxdepth: 3
-   :caption: Where it runs
-   :hidden:
-
+   ImplemOctree.rst
+   QueriesRays.rst
    MemoryModel.rst
    RunningOnGPU.rst
    ThreadSafety.rst

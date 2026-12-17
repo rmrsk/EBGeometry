@@ -1,20 +1,17 @@
 .. _Chap:GeometryComposition:
 
-Composition
-===========
+Composition in code
+===================
 
-Composing objects into one, compiling the composition into a program, asking which part of it a point belongs
-to, and objects of several materials. Regions, materials, labels and surface groups are a layer of meaning on
-the geometry: what a part of it is, and what a solver does with it.
+The classes and calls for composing objects into one, compiling the composition, asking which part of it decides the
+value at a point, and objects of several materials. :ref:`Chap:ConstructiveSolidGeometry` and :ref:`Chap:Regions`
+explain the ideas.
 
-* :ref:`Chap:ConstructiveSolidGeometry`: unions, intersections, differences, smooth blends and transforms, and
-  what each does to the distance.
 * :ref:`Chap:Tape`: the program a composition is compiled into, its sub-programs and its limits.
-* :ref:`Chap:LeavesAndSurfaces`: which leaf, surface and part of a composition decides the value at a point,
-  and labels.
-* :ref:`Chap:Regions`: regions, materials, and the domains a solver computes in.
 * :ref:`Chap:ImplemCSG`: the analytic shapes, the expression builder, the tape, fused composition and BVH
   unions.
+* :ref:`Chap:LeavesAndSurfaces`: which leaf, surface and part of a composition decides the value at a point,
+  and labels.
 * :ref:`Chap:ImplemRegions`: regions, materials, domains and their checks.
 
 A composition can also be written as text, in the ``.ebg`` language, and read at run time: see
@@ -23,9 +20,7 @@ A composition can also be written as text, in the ``.ebg`` language, and read at
 .. toctree::
    :hidden:
 
-   CSG.rst
    Tape.rst
-   LeavesAndSurfaces.rst
-   Regions.rst
    ImplemCSG.rst
+   LeavesAndSurfaces.rst
    ImplemRegions.rst

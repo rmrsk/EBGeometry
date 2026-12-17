@@ -72,27 +72,24 @@ The empty cells are choices, not missing pieces of one design:
 
 .. _Sec:OverviewGeometry:
 
-The four sections
------------------
+The two parts
+-------------
 
-The library's part of this guide follows the table, in four sections; models written as text, and the studio that
-writes them, have parts of their own after it (:ref:`Chap:Language`, :ref:`Chap:Studio`).
+The rest of this guide's account of the library follows the table, in two parts.
 
-* **Geometry**: what you can describe. A shape is anything with a signed value at a point and a bounding box
-  (:ref:`Chap:GeometryRepresentations`): analytic shapes and your own, meshes read from files
-  (:ref:`Chap:Meshes`), clouds of points and spheres (:ref:`Chap:PointCloud`), and compositions of all of them
-  (:ref:`Chap:ConstructiveSolidGeometry`). Regions, materials, labels and surface groups
-  (:ref:`Chap:LeavesAndSurfaces`, :ref:`Chap:Regions`) are a layer of meaning on that geometry: what a part of
-  it is, and what a solver does with it.
-* **Queries**: what you can ask of it (:ref:`Chap:Queries`), from the value at a point to a ray's first
-  crossing (:ref:`Chap:Rays`) and a picture made of many rays (:ref:`Chap:Rendering`).
-* **Acceleration**: why the queries are fast. Bounding volume hierarchies (:ref:`Chap:BVH`) and uniform grids
-  (:ref:`Chap:CloudSearch`) are one idea, ruling out most of the geometry without measuring the distance to
-  it, used for the faces of a mesh, the objects of a union and the points of a cloud alike.
-* **Where it runs**: memory pools that hold the geometry in one block, copied whole to a GPU and read there at
-  their new address (:ref:`Chap:MemoryModel`), and running the queries there (:ref:`Chap:RunningOnGPU`).
+* **Geometry**: the ideas, independent of any code. A shape is anything with a signed value at a point and a bounding
+  box (:ref:`Chap:GeometryRepresentations`): analytic shapes and your own, meshes (:ref:`Chap:Meshes`), clouds of
+  points and spheres (:ref:`Chap:PointCloud`), and compositions of all of them (:ref:`Chap:ConstructiveSolidGeometry`).
+  Regions and materials (:ref:`Chap:Regions`) are a layer of meaning on that geometry: what a part of it is, and what a
+  solver does with it. Bounding volume hierarchies (:ref:`Chap:BVH`) and uniform grids (:ref:`Chap:CloudSearch`) rule
+  out most of the geometry without measuring the distance to it. Then what can be asked of it
+  (:ref:`Chap:Queries`), from the value at a point to a ray's first crossing (:ref:`Chap:Rays`) and a picture made of
+  many rays (:ref:`Chap:Rendering`).
+* **The library**: how EBGeometry implements them. :ref:`Chap:LibraryDesign` first, then the classes and calls of
+  each component, and where they run: memory pools copied whole to a GPU (:ref:`Chap:MemoryModel`), and the queries
+  run there (:ref:`Chap:RunningOnGPU`).
 
-Each section explains the ideas first, then the classes and calls. The :ref:`Chap:Glossary` defines the
+The :ref:`Chap:Glossary` defines the
 words these pages give a meaning of their own.
 
 Finding a call by task
@@ -139,49 +136,10 @@ The namespaces follow the components: ``DCEL``, ``BVH``, ``Fused``, ``PointCloud
 Design choices
 --------------
 
-A handful of choices recur throughout the library:
-
-* **Precision templating.** The geometry is templated on a floating-point type ``T``, ``float``
-  or ``double``. Precision is a compile-time choice: the library has no "current" precision at run
-  time, and nothing dispatches on it. See :ref:`Sec:ChoosingPrecision`.
-
-* **Plain value types everywhere, and a compiled tape for composition.** The analytic shapes, the
-  surface-mesh distance fields and the BVH unions are plain, trivially copyable value types with no
-  virtual functions, so they can be copied to a GPU and evaluated there. Transformations and CSG
-  combinations are described with an expression builder and compiled into a ``Tape``, a program
-  over arrays of primitives that needs no virtual dispatch either. See :ref:`Chap:ImplemCSG`.
-
-* **The same acceleration structure for different problems.** Finding the closest facet in a surface
-  mesh, the closest object in a CSG union of many objects, and the closest point in a cloud are all,
-  structurally, "find the closest of :math:`N` things" queries. EBGeometry solves them with the same
-  bounding volume hierarchy machinery, reducing an :math:`\mathcal{O}(N)` linear scan to an
-  :math:`\mathcal{O}(\log N)` tree traversal in each case. See :ref:`Chap:ImplemBVH`.
-
-* **Value types, even where topology is needed.** A DCEL mesh's half-edges, their pairs, and
-  their owning faces are genuinely different objects referencing each other -- but rather than
-  pointers or reference-counted back-references, every such cross-reference is a plain
-  ``uint32_t`` index into the owning mesh's own vertex/edge/face arrays. This makes
-  ``VertexT``/``EdgeT``/``FaceT`` themselves trivially copyable value types, the same as a
-  bounding-volume-hierarchy node stored by index offset rather than by pointer, so both can be
-  packed tightly in memory and, where the data layout allows it, evaluated with SIMD instructions.
-  See :ref:`Chap:ImplemDCEL` and :ref:`Chap:ImplemBVH`.
-
-* **SIMD as an opt-in, compile-time-detected layer.** SIMD acceleration is implemented with
-  compiler intrinsics in three places (the SoA triangle and point blocks, and ``PackedBVH``'s
-  child-bounding-box pruning), selected at compile time from the standard compiler-predefined ISA
-  macros -- never a runtime dispatch. See :ref:`Chap:SIMDClasses`.
-
-* **Device-callable basics.** Scalar helpers and numeric limits (``Math::min``, ``Math::max``,
-  ``Math::clamp``, ``Math::Limits``) and the fixed-size ``Array<T, N>`` replace their ``std``
-  counterparts throughout the library, so its device code needs no special compiler flags. See
-  :ref:`Sec:WritingDeviceCode`. ``GPU::parallelFor`` and ``GPU::transform`` run a functor over many
-  indices or inputs, in a kernel in a CUDA or HIP build and in a host loop otherwise; see
-  :ref:`Chap:RunningOnGPU`.
-
-* **Three checking mechanisms.** ``static_assert`` guards template-parameter invariants decidable
-  at compile time; the always-on ``EBGEOMETRY_REQUIRE`` macro checks what a caller controls, once,
-  when an object is built; the opt-in ``EBGEOMETRY_EXPECT`` macro guards internal invariants,
-  including on hot paths. See :ref:`Chap:ConfigurationOptions`.
+How the library implements these ideas (header-only and templated on the precision, shapes as trivially copyable
+values, pools and handles, composition at run time or at compile time, one packed acceleration structure, SIMD
+layouts, one code for the host and the device, reentrant queries, and its checks) is the subject of
+:ref:`Chap:LibraryDesign`, the first page of the library's part.
 
 .. _Sec:HowItCompares:
 
