@@ -5,13 +5,16 @@ EBGeometry turns meshes, analytic shapes, point clouds and compositions of them 
 (how far away is it, which surface is closest, where does a ray hit it, what lies nearest), and answers them fast on
 CPUs and GPUs, from the same code, with no dependencies.
 
-.. figure:: _static/studio_cooling_block.jpg
-   :width: 90%
-   :align: center
-   :alt: ebgstudio's window on a model of a steel block cooled by water
+.. only:: html
 
-   ``ebgstudio``, EBGeometry's modeler: it writes and checks the ``.ebg`` files that a program reads through the
-   library, and shows the model as the library sees it.
+   .. figure:: _static/f18_assembly.gif
+      :width: 90%
+      :align: center
+      :alt: A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as
+            the ray tracer's cost per pixel
+
+      A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the Boeing EA-18G Growler
+      by Leo Zeng, from `GrabCAD <https://grabcad.com/library/boeing-ea-18g-growler-1>`__.
 
 .. only:: html
 
@@ -48,17 +51,6 @@ CPUs and GPUs, from the same code, with no dependencies.
   their boundary conditions, all of it written as text in the ``.ebg`` language and read at run time.
 * **No dependencies.** One header and a C++17 compiler; nothing to build or link. A renderer, with an optional window,
   shows any shape.
-
-.. only:: html
-
-   .. figure:: _static/f18_assembly.gif
-      :width: 90%
-      :align: center
-      :alt: A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as
-            the ray tracer's cost per pixel
-
-      A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the Boeing EA-18G Growler
-      by Leo Zeng, from `GrabCAD <https://grabcad.com/library/boeing-ea-18g-growler-1>`__.
 
 .. rubric:: Where to go next
 
@@ -106,7 +98,7 @@ Getting started
 
 .. toctree::
    :maxdepth: 3
-   :caption: I. Getting started
+   :caption: Getting started
    :hidden:
 
    TryTheStudio.rst
@@ -114,20 +106,14 @@ Getting started
    Building.rst
    ConfigurationOptions.rst
    Glossary.rst
+   Overview.rst
 
 The library
 ***********
 
 .. toctree::
    :maxdepth: 3
-   :caption: II. The library
-   :hidden:
-
-   Overview.rst
-
-.. toctree::
-   :maxdepth: 3
-   :caption: II. Geometry
+   :caption: Geometry
    :hidden:
 
    GeometryRepresentations.rst
@@ -139,7 +125,7 @@ The library
 
 .. toctree::
    :maxdepth: 3
-   :caption: II. Queries
+   :caption: Queries
    :hidden:
 
    Queries.rst
@@ -148,7 +134,7 @@ The library
 
 .. toctree::
    :maxdepth: 3
-   :caption: II. Acceleration
+   :caption: Acceleration
    :hidden:
 
    BVH.rst
@@ -159,7 +145,7 @@ The library
 
 .. toctree::
    :maxdepth: 3
-   :caption: II. Where it runs
+   :caption: Where it runs
    :hidden:
 
    MemoryModel.rst
@@ -171,7 +157,7 @@ Models in .ebg files
 
 .. toctree::
    :maxdepth: 3
-   :caption: III. Models in .ebg files
+   :caption: Models in .ebg files
    :hidden:
 
    Language.rst
@@ -187,7 +173,7 @@ ebgstudio, the modeler
 
 .. toctree::
    :maxdepth: 3
-   :caption: IV. ebgstudio, the modeler
+   :caption: ebgstudio, the modeler
    :hidden:
 
    Studio.rst
@@ -200,7 +186,7 @@ Examples
 
 .. toctree::
    :maxdepth: 3
-   :caption: V. Examples
+   :caption: Examples
    :hidden:
 
    Examples.rst
@@ -219,7 +205,7 @@ Contributing and testing
 
 .. toctree::
    :maxdepth: 3
-   :caption: VI. Contributing and testing
+   :caption: Contributing and testing
    :hidden:
 
    Contributing.rst

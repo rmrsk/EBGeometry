@@ -15,10 +15,11 @@ EBGeometry turns meshes, analytic shapes, point clouds and compositions of them 
 CPUs and GPUs, from the same code, with no dependencies.
 
 <p align="center">
-   <img src="Docs/Sphinx/source/_static/studio_cooling_block.jpg" width="800" alt="ebgstudio's window on a model of a steel block cooled by water"/>
+   <img src="Docs/Sphinx/source/_static/f18_assembly.gif" width="800" alt="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"/>
    <br/>
-   <sub><code>ebgstudio</code>, EBGeometry's modeler: it writes and checks the <code>.ebg</code> files that a program reads
-   through the library, and shows the model as the library sees it.</sub>
+   <sub>A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the
+   Boeing EA-18G Growler by Leo Zeng, from
+   <a href="https://grabcad.com/library/boeing-ea-18g-growler-1">GrabCAD</a>.</sub>
 </p>
 
 ## Two ways in
@@ -47,14 +48,6 @@ CPUs and GPUs, from the same code, with no dependencies.
   their boundary conditions, all of it written as text in the `.ebg` language and read at run time.
 * **No dependencies.** One header and a C++17 compiler; nothing to build or link. A renderer, with an optional window,
   shows any shape.
-
-<p align="center">
-   <img src="Docs/Sphinx/source/_static/f18_assembly.gif" width="800" alt="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"/>
-   <br/>
-   <sub>A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the
-   Boeing EA-18G Growler by Leo Zeng, from
-   <a href="https://grabcad.com/library/boeing-ea-18g-growler-1">GrabCAD</a>.</sub>
-</p>
 
 ## Where to go next
 
