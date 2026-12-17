@@ -34,7 +34,7 @@ Downloading
 ~~~~~~~~~~~
 
 Pre-built ``ebgstudio`` for Linux (x86-64) and Windows (x64) is attached to each release on GitHub, the newest at
-`github.com/rmrsk/EBGeometry/releases/latest <https://github.com/rmrsk/EBGeometry/releases/latest>`__: under
+`github.com/EBGeometry/EBGeometry/releases/latest <https://github.com/EBGeometry/EBGeometry/releases/latest>`__: under
 *Assets*, ``ebgstudio-<version>-windows-x64.zip`` or ``ebgstudio-<version>-linux-x86_64.tar.gz`` (the *Source code*
 archives beside them are the repository). Each is a package to unpack and run, with the models it comes with, and
 ``SHA256SUMS.txt`` holds their checksums. It runs on the CPU. On Windows, ``ebgstudio.exe`` is self-contained: it needs

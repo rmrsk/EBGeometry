@@ -64,13 +64,13 @@ CPUs and GPUs, from the same code, with no dependencies.
 * **ebgstudio, the modeler**: :ref:`Chap:Studio`, and its tutorial, :ref:`Chap:StudioCoolingBlock`.
 * **Examples**: :ref:`Chap:Examples`, short programs that build on each other, each with a page.
 * **The API reference**: every class and function, in the
-  `Doxygen reference <https://rmrsk.github.io/EBGeometry/doxygen/html/index.html>`__.
+  `Doxygen reference <https://ebgeometry.github.io/EBGeometry/doxygen/html/index.html>`__.
 
 .. only:: html
 
-   * **The PDF**: this guide as one file, `ebgeometry.pdf <https://rmrsk.github.io/EBGeometry/ebgeometry.pdf>`__.
+   * **The PDF**: this guide as one file, `ebgeometry.pdf <https://ebgeometry.github.io/EBGeometry/ebgeometry.pdf>`__.
 
-The source is on `GitHub <https://github.com/rmrsk/EBGeometry>`__, where issues and discussions are welcome. EBGeometry
+The source is on `GitHub <https://github.com/EBGeometry/EBGeometry>`__, where issues and discussions are welcome. EBGeometry
 is BSD-3-Clause licensed; if you use it in published work, please cite it (GitHub's *Cite this repository*, from
 ``CITATION.cff``). :ref:`Chap:Contributing` says how to contribute.
 

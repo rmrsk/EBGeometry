@@ -2,9 +2,9 @@ Examples/PointClouds
 --------------------
 
 Searching a point cloud with the turnkey
-[`PointCloudBVH`](https://rmrsk.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1PointCloudBVH.html)
+[`PointCloudBVH`](https://ebgeometry.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1PointCloudBVH.html)
 and
-[`PointCloudHashGrid`](https://rmrsk.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1PointCloudHashGrid.html)
+[`PointCloudHashGrid`](https://ebgeometry.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1PointCloudHashGrid.html)
 classes. Both hide the whole search pipeline behind one constructor and a handful of queries:
 
     PointCloudBVH<T> cloud(pool, positions);    // build once
@@ -33,9 +33,9 @@ Building
 This example is standalone and can be built in three ways. Each needs the path
 to the EBGeometry root -- the directory that contains `EBGeometry.hpp` -- which
 is two levels up from this folder (`../..`) when building in place. See
-[Direct compilation](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
-[Building with GNU Make](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
-[Building with CMake](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
+[Direct compilation](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
+[Building with GNU Make](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
+[Building with CMake](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
 documentation for more detail on each approach.
 
 **CMake**
@@ -73,7 +73,7 @@ GPU build without a visible GPU skips that part):
     cmake -S . -B build -DEBGEOMETRY_EXAMPLE_GPU=HIP              # or CUDA
     hipcc -std=c++17 -O3 -x hip --offload-arch=gfx90a -I../.. main.cpp -o PointClouds.ex
 
-See [GPU builds](https://rmrsk.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
+See [GPU builds](https://ebgeometry.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
 
 Running
 -------

@@ -17,9 +17,9 @@ Building
 This example is standalone and can be built in three ways. Each needs the path
 to the EBGeometry root -- the directory that contains `EBGeometry.hpp` -- which
 is two levels up from this folder (`../..`) when building in place. See
-[Direct compilation](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
-[Building with GNU Make](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
-[Building with CMake](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
+[Direct compilation](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
+[Building with GNU Make](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
+[Building with CMake](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
 documentation for more detail on each approach.
 
     make                                                          # on the host
@@ -31,7 +31,7 @@ The binary is `QueryOrder.ex`, in this same directory. A plain C++ build runs th
 on one core; a GPU build runs them on the device. Add
 `-DEBGEOMETRY_ENABLE_ASSERTIONS` (or `ASSERTIONS=ON`) for `EBGEOMETRY_EXPECT()` runtime assertion checks.
 
-See [GPU builds](https://rmrsk.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
+See [GPU builds](https://ebgeometry.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
 
 Running
 -------

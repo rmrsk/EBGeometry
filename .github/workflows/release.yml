@@ -161,7 +161,7 @@ jobs:
           - Linux (x86-64): ebgstudio-${GITHUB_REF_NAME}-linux-x86_64.tar.gz
 
           SHA256SUMS.txt holds their SHA-256 checksums. The "Source code" archives are the repository itself; building
-          ebgstudio from it, for a GPU too, is described in https://rmrsk.github.io/EBGeometry/Studio.html.
+          ebgstudio from it, for a GPU too, is described in https://ebgeometry.github.io/EBGeometry/Studio.html.
           EOF
           files=(ebgstudio-*-linux-x86_64.tar.gz ebgstudio-*-windows-x64.zip SHA256SUMS.txt)
 

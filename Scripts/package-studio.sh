@@ -102,7 +102,7 @@ ebgstudio.exe is self-contained: it needs nothing else installed.
   ebgstudio --help                            everything else
 
 Models/ holds the models it comes with: starting points to copy. The documentation, and how to build ebgstudio for a
-GPU, are at https://rmrsk.github.io/EBGeometry/.
+GPU, are at https://ebgeometry.github.io/EBGeometry/.
 
 EBGeometry is BSD-3-Clause licensed (LICENSE.txt). ebgstudio is built with SDL2 (zlib license), Dear ImGui (MIT),
 the Inter and JetBrains Mono fonts (SIL Open Font License 1.1) and portable-file-dialogs (WTFPL): see licenses/.

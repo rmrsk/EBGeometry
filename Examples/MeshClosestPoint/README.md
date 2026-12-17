@@ -9,7 +9,7 @@ the closest point itself, and the pseudonormal of the face, edge or vertex it li
 the unit gradient of the signed distance: `sign(s) (p - c) / |p - c|`, from one distance query, where a
 finite-difference normal takes six and needs a step size. On the surface it is the pseudonormal of the
 feature the point is on, so it is defined everywhere. See
-[The closest point and the gradient](https://rmrsk.github.io/EBGeometry/Meshes.html#sec-meshgradient).
+[The closest point and the gradient](https://ebgeometry.github.io/EBGeometry/Meshes.html#sec-meshgradient).
 
 Building
 --------
@@ -17,9 +17,9 @@ Building
 This example is standalone and can be built in three ways. Each needs the path
 to the EBGeometry root -- the directory that contains `EBGeometry.hpp` -- which
 is two levels up from this folder (`../..`) when building in place. See
-[Direct compilation](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
-[Building with GNU Make](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
-[Building with CMake](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
+[Direct compilation](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
+[Building with GNU Make](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
+[Building with CMake](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
 documentation for more detail on each approach.
 
 **CMake**
@@ -56,7 +56,7 @@ without a visible GPU skips that part):
     cmake -S . -B build -DEBGEOMETRY_EXAMPLE_GPU=HIP              # or CUDA
     hipcc -std=c++17 -O3 -x hip --offload-arch=gfx90a -I../.. main.cpp -o MeshClosestPoint.ex
 
-See [GPU builds](https://rmrsk.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
+See [GPU builds](https://ebgeometry.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
 
 **With the viewer**
 

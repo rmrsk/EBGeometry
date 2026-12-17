@@ -2,7 +2,7 @@ Examples/RayTracing
 -------------------
 
 Casting rays at a triangle mesh (a `TriMeshSDF`) with
-[`firstHit()` and `intersects()`](https://rmrsk.github.io/EBGeometry/doxygen/html/EBGeometry__Ray_8hpp.html):
+[`firstHit()` and `intersects()`](https://ebgeometry.github.io/EBGeometry/doxygen/html/EBGeometry__Ray_8hpp.html):
 
     firstHit(mesh, RayT<T>{origin, direction}, tMin, tMax);   // where a ray first crosses the surface
     intersects(mesh, from, to);                               // does a particle's step cross it?
@@ -11,7 +11,7 @@ Casting rays at a triangle mesh (a `TriMeshSDF`) with
 A crossing reports its distance along the ray, its point, the face it crosses (the face's index in the
 file), the face's outward normal, and whether the ray enters the object there. The program then finds
 the same crossing by walking the mesh's BVH by hand, with
-[`PackedBVH::traverse()`](https://rmrsk.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1BVH_1_1PackedBVH.html)
+[`PackedBVH::traverse()`](https://ebgeometry.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1BVH_1_1PackedBVH.html)
 and a `BVH::RayQuery`, the way to go when the queries do not report what you need.
 
 The last part casts rays through `EBGeometry::GPU::transform()`: the pool is frozen and mirrored in one
@@ -23,9 +23,9 @@ Building
 This example is standalone and can be built in three ways. Each needs the path
 to the EBGeometry root -- the directory that contains `EBGeometry.hpp` -- which
 is two levels up from this folder (`../..`) when building in place. See
-[Direct compilation](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
-[Building with GNU Make](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
-[Building with CMake](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
+[Direct compilation](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
+[Building with GNU Make](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
+[Building with CMake](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
 documentation for more detail on each approach.
 
 **CMake**
@@ -63,7 +63,7 @@ without a visible GPU skips that part):
     cmake -S . -B build -DEBGEOMETRY_EXAMPLE_GPU=HIP              # or CUDA
     hipcc -std=c++17 -O3 -x hip --offload-arch=gfx90a -I../.. main.cpp -o RayTracing.ex
 
-See [GPU builds](https://rmrsk.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
+See [GPU builds](https://ebgeometry.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
 
 Running
 -------

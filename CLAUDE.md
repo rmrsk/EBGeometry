@@ -45,7 +45,7 @@ CI-tested) examples coupling EBGeometry to a third-party application code, and
 ## Cloning
 
 ```bash
-git clone --recurse-submodules git@github.com:rmrsk/EBGeometry.git
+git clone --recurse-submodules git@github.com:EBGeometry/EBGeometry.git
 ```
 
 The `common-3d-test-models` submodule provides mesh files (`armadillo.obj`, `cow.obj`, ...) used

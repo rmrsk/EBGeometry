@@ -2,7 +2,7 @@ Examples/CustomShape
 --------------------
 
 A shape of your own, composed with built-in shapes into a
-[`Tape`](https://rmrsk.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1Tape.html), and called from a
+[`Tape`](https://ebgeometry.github.io/EBGeometry/doxygen/html/classEBGeometry_1_1Tape.html), and called from a
 GPU kernel written out by hand. The other examples run their queries through
 `EBGeometry::GPU::transform()`, which launches that kernel for them; a kernel of your own is how an
 application calls EBGeometry from inside its own device loops (a Kokkos `parallel_for`, a CUDA
@@ -30,10 +30,10 @@ Building
 This example is standalone and can be built in three ways. Each needs the path
 to the EBGeometry root -- the directory that contains `EBGeometry.hpp` -- which
 is two levels up from this folder (`../..`) when building in place. See
-[Direct compilation](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
-[Building with GNU Make](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildinggnumake),
-[Building with CMake](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingcmake) and
-[GPU builds](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildinggpu) in the user documentation
+[Direct compilation](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
+[Building with GNU Make](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildinggnumake),
+[Building with CMake](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingcmake) and
+[GPU builds](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildinggpu) in the user documentation
 for more detail on each approach.
 
 By default each method builds plain C++, which runs the example on the host. Asked for a GPU build, the

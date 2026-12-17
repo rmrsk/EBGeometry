@@ -77,7 +77,7 @@ html_theme = 'shibuya'
 html_theme_options = {
     'accent_color': 'blue',
     'color_mode': 'dark',
-    'github_url': 'https://github.com/rmrsk/EBGeometry',
+    'github_url': 'https://github.com/EBGeometry/EBGeometry',
     'nav_links': [
         {'title': 'Download', 'url': 'TryTheStudio'},
         {'title': 'Examples', 'url': 'Examples'},

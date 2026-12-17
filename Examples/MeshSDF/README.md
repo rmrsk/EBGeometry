@@ -8,7 +8,7 @@ A signed distance function returns, for any point in space, the distance to the 
 the mesh's surface, signed by whether the query point is inside or outside the surface. This only
 makes sense if the mesh is *watertight* (it has no holes or gaps) and *consistently oriented* (its
 triangles all wind the same way, so "inside" is unambiguous everywhere) -- see
-[Geometry representations](https://rmrsk.github.io/EBGeometry/GeometryRepresentations.html) for the underlying
+[Geometry representations](https://ebgeometry.github.io/EBGeometry/GeometryRepresentations.html) for the underlying
 theory.
 
 Computing that distance exactly requires checking every triangle in the mesh, which becomes slow
@@ -32,9 +32,9 @@ Building
 This example is standalone and can be built in three ways. Each needs the path
 to the EBGeometry root -- the directory that contains `EBGeometry.hpp` -- which
 is two levels up from this folder (`../..`) when building in place. See
-[Direct compilation](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
-[Building with GNU Make](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
-[Building with CMake](https://rmrsk.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
+[Direct compilation](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingdirectcompile),
+[Building with GNU Make](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildinggnumake), and
+[Building with CMake](https://ebgeometry.github.io/EBGeometry/Building.html#sec-buildingcmake) in the user
 documentation for more detail on each approach.
 
 **CMake**
@@ -71,7 +71,7 @@ without a visible GPU skips that part):
     cmake -S . -B build -DEBGEOMETRY_EXAMPLE_GPU=HIP              # or CUDA
     hipcc -std=c++17 -O3 -x hip --offload-arch=gfx90a -I../.. main.cpp -o MeshSDF.ex
 
-See [GPU builds](https://rmrsk.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
+See [GPU builds](https://ebgeometry.github.io/EBGeometry/Examples.html#sec-examplesgpu) in the user documentation.
 
 **With the viewer**
 
@@ -95,7 +95,7 @@ Run from this directory so the default mesh path resolves:
 With no argument the example loads `armadillo.obj` from the
 `common-3d-test-models` submodule, so make sure it is checked out
 (`git submodule update --init`; see
-[Obtaining EBGeometry](https://rmrsk.github.io/EBGeometry/ObtainingEBGeometry.html) for details). You can pass
+[Obtaining EBGeometry](https://ebgeometry.github.io/EBGeometry/ObtainingEBGeometry.html) for details). You can pass
 the path to any watertight, triangulated STL/PLY/OBJ/VTK file instead.
 
 The program prints the mesh's face count and bounding box, then the time per query of each of the
@@ -106,7 +106,7 @@ the first point. Then it evaluates the `TriMeshSDF` at those points through
 
 Finally it opens the viewer on the `TriMeshSDF`, if built with it, and waits until the window is
 closed. Drag to orbit and scroll to zoom; the window lists its other keys (see
-[the viewer's keys](https://rmrsk.github.io/EBGeometry/ImplemRender.html#sec-viewerkeys)).
+[the viewer's keys](https://ebgeometry.github.io/EBGeometry/ImplemRender.html#sec-viewerkeys)).
 
 A surface seen from inside the solid is drawn red: that is what the inside looks like through the
 section plane's cut, and what a mesh whose faces are wound the wrong way looks like from outside.
@@ -114,7 +114,7 @@ The `TriMeshSDF` is ray traced (rays through its BVH, tested against its triangl
 follows the mouse: a quick preview while the camera moves, refined to the full frame once it rests.
 In a GPU build the window renders on the GPU (`G` switches to the CPU and back), in either precision;
 which renders faster depends on the GPU (see
-[choosing a precision](https://rmrsk.github.io/EBGeometry/ConfigurationOptions.html#sec-choosingprecision)):
+[choosing a precision](https://ebgeometry.github.io/EBGeometry/ConfigurationOptions.html#sec-choosingprecision)):
 
     make GPU=CUDA VIEWER=SDL2 PRECISION=float
 

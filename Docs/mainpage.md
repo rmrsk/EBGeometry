@@ -20,7 +20,7 @@ answers them fast on CPUs and GPUs, from the same code, with no dependencies.
 This page is the entry point for the **Doxygen API reference**, generated directly from the
 `Source/` headers. For a narrative, example-driven introduction (installation, build-system
 integration, the underlying geometric concepts), see the
-[user documentation](https://rmrsk.github.io/EBGeometry/) instead.
+[user documentation](https://ebgeometry.github.io/EBGeometry/) instead.
 
 ### Where to start reading
 
@@ -68,6 +68,6 @@ integration, the underlying geometric concepts), see the
 
 ### Elsewhere
 
-* Source repository: <https://github.com/rmrsk/EBGeometry>
-* User documentation (HTML): <https://rmrsk.github.io/EBGeometry/>
-* User documentation (PDF): <https://rmrsk.github.io/EBGeometry/ebgeometry.pdf>
+* Source repository: <https://github.com/EBGeometry/EBGeometry>
+* User documentation (HTML): <https://ebgeometry.github.io/EBGeometry/>
+* User documentation (PDF): <https://ebgeometry.github.io/EBGeometry/ebgeometry.pdf>

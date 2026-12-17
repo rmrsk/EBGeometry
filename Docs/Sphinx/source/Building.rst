@@ -43,7 +43,7 @@ Add the following to your ``CMakeLists.txt``:
    include(FetchContent)
    FetchContent_Declare(
      EBGeometry
-     GIT_REPOSITORY https://github.com/rmrsk/EBGeometry.git
+     GIT_REPOSITORY https://github.com/EBGeometry/EBGeometry.git
      GIT_TAG        main   # or a commit hash, to pin a version
    )
    FetchContent_MakeAvailable(EBGeometry)
