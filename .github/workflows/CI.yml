@@ -15,9 +15,9 @@ concurrency:
 
 # Two tiers. A draft pull request runs the fast tier: one or two cells of each matrix, and no
 # Linux-Intel, GNUmake, float-example, clang-tidy, CUDA or Windows jobs. A pull request that is ready for
-# review (marking it ready re-runs CI) and every push to main run the full matrix (unless Tested-merge finds the push
-# already tested; see there). On a push,
-# github.event.pull_request is absent, so `github.event.pull_request.draft` is false there too.
+# review (marking it ready re-runs CI) and every push to main run the full matrix, unless Tested-merge finds
+# the push already tested (see there). On a push, github.event.pull_request is absent, so
+# `github.event.pull_request.draft` is false there too.
 # Builds and test runs use every core of the runner (4 on a public repository's standard runner).
 #
 # Every job runs on ubuntu-24.04, not ubuntu-latest: ubuntu-latest became ubuntu-26.04 on 2026-10-24,
@@ -75,8 +75,9 @@ jobs:
           runs=$(gh api "repos/$REPO/actions/workflows/CI.yml/runs?head_sha=$head&event=pull_request&status=completed&per_page=100" \
                  --jq '.workflow_runs[].id') || run_all "the runs on #$number's head could not be listed."
           for id in $runs; do
-            jobs=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100") || run_all "the jobs of run $id could not be listed."
-            full=$(jq -r '[.jobs[] | select(.name != "Tested merge")] as $jobs
+            jobs=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[]') \
+              || run_all "the jobs of run $id could not be listed."
+            full=$(jq -rs '[.[] | select(.name != "Tested merge")] as $jobs
                           | ($jobs | any(.name == "CI-passed" and .conclusion == "success"))
                             and ($jobs | all(.conclusion != "skipped"))' <<< "$jobs")
             if [[ "$full" == "true" ]]; then
