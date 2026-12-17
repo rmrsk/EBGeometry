@@ -95,7 +95,7 @@ Run from this directory so the default mesh path resolves:
 With no argument the example loads `armadillo.obj` from the
 `common-3d-test-models` submodule, so make sure it is checked out
 (`git submodule update --init`; see
-[Obtaining EBGeometry](https://ebgeometry.github.io/EBGeometry/ObtainingEBGeometry.html) for details). You can pass
+[Obtaining EBGeometry](https://ebgeometry.github.io/EBGeometry/Quickstart.html#sec-cloning) for details). You can pass
 the path to any watertight, triangulated STL/PLY/OBJ/VTK file instead.
 
 The program prints the mesh's face count and bounding box, then the time per query of each of the
@@ -106,7 +106,7 @@ the first point. Then it evaluates the `TriMeshSDF` at those points through
 
 Finally it opens the viewer on the `TriMeshSDF`, if built with it, and waits until the window is
 closed. Drag to orbit and scroll to zoom; the window lists its other keys (see
-[the viewer's keys](https://ebgeometry.github.io/EBGeometry/ImplemRender.html#sec-viewerkeys)).
+[the viewer's keys](https://ebgeometry.github.io/EBGeometry/Viewer.html#sec-viewerkeys)).
 
 A surface seen from inside the solid is drawn red: that is what the inside looks like through the
 section plane's cut, and what a mesh whose faces are wound the wrong way looks like from outside.
