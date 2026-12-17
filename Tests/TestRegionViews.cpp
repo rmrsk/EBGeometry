@@ -881,7 +881,8 @@ TEMPLATE_TEST_CASE(
   const auto camera = Render::Camera<T>::lookAt(Vec3(T(-1.8), T(2.6), T(2.4)), Vec3(T(0), T(-0.4), T(0)));
 
   // A plane removing the side the light comes from, and an upright one keeping either side of the ball.
-  const std::vector<Vec3> normals{Vec3(T(0.2), T(1), T(0.3)), Vec3(T(1), T(0.2), T(0.1)), Vec3(T(-1), T(-0.2), T(-0.1))};
+  const std::vector<Vec3> normals{
+    Vec3(T(0.2), T(1), T(0.3)), Vec3(T(1), T(0.2), T(0.1)), Vec3(T(-1), T(-0.2), T(-0.1))};
 
   for (size_t n = 0; n < normals.size(); n++) {
     DYNAMIC_SECTION("plane " << n)

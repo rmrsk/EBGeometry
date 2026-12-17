@@ -13,11 +13,11 @@ in the ``.ebg`` language, into a program.
 Getting the code
 ----------------
 
-Clone the repository from `GitHub <https://github.com/rmrsk/EBGeometry>`_, with its submodule:
+Clone the repository from `GitHub <https://github.com/EBGeometry/EBGeometry>`_, with its submodule:
 
 .. code-block:: bash
 
-   git clone --recurse-submodules https://github.com/rmrsk/EBGeometry.git
+   git clone --recurse-submodules https://github.com/EBGeometry/EBGeometry.git
 
 The library itself is header-only and needs nothing else. The submodule,
 `common-3d-test-models <https://github.com/alecjacobson/common-3d-test-models>`_, holds the meshes some

@@ -1,14 +1,14 @@
 # EBGeometry: performance-portable implicit geometries and geometric queries in C++17
 
-[![CI](https://github.com/rmrsk/EBGeometry/actions/workflows/CI.yml/badge.svg)](https://github.com/rmrsk/EBGeometry/actions/workflows/CI.yml)
-[![Documentation](https://github.com/rmrsk/EBGeometry/actions/workflows/docs.yml/badge.svg)](https://rmrsk.github.io/EBGeometry/)
-[![Release](https://img.shields.io/github/v/release/rmrsk/EBGeometry)](https://github.com/rmrsk/EBGeometry/releases/latest)
+[![CI](https://github.com/EBGeometry/EBGeometry/actions/workflows/CI.yml/badge.svg)](https://github.com/EBGeometry/EBGeometry/actions/workflows/CI.yml)
+[![Documentation](https://github.com/EBGeometry/EBGeometry/actions/workflows/docs.yml/badge.svg)](https://ebgeometry.github.io/EBGeometry/)
+[![Release](https://img.shields.io/github/v/release/EBGeometry/EBGeometry)](https://github.com/EBGeometry/EBGeometry/releases/latest)
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE)
 [![Language](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](https://en.cppreference.com/w/cpp/17)
 [![Header-only](https://img.shields.io/badge/header--only-yes-brightgreen.svg)](EBGeometry.hpp)
-[![SIMD](https://img.shields.io/badge/SIMD-SSE4.1%20%7C%20AVX%20%7C%20AVX--512%20%7C%20NEON-blue.svg)](https://rmrsk.github.io/EBGeometry/ConfigurationOptions.html#simd-acceleration)
-[![CUDA](https://img.shields.io/badge/GPU-CUDA-76B900.svg?logo=nvidia&logoColor=white)](https://rmrsk.github.io/EBGeometry/RunningOnGPU.html)
-[![HIP](https://img.shields.io/badge/GPU-HIP-ED1C24.svg?logo=amd&logoColor=white)](https://rmrsk.github.io/EBGeometry/RunningOnGPU.html)
+[![SIMD](https://img.shields.io/badge/SIMD-SSE4.1%20%7C%20AVX%20%7C%20AVX--512%20%7C%20NEON-blue.svg)](https://ebgeometry.github.io/EBGeometry/ConfigurationOptions.html#simd-acceleration)
+[![CUDA](https://img.shields.io/badge/GPU-CUDA-76B900.svg?logo=nvidia&logoColor=white)](https://ebgeometry.github.io/EBGeometry/RunningOnGPU.html)
+[![HIP](https://img.shields.io/badge/GPU-HIP-ED1C24.svg?logo=amd&logoColor=white)](https://ebgeometry.github.io/EBGeometry/RunningOnGPU.html)
 
 EBGeometry turns meshes, analytic shapes, point clouds and compositions of them into geometry you can ask questions
 (how far away is it, which surface is closest, where does a ray hit it, what lies nearest), and answers them fast on
@@ -24,14 +24,14 @@ CPUs and GPUs, from the same code, with no dependencies.
 
 ## Two ways in
 
-* **[Try it in the studio](https://rmrsk.github.io/EBGeometry/TryTheStudio.html):**
-  [download ebgstudio](https://github.com/rmrsk/EBGeometry/releases/latest) for Linux (x86-64) or Windows (x64), unpack
+* **[Try it in the studio](https://ebgeometry.github.io/EBGeometry/TryTheStudio.html):**
+  [download ebgstudio](https://github.com/EBGeometry/EBGeometry/releases/latest) for Linux (x86-64) or Windows (x64), unpack
   it and open one of the models it comes with. Nothing to compile.
-* **[Use it in code](https://rmrsk.github.io/EBGeometry/Quickstart.html):** include `EBGeometry.hpp` and compile with
+* **[Use it in code](https://ebgeometry.github.io/EBGeometry/Quickstart.html):** include `EBGeometry.hpp` and compile with
   C++17; nothing to build or link. The first example:
 
   ```bash
-  git clone --recurse-submodules https://github.com/rmrsk/EBGeometry.git
+  git clone --recurse-submodules https://github.com/EBGeometry/EBGeometry.git
   cd EBGeometry/Examples/Shapes && make && ./Shapes.ex
   ```
 
@@ -51,19 +51,19 @@ CPUs and GPUs, from the same code, with no dependencies.
 
 ## Where to go next
 
-* [The user guide](https://rmrsk.github.io/EBGeometry/), also as a [PDF](https://rmrsk.github.io/EBGeometry/ebgeometry.pdf):
+* [The user guide](https://ebgeometry.github.io/EBGeometry/), also as a [PDF](https://ebgeometry.github.io/EBGeometry/ebgeometry.pdf):
   getting started, the library, models in `.ebg` files, and the studio.
-* [The overview](https://rmrsk.github.io/EBGeometry/Overview.html): which queries each kind of geometry answers, and
+* [The overview](https://ebgeometry.github.io/EBGeometry/Overview.html): which queries each kind of geometry answers, and
   how EBGeometry compares with other libraries.
-* [The examples](https://rmrsk.github.io/EBGeometry/Examples.html): short programs that build on each other, each with
+* [The examples](https://ebgeometry.github.io/EBGeometry/Examples.html): short programs that build on each other, each with
   a page ([`Examples/`](Examples/README.md)).
-* [The API reference](https://rmrsk.github.io/EBGeometry/doxygen/html/index.html): every class and function.
+* [The API reference](https://ebgeometry.github.io/EBGeometry/doxygen/html/index.html): every class and function.
 
 ## Help, contributing and citing
 
-Questions go to [GitHub discussions](https://github.com/rmrsk/EBGeometry/discussions), bugs and feature requests to
-[GitHub issues](https://github.com/rmrsk/EBGeometry/issues). Contributions are welcome: see
-[Contributing and testing](https://rmrsk.github.io/EBGeometry/Contributing.html).
+Questions go to [GitHub discussions](https://github.com/EBGeometry/EBGeometry/discussions), bugs and feature requests to
+[GitHub issues](https://github.com/EBGeometry/EBGeometry/issues). Contributions are welcome: see
+[Contributing and testing](https://ebgeometry.github.io/EBGeometry/Contributing.html).
 
 EBGeometry is human-designed, with AI-assisted implementation: the maintainer designs and decides, and
 [Claude Code](https://claude.com/claude-code) implements, tests, documents and measures, steered by

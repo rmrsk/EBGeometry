@@ -1,7 +1,7 @@
 # Examples
 
 Programs that use EBGeometry on its own (header-only, C++17, no third-party dependencies), each with a page in
-the [user guide's Examples section](https://rmrsk.github.io/EBGeometry/Examples.html).
+the [user guide's Examples section](https://ebgeometry.github.io/EBGeometry/Examples.html).
 
 The examples teach; the unit tests in `Tests/` verify. An example shows the calls you would write,
 in the order you would write them, and prints results you can read. It does not check its own
@@ -98,4 +98,4 @@ Examples that couple EBGeometry to a third-party application code live under
 larger mesh files used by the examples listed at the top come from the [common-3d-test-models](https://github.com/alecjacobson/common-3d-test-models)
 git submodule (`common-3d-test-models/`) at the repository root. Clone the repository with `--recurse-submodules` (or run
 `git submodule update --init --recursive`); see the user guide's
-[Use it in code](https://rmrsk.github.io/EBGeometry/Quickstart.html).
+[Use it in code](https://ebgeometry.github.io/EBGeometry/Quickstart.html).

@@ -10,7 +10,7 @@ Download and open a model
 -------------------------
 
 Download the package for your system from the newest release,
-`github.com/rmrsk/EBGeometry/releases/latest <https://github.com/rmrsk/EBGeometry/releases/latest>`__, under
+`github.com/EBGeometry/EBGeometry/releases/latest <https://github.com/EBGeometry/EBGeometry/releases/latest>`__, under
 *Assets*: ``ebgstudio-<version>-windows-x64.zip`` (Windows, x64) or ``ebgstudio-<version>-linux-x86_64.tar.gz``
 (Linux, x86-64). Unpack it and open one of the models it comes with, from the unpacked folder:
 

@@ -14,8 +14,8 @@ authors:
     given-names: Robert
     affiliation: SINTEF
 license: BSD-3-Clause
-repository-code: "https://github.com/rmrsk/EBGeometry"
-url: "https://rmrsk.github.io/EBGeometry/"
+repository-code: "https://github.com/EBGeometry/EBGeometry"
+url: "https://ebgeometry.github.io/EBGeometry/"
 keywords:
   - signed distance functions
   - constructive solid geometry
