@@ -284,7 +284,7 @@ function objects, callable on a GPU, with ready-made instances ``SmoothMin<T>``,
 ``ExpMin<T>`` and ``ExpMax<T>``. ``ExpMin`` and ``ExpMax`` are evaluated in a form that cannot
 overflow however far the inputs are from zero.
 
-`WeldedUnion() <doxygen/html/namespaceEBGeometry.html>`__ (and ``Fused::WeldedUnion()``) welds the parts of one
+`WeldedUnion() <doxygen/html/namespaceEBGeometry.html#ad1eeb1c5adaa72b41d5f955470713941>`__ (and ``Fused::WeldedUnion()``) welds the parts of one
 solid across gaps and contacts narrower than the weld length :math:`\epsilon` (see :ref:`Chap:ConstructiveSolidGeometry`). The value
 differs from the plain union's only within :math:`2\epsilon` of two operands' surfaces, by at most
 :math:`2\epsilon`; inside a closed gap it is a small negative value, about :math:`-\epsilon`, not the depth. An
@@ -455,7 +455,7 @@ builder, with the same arguments and checks:
   same names take shapes too, so an unqualified call is ambiguous.
 * **Lists of operands.** Where the builder takes a ``std::vector``, a fused function takes its
   operands as arguments (``Fused::Union(a, b, c)``, ``Fused::Difference(a, b, c)``), since their
-  number is part of the type. The n-ary smooth operations, whose smoothing length follows the
+  number is part of the type. The n-ary smooth operations and the welded union, whose length follows the
   operands, take them as ``Fused::operands(a, b, c)``. One operand is returned as it is.
 * **The same values.** A fused shape and a tape take each operation's arithmetic from the same
   functions, so a fused composition equals a tape of the same expression to rounding: the same
