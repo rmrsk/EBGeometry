@@ -501,8 +501,12 @@ TEMPLATE_TEST_CASE("Viewer: the section plane steps by a fraction of the view, a
 
   ctrl.m_ctrl = true;
 
-  // The view of the whole sphere is taller than its box's diagonal: Page Up moves the plane by a fiftieth of that
-  // diagonal, Ctrl and the wheel by a two-hundredth.
+  Render::Modifiers ctrlShift = ctrl;
+
+  ctrlShift.m_shift = true;
+
+  // The view of the whole sphere is taller than its box's diagonal: Page Up and Ctrl and the wheel move the plane by a
+  // fiftieth of that diagonal, with Shift too by a two-hundredth.
   viewer.setSection(across);
   viewer.key(Render::Key::PageUp, Render::Modifiers());
 
@@ -510,6 +514,11 @@ TEMPLATE_TEST_CASE("Viewer: the section plane steps by a fraction of the view, a
 
   viewer.setSection(across);
   viewer.wheel(1, 1, 1, ctrl);
+
+  CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.02) * size, looseMargin<T>()));
+
+  viewer.setSection(across);
+  viewer.wheel(1, 1, 1, ctrlShift);
 
   CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.005) * size, looseMargin<T>()));
 
@@ -531,14 +540,14 @@ TEMPLATE_TEST_CASE("Viewer: the section plane steps by a fraction of the view, a
   CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.02) * height, looseMargin<T>()));
 
   viewer.setSection(across);
-  viewer.wheel(1, 1, 1, ctrl);
+  viewer.wheel(1, 1, 1, ctrlShift);
 
   CHECK_THAT(std::abs(viewer.section().m_offset), withinAbsT<T>(T(0.005) * height, looseMargin<T>()));
 
   // A narrower field of view (+) is a smaller view too.
   viewer.key(Render::Key::Plus, Render::Modifiers());
   viewer.setSection(across);
-  viewer.wheel(1, 1, 1, ctrl);
+  viewer.wheel(1, 1, 1, ctrlShift);
 
   CHECK(std::abs(viewer.section().m_offset) < T(0.005) * height);
   CHECK(std::abs(viewer.section().m_offset) > T(0));
@@ -1154,6 +1163,46 @@ TEMPLATE_TEST_CASE("Viewer: explode() reads the exploded view's factor, as setEx
   plain.setExplode(T(0.5));
 
   CHECK(plain.explode() == T(0));
+}
+
+TEMPLATE_TEST_CASE(
+  "Viewer: Ctrl, Shift and the wheel explode the regions, or step a section plane finely when one is on",
+  "[Viewer]",
+  EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T       = TestType;
+  using Tape    = Tape<T>;
+  using View    = RegionView<Tape>;
+  using Section = Render::SectionState<T>;
+
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool, cable<T>());
+  const View regions(tape);
+
+  Render::Viewer<View> viewer(regions, Render::Camera<T>::fit(regions.computeBoundingVolume()), smallFrame<T>());
+
+  Render::Modifiers ctrlShift;
+
+  ctrlShift.m_ctrl  = true;
+  ctrlShift.m_shift = true;
+
+  // With no section plane, the regions move farther apart.
+  viewer.setExplode(T(0.5));
+  viewer.wheel(1, 1, 1, ctrlShift);
+
+  CHECK_THAT(viewer.explode(), withinAbsT<T>(T(0.55), looseMargin<T>()));
+
+  // With one, the plane moves and the regions stay where they are.
+  Section across;
+
+  across.m_plane = Section::Plane::AcrossX;
+
+  viewer.setSection(across);
+  viewer.wheel(1, 1, 1, ctrlShift);
+
+  CHECK(std::abs(viewer.section().m_offset) > T(0));
+  CHECK_THAT(viewer.explode(), withinAbsT<T>(T(0.55), looseMargin<T>()));
 }
 
 TEMPLATE_TEST_CASE("Viewer: Escape closes, C says the view as C++, and the key menus list the bindings",

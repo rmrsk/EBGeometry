@@ -62,8 +62,8 @@ To look inside:
   see-through surfaces and the exploded view; the slice view shows the plane without it, and gives it back on leaving.
 * **Section plane.** X cuts the shape with a plane across x, then y, then z; Ctrl + X removes the cut, N
   keeps the other side, ghosts each side and shows both sides solid in turn, Shift + X sees through the cut
-  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it: Page Up and
-  the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
+  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it (Ctrl + Shift +
+  wheel in fine steps): Page Up and the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
   its normal). The steps follow the zoom: a fraction of the view's height, or of the shape's size when the view is
   larger, so that zoomed in on a detail of a large shape the plane moves within what is seen. I draws lines of equal
   distance on the plane, spaced to the view. Shift + N shows a clean cutaway:
@@ -75,7 +75,8 @@ To look inside:
   drag (or a middle drag) pans.
 * **Exploded view.** For a view of regions, Ctrl + E moves the regions apart from the middle, as in an assembly
   drawing, each by the distance of its box's center from the middle times a factor (0.5 at first), so that nested and
-  touching parts are seen apart. Ctrl + Shift + wheel, or Ctrl + + and Ctrl + -, set the factor, which the status line
+  touching parts are seen apart. Ctrl + Shift + wheel (with no section plane, which takes it for its fine steps), or
+  Ctrl + + and Ctrl + -, set the factor, which the status line
   shows and the panel can type. The regions are still picked and grouped as they are where they belong. Its frames
   are marched, so slower than the regions' own.
 * **Other views.** M cycles the views: shaded, x-ray, and the costs of finding hits and of finding crossings
@@ -147,8 +148,8 @@ The keys
        the material of each region, and nothing outside the visible regions), with its contour: no sheet, no lines
        of equal distance. Shift + N again goes
        back to the settings before it.
-   * - Ctrl + wheel; Page Up, Page Down
-     - Move the section plane away from the eye (rolled up, Page Up) or back towards it, in fine steps; in coarse
+   * - Ctrl + wheel, Page Up, Page Down; Ctrl + Shift + wheel
+     - Move the section plane away from the eye (rolled up, Page Up) or back towards it, in coarse steps; in fine
        ones.
    * - U
      - The axis planes through the origin, drawn over the image: all three, the one facing the camera most, or

@@ -538,7 +538,7 @@ keys(const bool a_device, const bool a_regions = false)
        "Clean cutaway: an opaque cut face filled by what it cuts, no sheet or lines; Shift + N again goes back"},
       {"Page Up, Page Down", "Move the plane away or back, in coarse steps (these follow the zoom)"},
       {"Z", "Slice view: only the plane, flat on screen (wheel or Up, Down move it, drag pans); Z again leaves"},
-      {"Ctrl + wheel", "Move the plane away (rolled up) or back, in fine steps (these follow the zoom)"},
+      {"Ctrl + wheel", "Move the plane away (rolled up) or back; with Shift, in fine steps (these follow the zoom)"},
       {"I", "Lines of equal distance: off, as set, coarse, fine, finer (these follow the zoom)"}}},
     {"Picking and measuring",
      "Picking",
@@ -580,7 +580,8 @@ keys(const bool a_device, const bool a_regions = false)
                             {"V", "Show one region at a time, in turn, then all"},
                             {"Ctrl + E", "Exploded view on or off: the regions moved apart from the middle"},
                             {"Ctrl + Shift + wheel; Ctrl + +, -",
-                             "Explode more or less (by 0.05 a step; 0.1, with Shift 0.01); the panel can type it"},
+                             "Explode more or less (by 0.05 a step, with no section plane; 0.1, with Shift 0.01); the "
+                             "panel can type it"},
                             {"Shift + V", "Hide the picked region"},
                             {"Ctrl + V", "Show every region"},
                             {nullptr, "Surface groups (as the panel's buttons)"},
@@ -1326,11 +1327,12 @@ public:
   void
   wheel(const float a_x, const float a_y, const int a_steps, const Modifiers a_mods)
   {
-    // With Ctrl held the wheel moves the section plane in fine steps (sectionStep()); otherwise it zooms. A sideways
-    // scroll (y = 0) does neither.
+    // With Ctrl held the wheel moves the section plane (sectionStep()), in coarse steps, or fine ones with Shift too;
+    // otherwise it zooms. A sideways scroll (y = 0) does neither.
     if (a_steps != 0) {
-      // Ctrl, Shift and the wheel, while exploded: the regions farther apart (rolled up) or closer, by 0.05 a step.
-      if (a_mods.m_ctrl && a_mods.m_shift && exploding()) {
+      // Ctrl, Shift and the wheel, while exploded and with no section plane (which takes them for its fine steps): the
+      // regions farther apart (rolled up) or closer, by 0.05 a step.
+      if (a_mods.m_ctrl && a_mods.m_shift && exploding() && m_sectionMode == 0) {
         setExplode(std::round((m_explode + T(0.05) * T(a_steps)) * T(100)) / T(100));
 
         m_changed = true;
@@ -1350,7 +1352,9 @@ public:
         return;
       }
 
-      if (a_mods.m_shift) {
+      // Shift and the wheel step through the surfaces under the cursor; with Ctrl too and a section plane on, the
+      // wheel steps the plane finely instead (below).
+      if (a_mods.m_shift && !(a_mods.m_ctrl && m_sectionMode != 0)) {
         // Shift and the wheel step through the surfaces under the cursor: the first step picks the nearest,
         // rolling up steps deeper (into the scene, as the wheel zooms in), rolling down back towards the eye.
         // Each is picked in turn, and the primitives in front of it are seen through; for a mesh SDF, whose
@@ -1431,7 +1435,7 @@ public:
         }
       }
       else if (a_mods.m_ctrl && m_sectionMode != 0) {
-        m_sectionOffset += awayFromEye() * sectionStep(T(0.005)) * T(a_steps);
+        m_sectionOffset += awayFromEye() * sectionStep((a_mods.m_shift) ? T(0.005) : T(0.02)) * T(a_steps);
       }
       else if (m_slicing) {
         // In the slice view the wheel moves the plane through the object, in coarse steps.
