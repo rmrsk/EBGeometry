@@ -56,6 +56,10 @@ that carry the risk, what was verified and how, and what was not (a configuratio
 GPU). Before it is marked ready for review, record the performance receipt on the finished code (see
 :ref:`Chap:PerformanceTesting`) and summarize its verdicts in *Performance*.
 
+A pull request from a fork (see :ref:`Chap:Contributing`) runs the same continuous integration; a first-time
+contributor's runs wait for a maintainer's approval. Its automated review runs on the fork, with its author's
+account, and its receipt is recorded on the author's machine, as for any pull request.
+
 .. _Sec:Releases:
 
 Releases

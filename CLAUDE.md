@@ -450,6 +450,13 @@ once work is done: surface the option and let the user decide, do not just do it
 branch you are *already on* (once the user has asked for that work) is fine; it is the creation of
 new refs and the outward submission of PRs that always needs a green light first.
 
+**Who branches where.** Maintainers (and Claude, with the maintainer's approval as above) make branches in this
+repository; everyone else works in a fork and opens the pull request from it. `main` changes only through pull
+requests. A pull request from a fork gets its `@claude review` on the fork, from its author with their own Claude
+account (`Contributing.rst`): Claude never posts `@claude review` on one here, and the workflows ignore it if anyone
+does, so that this repository's account is not spent on it and its code does not run with this repository's
+secrets.
+
 **Claude develops in a git worktree, never directly in the repository root.** Each branch Claude works on
 gets its own worktree, a sibling of the repository named after the branch
 (`../EBGeometry.worktrees/<branch>`, created with `git worktree add` and `git submodule update --init` in
