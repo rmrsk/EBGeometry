@@ -8,7 +8,7 @@ by name (``radius = 0.5``); a vector is ``(x, y, z)`` and an angle is in degrees
 pieces of its surface it tells apart, which ``.label(part = "name")`` names one by one (see
 :ref:`Chap:LanguageModels`); a shape listed with one surface is labeled as a whole, ``.label("name")``.
 
-Every shape below but ``spheres`` is used once in ``Studio/Models/gallery/model.ebg``, laid out as in the figure: open
+Every shape below is used once in ``Studio/Models/gallery/model.ebg``, laid out as in the figure: open
 it with ``ebgstudio Models/gallery/model.ebg`` from ``Studio/`` (see :ref:`Chap:Studio`), or copy a line from it.
 
 .. figure:: _static/language_gallery.jpg
@@ -255,6 +255,5 @@ in the file's order (see :ref:`Sec:Parts`), which a program reads from a query; 
      region solid = bed material glass
    }
 
-The cloud is not one of the tape's built-in shapes but a user primitive (see :ref:`Chap:ImplemLanguage`): a program
-compiles a model that uses ``spheres`` into a tape that lists it, ``Tape<T, TapeFeature::Weld, SphereCloudBVH<T>>``.
-A tape that does not list it refuses the model, naming the type it lacks.
+The cloud is one of every tape's built-in shapes, as the meshes are, so any program that reads models compiles one
+that uses ``spheres``, and ``ebgstudio`` shows it.

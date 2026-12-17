@@ -40,8 +40,8 @@ an object is made of, which are regions rather than surface labels, see :ref:`Ch
 
    const Expr<T> object = Union(Difference(SurfaceLabel(armadillo, "skin"), SurfaceLabel(bore, "bore")), SurfaceLabel(gravel, "gravel"));
 
-   const Tape<T, SphereCloudBVH<T>> tape(pool, object);   // a cloud is listed: it is not built into the tape
-   const ExprIndex<T>               index(object);
+   const Tape<T>      tape(pool, object);   // a cloud is built into every tape, as the meshes are
+   const ExprIndex<T> index(object);
 
    std::vector<std::string> surfaces(tape.getNumSurfaceLabels());
 

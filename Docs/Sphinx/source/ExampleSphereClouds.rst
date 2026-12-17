@@ -61,14 +61,14 @@ The cylinder with the particles cut out
 
 The cloud is a shape, so it takes part in CSG like any other (see :ref:`Chap:ImplemCSG`): here the cylinder minus
 the particles, a porous solid. A fused operation fixes the composition at compile time, and is the faster where the
-composition is known then; a tape holds a composition built at run time, and lists the cloud's type among its
-primitives. Both live in the cloud's pool:
+composition is known then; a tape holds a composition built at run time, the cloud among its built-in primitive
+types. Both live in the cloud's pool:
 
 .. code-block:: c++
 
    const auto porous = Fused::Difference(cylinder, cloud);
 
-   using Porous = Tape<T, SphereCloudBVH<T>>;
+   using Porous = Tape<T>;
 
    const Porous porousTape(pool, Difference(Expr<T>(cylinder), Expr<T>(cloud)));
 

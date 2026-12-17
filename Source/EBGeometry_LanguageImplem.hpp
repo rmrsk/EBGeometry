@@ -52,8 +52,7 @@ inline constexpr const char* regionBVHUses =
 /**
  * @brief The language's built-in shapes and operations, by name: the shapes first, then the operations.
  * @details Every name here has its line in the Sphinx pages of shapes and operations and is used once in
- * Studio/Models/gallery, which the unit tests check; spheres is not in the gallery, whose tape (ebgstudio's) does not
- * list the cloud it makes.
+ * Studio/Models/gallery, which the unit tests check.
  * @return The names.
  */
 inline const std::vector<std::string>&
@@ -3977,8 +3976,7 @@ private:
   /**
    * @brief spheres(file): a cloud of spheres read from a file (Parser::readSpheres()), relative to the file the call is
    * in, read once per model.
-   * @details The cloud is a SphereCloudBVH<T> in the model's pool, a user primitive of the tape: a tape compiling the
-   * model lists it in its types.
+   * @details The cloud is a SphereCloudBVH<T> in the model's pool, a built-in primitive type of every tape.
    * @param[in] a_call The call.
    * @param[in] a_args The arguments.
    * @return The cloud, a plain shape with one surface, which a label names as a whole; its parts are its spheres,

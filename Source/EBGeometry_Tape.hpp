@@ -47,6 +47,7 @@
 #include "EBGeometry_PackedBVH.hpp"
 #include "EBGeometry_Pool.hpp"
 #include "EBGeometry_Ray.hpp"
+#include "EBGeometry_SphereCloudBVH.hpp"
 #include "EBGeometry_Subdomains.hpp"
 #include "EBGeometry_SurfaceRef.hpp"
 #include "EBGeometry_Vec.hpp"
@@ -588,6 +589,15 @@ template <class... Args>
 using UserTypesOf = typename Concat<std::conditional_t<IsFeature<Args>, TypeList<>, TypeList<Args>>...>::type;
 
 /**
+ * @brief Whether a type is in a TypeList.
+ * @details Internal helper; not part of the public API.
+ * @tparam P    Type.
+ * @tparam List TypeList.
+ */
+template <class P, class List>
+inline constexpr bool InList = IndexOf<P, List>::value < List::size;
+
+/**
  * @brief One pool array per primitive type, holding the type's stored form (CSGDetail::Stored).
  * @details Internal helper; not part of the public API. The empty store ends the recursion.
  * @tparam Ps Primitive types.
@@ -686,11 +696,14 @@ storeAt(PrimitiveStore<P, Ps...>& a_store) noexcept
 /**
  * @brief The tape's primitive types: twelve analytic shapes (PlaneSDF to PerlinSDF), the three mesh SDFs with the
  * default branching factor and SIMD width, the user's types (its template arguments that are not features), then
- * eighteen more analytic shapes (EllipsoidSDF to LatticeSDF).
+ * eighteen more analytic shapes (EllipsoidSDF to LatticeSDF), then the sphere cloud (SphereCloudBVH with the default
+ * branching factor and width) unless the user's types list it.
  * @details Internal helper; not part of the public API. The evaluator finds a primitive's type by testing the
  * types in this order, so a type further down costs a test more; on the host, every type from Tape::DispatchSplit
  * on is dispatched out of line. The user's types come before the last shapes, so that a tape of user types
  * (a BVH union, a mesh with another branching factor, a fused part) reaches them right after the first fifteen.
+ * The sphere cloud is built in last, after every other built-in type, so that no other type's place changes; a tape
+ * that lists it among its user types keeps it there, where it was before it was built in, and gets no second copy.
  * @tparam T            Floating-point precision.
  * @tparam UserPrimitives User primitive types and features.
  */
@@ -729,7 +742,10 @@ using Primitives =
                            VesicaSDF<T>,
                            ProfileSDF<T>,
                            HelixSDF<T>,
-                           LatticeSDF<T>>>::type;
+                           LatticeSDF<T>>,
+                  std::conditional_t<InList<SphereCloudBVH<T>, UserTypesOf<UserPrimitives...>>,
+                                     TypeList<>,
+                                     TypeList<SphereCloudBVH<T>>>>::type;
 
 /**
  * @brief Whether a tape's user primitive types are shapes of its precision.
@@ -782,9 +798,11 @@ struct Staging;
  *   const Tape<T> tape(pool, shape);
  *   const T d = tape.signedDistance(p);
  * @endcode
- * The analytic shapes and the mesh SDFs (FlatMeshSDF, and MeshSDF and TriMeshSDF with the default branching
- * factor and width) are built-in primitive types; any other shape type, such as a BVHUnion, a MeshSDF with
- * another branching factor, another Tape or a type of your own, is listed in UserPrimitives. A
+ * The analytic shapes, the mesh SDFs (FlatMeshSDF, and MeshSDF and TriMeshSDF with the default branching
+ * factor and width) and the sphere cloud (SphereCloudBVH with the default branching factor and width) are built-in
+ * primitive types; any other shape type, such as a BVHUnion, a MeshSDF with another branching factor, another Tape
+ * or a type of your own, is listed in UserPrimitives. Listing a sphere cloud as well is allowed, and places it
+ * among the user's types, where a tape tests for it sooner. A
  * pool-resident primitive must live in the tape's pool. The pool must outlive the tape and every copy and
  * view of it (see PoolHandle).
  *

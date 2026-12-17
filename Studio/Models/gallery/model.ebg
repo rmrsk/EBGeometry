@@ -56,6 +56,9 @@ mesh_ = mesh("octahedron.obj")
 # an operation of one shape moves each of them.
 meshes_ = meshes("octa*.obj")
 
+# A cloud of spheres read from a file, one per line (center, radius): one surface, whose parts are its spheres.
+spheres_ = spheres("spheres.csv")
+
 # ── Unbounded shapes, shown inside a cube ──────────────────────────────────────────────────────────────────────────
 
 cell = box((-1, -1, -1), (1, 1, 1))
@@ -171,6 +174,7 @@ object bvh_union(
   translate(blur_, (0 * spacing, 0, -7 * spacing)),
   translate(mollify_, (1 * spacing, 0, -7 * spacing)),
   translate(repeat_, (2 * spacing, 0, -7 * spacing)),
-  translate(label_, (3 * spacing, 0, -7 * spacing)))
+  translate(label_, (3 * spacing, 0, -7 * spacing)),
+  translate(spheres_, (4 * spacing, 0, -7 * spacing)))
 
 view { camera = (10.5, 26, 15), target = (10.5, 0, -10) }

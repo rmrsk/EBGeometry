@@ -25,7 +25,7 @@ using T     = EBGEOMETRY_PRECISION;
 using Vec3  = EBGeometry::Vec3T<T>;
 using Expr  = EBGeometry::Expr<T>;
 using Cloud = EBGeometry::SphereCloudBVH<T>;
-using Tape  = EBGeometry::Tape<T, Cloud>; // a sphere cloud is not built into the tape, so it is listed
+using Tape  = EBGeometry::Tape<T>; // a sphere cloud is built into every tape, as the meshes are
 
 // The function-try-block reports a mesh file that cannot be read, rather than letting the exception
 // terminate the program.

@@ -1380,11 +1380,7 @@ TEST_CASE("Language: every built-in shape and operation is used in the gallery m
     // Called in the gallery (as name(...), or a.name(...) for a method), and named in a table of the docs.
     const std::regex called("(^|[^A-Za-z0-9_])" + name + "\\(");
 
-    // Except spheres: its cloud is a user primitive of the tape, and the gallery is checked by ebgstudio, whose tape
-    // does not list it.
-    if (name != "spheres") {
-      CHECK(std::regex_search(gallery, called));
-    }
+    CHECK(std::regex_search(gallery, called));
 
     CHECK((shapes.find("``" + name + "``") != std::string::npos ||
            operations.find("``" + name + "``") != std::string::npos));
@@ -2214,8 +2210,7 @@ TEMPLATE_TEST_CASE("Language: a file of version 0 reads as version 1, and prints
   CHECK(Language::print(model).rfind("ebg 1\n", 0) == 0U);
 }
 
-TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a file, with one surface, in a tape that "
-                   "lists the cloud",
+TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a file, with one surface, in any tape",
                    "[Language][SphereCloudBVH]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -2251,12 +2246,12 @@ TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a fi
   // The distance is the smallest to any of the file's spheres, against each computed by hand.
   const std::vector<SphereCloud::Sphere<T>> spheres = Parser::readSpheres<T>(dataPath("spheres.csv"));
 
-  const Tape<T, TapeFeature::Weld, SphereCloudBVH<T>> tape(pool, model.object(), model.tapeOptions());
+  const Tape<T, TapeFeature::Weld> tape(pool, model.object(), model.tapeOptions());
 
   write(folder / "alone.ebg", "ebg 1\nobject spheres(\"data/bed.csv\")\n");
 
-  const auto                       cloud = Language::read<T>((folder / "alone.ebg").string(), pool);
-  const Tape<T, SphereCloudBVH<T>> alone(pool, cloud.object());
+  const auto    cloud = Language::read<T>((folder / "alone.ebg").string(), pool);
+  const Tape<T> alone(pool, cloud.object());
 
   // One surface, which a label names as a whole: its parts, the spheres, are numbered and have no names.
   size_t calls = 0;
@@ -2291,13 +2286,13 @@ TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a fi
 
   CHECK(tape.region(Vec3T<T>(T(20), T(0), T(0))) == 3U);
 
-  // A tape that does not list the cloud refuses the model.
-  REQUIRE(abortsWith(
-    [&] {
-      Pool          other(hostMemoryResource());
-      const Tape<T> plain(other, model.object());
-    },
-    "Tape: a shape's type is not one of the tape's primitive types"));
+  // The cloud is a built-in type of every tape: one that lists it as well answers the same.
+  const Tape<T, TapeFeature::Weld, SphereCloudBVH<T>> listed(pool, model.object(), model.tapeOptions());
+
+  for (const Vec3T<T>& p : {Vec3T<T>(T(0), T(0), T(0)), Vec3T<T>(T(2), T(1), T(0.5)), Vec3T<T>(T(21), T(0), T(0))}) {
+    CHECK(listed.signedDistance(p) == tape.signedDistance(p));
+    CHECK(listed.region(p) == tape.region(p));
+  }
 
   // A file that is not there, or not a file of spheres, is an error at the call.
   const auto error = [&](const std::string& a_text) {

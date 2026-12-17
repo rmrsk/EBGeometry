@@ -978,6 +978,57 @@ TEMPLATE_TEST_CASE("SphereCloudBVH: a tape holding a cloud evaluates it, traces 
   }
 }
 
+TEMPLATE_TEST_CASE("SphereCloudBVH: a plain tape holds a cloud without listing it, and answers as one that lists it",
+                   "[SphereCloudBVH][Tape]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T     = TestType;
+  using Vec3  = Vec3T<T>;
+  using Cloud = SphereCloudBVH<T>;
+
+  Pool pool(hostMemoryResource());
+
+  const std::vector<SphereCloud::Sphere<T>> spheres = makeSpheres<T>(300, 50u);
+  const Cloud                               cloud(pool, spheres);
+
+  const BoxSDF<T>    box(Vec3(T(-0.1), T(-0.1), T(-0.1)), Vec3(T(1.1), T(1.1), T(1.1)));
+  const SphereSDF<T> distant(Vec3(T(5), T(5), T(5)), T(0.5));
+
+  const auto shape = Union(Difference(Expr<T>(box), Expr<T>(cloud)), Expr<T>(distant));
+
+  // The cloud is a built-in type of every tape, last; a tape listing it keeps it among the user's types, once.
+  const Tape<T>        plain(pool, shape);
+  const Tape<T, Cloud> listed(pool, shape);
+
+  CHECK(Tape<T>::Primitives::size == Tape<T, Cloud>::Primitives::size);
+
+  for (const Vec3& point : makeQueries<T>(200, 51u)) {
+    const T want =
+      std::min(std::max(box.signedDistance(point), -bruteForceDistance(spheres, point)), distant.signedDistance(point));
+
+    CHECK_THAT(plain.signedDistance(point), withinAbsT<T>(want, tightMargin<T>()));
+    CHECK(plain.signedDistance(point) == listed.signedDistance(point));
+
+    const SurfaceRef a = plain.closestSurface(point);
+    const SurfaceRef b = listed.closestSurface(point);
+
+    CHECK(a.m_leaf == b.m_leaf);
+    CHECK(a.m_part == b.m_part);
+  }
+
+  for (const RayT<T>& ray : makeRays(spheres, 100, 52u)) {
+    const HitT<T> got  = firstHit(plain, ray, T(0), T(10));
+    const HitT<T> want = firstHit(listed, ray, T(0), T(10));
+
+    REQUIRE(got.hit() == want.hit());
+
+    if (want.hit()) {
+      CHECK(got.m_exact);
+      CHECK(got.m_t == want.m_t);
+    }
+  }
+}
+
 TEST_CASE("SphereCloudBVH: rejects a sphere it cannot build over, mismatched centers and radii, and a rebuild "
           "without room",
           "[SphereCloudBVH][death]")
