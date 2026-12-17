@@ -2770,7 +2770,7 @@ Tape<T, UserPrimitives...>::weldNearSurfaces(const TapeDetail::Clause& a_clause,
   const auto programs          = bvh.getPrimitives();
   const T    weld              = a_weld;
 
-  // The operands near their surfaces: those whose boxes lie within twice the weld length of the point.
+  // An operand's value at a point, as a plain value: one shape directly, any other through its sub-program.
   const auto value = [this, a_base, &a_location](const uint32_t a_program, const Vec3T<T>& a_x) noexcept -> T {
     if ((a_program & TapeDetail::LeafProgram) != 0U) {
       return this->template evaluateLeaf<T>(a_program & ~TapeDetail::LeafProgram, a_x, a_base, a_location);
@@ -2794,6 +2794,9 @@ Tape<T, UserPrimitives...>::weldNearSurfaces(const TapeDetail::Clause& a_clause,
     }
   };
 
+  // The operands near their surfaces: those whose boxes lie within twice the weld length of the point. They are
+  // evaluated again here rather than kept from the minimum's traversal, which prunes by the minimum and keeps no list:
+  // this runs only within twice the weld length of the surface, and the plain union's code stays as it is.
   const T reach = T(2) * weld;
 
   const auto bandPrune = [reach](const CSGOps::WeldBand<T>& /*a_band*/) noexcept -> T { return reach * reach; };
