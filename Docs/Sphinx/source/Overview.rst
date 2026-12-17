@@ -159,7 +159,7 @@ solid modeling, `nanoflann <https://github.com/jlblancoc/nanoflann>`__ for neigh
 `Embree <https://www.embree.org>`__ and `OptiX <https://developer.nvidia.com/rtx/ray-tracing/optix>`__ for ray tracing,
 and `CGAL <https://www.cgal.org>`__ for exact computational geometry. What it adds is the combination: every kind of
 geometry, composed freely, queried the same way on CPUs and GPUs, from one header.
-`EBGeometry-benchmarks <https://github.com/rmrsk/EBGeometry-benchmarks>`__ measures it beside several of them.
+`EBGeometry-benchmarks <https://github.com/EBGeometry/EBGeometry-benchmarks>`__ measures it beside several of them.
 
 EBGeometry was written for embedded-boundary codes; :ref:`Chap:Integrations` shows how to couple it to one. It is
 general-purpose.
