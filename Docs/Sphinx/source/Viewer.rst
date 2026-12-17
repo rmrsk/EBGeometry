@@ -20,6 +20,13 @@ The window opens with a camera fitted to the shape's box. Drag to orbit the came
 the wheel to zoom; 1, 2 and 3 look from the front, the side and the top, and R puts the camera, the light and
 what is picked back as the window opened.
 
+A drag orbits about the camera's target, unless a pivot is set: . sets it to the point of the surface under the
+cursor (over the background, back to the target), without moving the view, and the drag then turns the camera about
+it, marked by a small white square. A program can also have every drag orbit about the point of the surface it grabs
+(``setOrbitAboutGrab()``), which then becomes the pivot, and set the pivot itself with ``setPivot()`` and
+``resetPivot()``; the studio's camera panel offers both. Anything that places the camera (R, 1, 2, 3, a double-click, a zoom to a
+rectangle, the slice view) sets the pivot back to the target.
+
 While the camera moves, the window shows a quick preview: one ray per pixel and no shadows, at a resolution
 it adapts so that the preview stays fluid. Once the camera rests, it refines in the background, first at full
 resolution without shadows, then with the full settings. Moving the camera, or clicking, stops the
@@ -55,17 +62,21 @@ To look inside:
   see-through surfaces and the exploded view; the slice view shows the plane without it, and gives it back on leaving.
 * **Section plane.** X cuts the shape with a plane across x, then y, then z; Ctrl + X removes the cut, N
   keeps the other side, ghosts each side and shows both sides solid in turn, Shift + X sees through the cut
-  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it: Page Up and
-  the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
-  its normal). I draws lines of equal distance on the plane, spaced to the view. Shift + N shows a clean cutaway:
+  (or through the side N draws, or makes it opaque), and Page Up, Page Down and Ctrl + wheel move it (Ctrl + Shift +
+  wheel in fine steps): Page Up and the wheel rolled up away from the eye, into the scene, whichever side is kept (a plane seen edge-on moves along
+  its normal). The steps follow the zoom: a fraction of the view's height, or of the shape's size when the view is
+  larger, so that zoomed in on a detail of a large shape the plane moves within what is seen. I draws lines of equal
+  distance on the plane, spaced to the view. Shift + N shows a clean cutaway:
   only the opaque cut face, filled by what it cuts.
 * **Slice view.** Z shows only the section plane, flat on screen and seen square from the removed side, like a CT
   scan: opaque everywhere in the shape's box, a view of regions filled by material, with the contours, so that nothing
-  behind it shows. The wheel or Up and Down move the plane through the object (Shift + Up, Down in fine steps), and a
+  behind it shows. The wheel or Up and Down move the plane through the object (Shift + Up, Down in fine steps, all
+  following the zoom, + and - included), and a
   drag (or a middle drag) pans.
 * **Exploded view.** For a view of regions, Ctrl + E moves the regions apart from the middle, as in an assembly
   drawing, each by the distance of its box's center from the middle times a factor (0.5 at first), so that nested and
-  touching parts are seen apart. Ctrl + Shift + wheel, or Ctrl + + and Ctrl + -, set the factor, which the status line
+  touching parts are seen apart. Ctrl + Shift + wheel (with no section plane, which takes it for its fine steps), or
+  Ctrl + + and Ctrl + -, set the factor, which the status line
   shows and the panel can type. The regions are still picked and grouped as they are where they belong. Its frames
   are marched, so slower than the regions' own.
 * **Other views.** M cycles the views: shaded, x-ray, and the costs of finding hits and of finding crossings
@@ -89,8 +100,9 @@ The keys
    * - 1, 2, 3; O; R
      - Look from the front, the side, the top (pressed again: from the back, the other side, the bottom); switch
        between perspective and orthographic; reset the camera, the light and the picked surfaces.
-   * - +, -; double-click
-     - A narrower or wider field of view; center the camera on the point under the cursor.
+   * - +, -; double-click; .
+     - A narrower or wider field of view; center the camera on the point under the cursor; orbit about the point
+       under the cursor from now on, the view kept (over the background: about the target again).
    * - Home, End; Shift + Home, End; Alt + wheel; Ctrl + Home, End
      - The near clip: push it away from the eye, or bring it back, by a twentieth of the camera's distance to its
        target a step; the same by a hundredth; by a fiftieth a wheel step (rolled up pushes it away, as the wheel
@@ -136,8 +148,8 @@ The keys
        the material of each region, and nothing outside the visible regions), with its contour: no sheet, no lines
        of equal distance. Shift + N again goes
        back to the settings before it.
-   * - Ctrl + wheel; Page Up, Page Down
-     - Move the section plane away from the eye (rolled up, Page Up) or back towards it, in fine steps; in coarse
+   * - Ctrl + wheel, Page Up, Page Down; Ctrl + Shift + wheel
+     - Move the section plane away from the eye (rolled up, Page Up) or back towards it, in coarse steps; in fine
        ones.
    * - U
      - The axis planes through the origin, drawn over the image: all three, the one facing the camera most, or

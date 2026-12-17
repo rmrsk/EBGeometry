@@ -522,6 +522,12 @@ keyOf(const SDL_Keysym& a_key, Key& a_out) noexcept
 
     return true;
   }
+  case SDLK_PERIOD:
+  case SDLK_KP_PERIOD: {
+    a_out = Key::Period;
+
+    return true;
+  }
   default: {
     return false;
   }
