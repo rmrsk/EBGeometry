@@ -1181,7 +1181,7 @@ struct WeldBand
 template <class T>
 [[nodiscard]] EBGEOMETRY_HOST_DEVICE
 inline WeldBand<T>
-weldBand() noexcept
+emptyWeldBand() noexcept
 {
   WeldBand<T> band;
 

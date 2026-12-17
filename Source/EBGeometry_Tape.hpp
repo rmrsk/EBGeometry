@@ -2645,12 +2645,12 @@ private:
   EBGEOMETRY_HOST_NOINLINE
   EBGEOMETRY_DEVICE_NOINLINE
   T
-  weldBand(const CSGOps::WeldBand<T>& a_band,
-           const Vec3T<T>&            a_point,
-           T                          a_minimum,
-           T                          a_weld,
-           const void*                a_base,
-           const PoolLocation&        a_location) const noexcept;
+  weldPairs(const CSGOps::WeldBand<T>& a_band,
+            const Vec3T<T>&            a_point,
+            T                          a_minimum,
+            T                          a_weld,
+            const void*                a_base,
+            const PoolLocation&        a_location) const noexcept;
 
   /**
    * @brief Reserve the staged arrays in a pool and attach to it.

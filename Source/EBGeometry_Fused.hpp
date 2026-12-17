@@ -732,7 +732,7 @@ private:
       return minimum;
     }
 
-    CSGOps::WeldBand<T> band = CSGOps::weldBand<T>();
+    CSGOps::WeldBand<T> band = CSGOps::emptyWeldBand<T>();
 
     for (size_t i = 0; i < sizeof...(Is); i++) {
       CSGOps::weldBandInsert(band, values[i], static_cast<uint32_t>(i), m_weld);

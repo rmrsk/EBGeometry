@@ -625,7 +625,9 @@ SmoothUnion(const std::vector<A>& a_operands, const ExprPrecision<A> a_smooth, c
  * narrower than a_weld for it to close too. Only the union's own operands are welded to each other; an operand that is
  * a plain union (built without Accelerate::BVH) counts as its operands. The value differs from the plain union's only
  * within twice a_weld of two operands' surfaces, and by at most twice a_weld; it is a distance bound away from there,
- * and inside a closed gap a small negative value (about minus a_weld), not the depth. A Tape evaluates every operand
+ * and inside a closed gap a small negative value (about minus a_weld), not the depth. At one point at most
+ * CSGOps::WeldMembers operands are welded, those nearest to their surfaces. Tape::closestLeaf() names the operand the
+ * plain minimum comes from, inside a closed gap too, where that operand's face is no longer a surface. A Tape evaluates every operand
  * as a sub-program of its own (one level of call depth, see Tape::MaxCallDepth); a ray marches it.
  * @tparam A Shape or Expr type.
  * @tparam B Shape or Expr type of the same precision.

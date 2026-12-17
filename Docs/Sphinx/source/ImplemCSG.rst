@@ -287,7 +287,10 @@ overflow however far the inputs are from zero.
 `WeldedUnion() <doxygen/html/namespaceEBGeometry.html#ad1eeb1c5adaa72b41d5f955470713941>`__ (and ``Fused::WeldedUnion()``) welds the parts of one
 solid across gaps and contacts narrower than the weld length :math:`\epsilon` (see :ref:`Chap:ConstructiveSolidGeometry`). The value
 differs from the plain union's only within :math:`2\epsilon` of two operands' surfaces, by at most
-:math:`2\epsilon`; inside a closed gap it is a small negative value, about :math:`-\epsilon`, not the depth. An
+:math:`2\epsilon`; inside a closed gap it is a small negative value, about :math:`-\epsilon`, not the depth. At one
+point, at most the eight operands nearest to their surfaces are welded, which covers a corner shared by eight blocks.
+The deciding leaf (``closestLeaf()``) is the operand the plain minimum comes from, inside a closed gap too, where its
+face is no longer a surface. An
 operand that is a plain union built without ``Accelerate::BVH`` counts as its operands, so that the parts of a union
 written in pieces are all welded to each other; a ``Fused::WeldedUnion`` welds only its own operands. With
 ``Accelerate::BVH`` a tape finds the operands near a point through a BVH, as for a plain union; without it, it

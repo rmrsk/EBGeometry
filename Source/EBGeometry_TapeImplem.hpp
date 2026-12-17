@@ -2779,7 +2779,7 @@ Tape<T, UserPrimitives...>::weldNearSurfaces(const TapeDetail::Clause& a_clause,
     return this->template evaluate<D - 1, T>(a_program, a_x, a_base, a_location);
   };
 
-  CSGOps::WeldBand<T> band = CSGOps::weldBand<T>();
+  CSGOps::WeldBand<T> band = CSGOps::emptyWeldBand<T>();
 
   for (uint32_t i = 0; i < unboundedPrograms.size(); i++) {
     CSGOps::weldBandInsert(band, value(unboundedPrograms[i], a_point), unboundedPrograms[i], weld);
@@ -2800,7 +2800,7 @@ Tape<T, UserPrimitives...>::weldNearSurfaces(const TapeDetail::Clause& a_clause,
 
   bvh.traverse(BVH::PointQuery<T>{a_point}, band, bandLeaf, bandPrune);
 
-  return this->template weldBand<D>(band, a_point, a_minimum, weld, a_base, a_location);
+  return this->template weldPairs<D>(band, a_point, a_minimum, weld, a_base, a_location);
 }
 
 template <class T, class... UserPrimitives>
@@ -2809,12 +2809,12 @@ EBGEOMETRY_HOST_DEVICE
 EBGEOMETRY_HOST_NOINLINE
 EBGEOMETRY_DEVICE_NOINLINE
 T
-Tape<T, UserPrimitives...>::weldBand(const CSGOps::WeldBand<T>& a_band,
-                                     const Vec3T<T>&            a_point,
-                                     const T                    a_minimum,
-                                     const T                    a_weld,
-                                     const void*                a_base,
-                                     const PoolLocation&        a_location) const noexcept
+Tape<T, UserPrimitives...>::weldPairs(const CSGOps::WeldBand<T>& a_band,
+                                      const Vec3T<T>&            a_point,
+                                      const T                    a_minimum,
+                                      const T                    a_weld,
+                                      const void*                a_base,
+                                      const PoolLocation&        a_location) const noexcept
 {
   const auto value = [this, a_base, &a_location](const uint32_t a_program, const Vec3T<T>& a_x) noexcept -> T {
     if ((a_program & TapeDetail::LeafProgram) != 0U) {
