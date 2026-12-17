@@ -20,8 +20,9 @@ Download the package for your system from the newest release,
    ebgstudio Models/nozzle/flow.ebg              a nozzle turned on a lathe, bolted down, with water flowing through it
    ebgstudio Models/gallery/model.ebg            every shape and operation of the language, once each
 
-On Windows, ``ebgstudio.exe`` started from Explorer opens empty, and File > Open opens a model; if Windows stops it
-because it is not signed, see :ref:`Sec:StudioDownloading`. The package runs on the CPU; a build for a GPU is made
+On Windows, ``ebgstudio.exe`` started from Explorer opens empty, and File > Open opens a model. The program is not
+signed, so SmartScreen may stop it ("Windows protected your PC"): *More info*, then *Run anyway*, starts it (see
+:ref:`Sec:StudioDownloading`). The package runs on the CPU; a build for a GPU is made
 from source (see :ref:`Sec:StudioBuilding`).
 
 .. figure:: _static/studio_cooling_block.jpg
