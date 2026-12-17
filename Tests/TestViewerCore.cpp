@@ -619,7 +619,7 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits about the pivot, which . and a grabbin
   viewer.key(Render::Key::Period, Render::Modifiers());
 
   REQUIRE(viewer.pivoted());
-  CHECK_THAT(viewer.pivot().length(), withinAbsT<T>(T(1), T(1e-2)));
+  CHECK_THAT(viewer.pivot().length(), withinAbsT<T>(T(1), 1e-2));
   CHECK(viewer.camera().m_target == start.m_target);
   CHECK(viewer.camera().m_yaw == start.m_yaw);
 
@@ -646,7 +646,7 @@ TEMPLATE_TEST_CASE("Viewer: a drag orbits about the pivot, which . and a grabbin
   viewer.pointerUp(52, 30, Render::Button::Left, Render::Modifiers());
 
   REQUIRE(viewer.pivoted());
-  CHECK_THAT(viewer.pivot().length(), withinAbsT<T>(T(1), T(1e-2)));
+  CHECK_THAT(viewer.pivot().length(), withinAbsT<T>(T(1), 1e-2));
 
   float gx = 0.0F;
   float gy = 0.0F;
