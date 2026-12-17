@@ -581,6 +581,24 @@ passed on its own base merges without waiting for the others, and without rebasi
 branches are the maintainer's. It asks whether the branch's worktree should be removed (and removes it only
 with explicit permission), and may ask whether to act on follow-ups.
 
+## Releases
+
+Not every pull request is released. The criteria, the versioning and the steps are in `ContributionGuidelines.rst`
+("Releases"); the rules:
+- **Claude proposes, the maintainer decides.** After a merge, Claude weighs the changes since the last tag
+  (`git log $(git describe --tags --abbrev=0)..origin/main`) against the criteria and, when one is met, proposes a
+  release with its version and why: a fix of a wrong result or a crash (patch, soon), a change `ebgstudio`'s users
+  see, or a few library features gathered (minor). Docs, CI, tests, probes and internals alone never call for one.
+- **Semantic versioning**, against the public C++ API and the `.ebg` files that already read: MAJOR for a break of
+  either, MINOR for features, PATCH for fixes. A breaking change is named as such in its pull request's
+  *Side-effects*, so that the release can be versioned from the pull requests.
+- **Tagging and publishing are outward actions**: Claude tags, or publishes a draft, only when the maintainer asks
+  for that release. The version is set in `CMakeLists.txt` by a pull request of its own (the release workflow
+  refuses a tag that does not match); the tag goes on that pull request's merge commit, on a green `main`.
+- **The notes** are drafted by Claude from the pull requests merged since the last tag (`gh pr list --state merged
+  --search "merged:>DATE"`), grouped as *Breaking*, *New*, *Fixed* and *ebgstudio*, and put on the draft release
+  (`gh release edit vX.Y.Z --notes-file ...`) for the maintainer to edit before publishing. No changelog file is kept.
+
 ## A few non-obvious things worth knowing
 
 - **Precision is a compile-time parameter, not a runtime one.** Nearly everything is templated on

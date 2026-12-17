@@ -288,6 +288,8 @@ Dependency graph
 ``Formatting``, ``Codespell``, ``Reuse``, and ``Doxygen-check`` themselves have no
 dependencies and run first, in parallel; every other job depends on all four of them.
 
+.. _Sec:ReleaseBuilds:
+
 Release builds of ebgstudio
 -----------------------------
 

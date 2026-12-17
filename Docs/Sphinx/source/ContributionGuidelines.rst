@@ -56,6 +56,45 @@ that carry the risk, what was verified and how, and what was not (a configuratio
 GPU). Before it is marked ready for review, record the performance receipt on the finished code (see
 :ref:`Chap:PerformanceTesting`) and summarize its verdicts in *Performance*.
 
+.. _Sec:Releases:
+
+Releases
+--------
+
+A release is a tag ``vX.Y.Z`` on ``main``, from which the release workflow builds the ``ebgstudio`` packages for
+Linux and Windows (:ref:`Sec:ReleaseBuilds`). Releases are not made for every pull request: after each merge, the
+changes since the last tag are weighed against these criteria, and the maintainer decides.
+
+* **A fix of a wrong result or a crash** in the library or in ``ebgstudio``: a patch release, soon after the fix
+  merges.
+* **A change that ``ebgstudio``'s users see** (a new tool, a changed behavior in the window, a model that now reads):
+  a release, since the packages are how most of them get the studio.
+* **New features of the library** (a shape, a query, an operation, a new device path): a minor release once a few
+  have gathered, or sooner when one is waited for.
+* **Never on their own:** changes to the documentation, CI, tests, performance probes or internals that leave the
+  library's behavior and the studio as they were.
+
+The version follows semantic versioning, read against the public C++ API (what the Doxygen reference documents)
+and against the ``.ebg`` files that already read:
+
+* **MAJOR** for a breaking change: a public class or function removed, renamed or changed so that code calling it
+  no longer compiles or computes something else, or an ``.ebg`` file that read before no longer reads, or reads
+  differently. The ``.ebg`` language keeps its own version (``ebg 1``); a change to it that breaks files is also a
+  new language version.
+* **MINOR** for new features that leave existing code and files working.
+* **PATCH** for fixes only.
+
+The steps:
+
+#. CI on ``main`` passes; a red ``main`` is not released.
+#. A pull request sets the new version in ``CMakeLists.txt`` (``project(EBGeometry VERSION X.Y.Z)``), and nothing
+   else; once it merges, the tag ``vX.Y.Z`` goes on its merge commit. The release workflow refuses a tag that does
+   not name the declared version.
+#. The workflow drafts the release with the packages and their checksums. Its notes are written from the pull
+   requests merged since the last tag, grouped as *Breaking*, *New*, *Fixed* and *ebgstudio*, each line naming its
+   pull request.
+#. The maintainer starts the window from each package and publishes the draft.
+
 Code style
 ------------
 
