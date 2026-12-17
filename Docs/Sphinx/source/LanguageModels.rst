@@ -157,7 +157,8 @@ sets it as a length, in the model's units, for the whole object: gaps between fa
 narrower than it are closed, so it is set above how far apart parts meant to touch are, and below any real gap
 between parts that must stay open. It is set once, on one overlay of the object. A program welds the model's
 regions only if it compiles the model into a tape that welds (``TapeFeature::Weld``, with ``model.tapeOptions()``,
-see :ref:`Chap:ImplemLanguage`); ebgstudio does.
+see :ref:`Chap:ImplemLanguage`); ebgstudio does. Parts of one region are welded into one solid by a welded union
+instead, ``union(..., weld = ...)`` (see :ref:`Chap:LanguageOperations`), which needs no such tape.
 
 .. code-block:: text
 

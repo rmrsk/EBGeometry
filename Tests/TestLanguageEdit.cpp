@@ -170,7 +170,7 @@ TEMPLATE_TEST_CASE("LanguageEdit: an argument of the call making a node, given, 
   CHECK(box->m_builtin == "box");
   CHECK(box->m_values == std::vector<std::string>{"(0, 0, 0)", "(1, 1, 1)"});
   CHECK(blur->m_values == std::vector<std::string>{"sphere((5, 0, 0), 1)", "0.1", ""});
-  CHECK(Language::argumentsOf(model, 0)->m_values == std::vector<std::string>{""});
+  CHECK(Language::argumentsOf(model, 0)->m_values == std::vector<std::string>{"", ""});
 
   // Not taken by the call nor below it.
   CHECK_FALSE(Language::setArgument(model, moved, "radius", "1").has_value());
@@ -181,6 +181,12 @@ TEMPLATE_TEST_CASE("LanguageEdit: an argument of the call making a node, given, 
   REQUIRE(alpha.has_value());
   CHECK_THAT(appliedAndRead<T>(text, {*alpha}),
              Catch::Matchers::ContainsSubstring("blur(sphere((5, 0, 0), 1), 0.1, alpha = 0.5)"));
+
+  // A union welded: the weld added by its key, and the model still reads.
+  const auto weld = Language::setArgument(model, 0, "weld", "0.001");
+
+  REQUIRE(weld.has_value());
+  CHECK_THAT(appliedAndRead<T>(text, {*weld}), Catch::Matchers::ContainsSubstring("0.1), weld = 0.001)"));
 }
 
 TEMPLATE_TEST_CASE("LanguageEdit: a named value's argument changes where it is defined",

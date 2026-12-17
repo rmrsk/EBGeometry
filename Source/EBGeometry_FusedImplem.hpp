@@ -164,6 +164,22 @@ requireSmoothingLength(const char* a_who, const T a_smooth)
 }
 
 /**
+ * @brief Check that a weld length is positive and finite.
+ * @tparam T Floating-point precision.
+ * @param[in] a_weld The weld length.
+ */
+template <class T>
+EBGEOMETRY_HOST
+inline void
+requireWeldLength(const T a_weld)
+{
+  EBGEOMETRY_REQUIRE(
+    std::isfinite(a_weld) && a_weld > T(0),
+    "Fused::WeldedUnion: the weld length must be positive and finite (%g); a plain Union welds nothing",
+    double(a_weld));
+}
+
+/**
  * @brief Whether a type is an affine map's node (Node<AffineOp<T>, C>).
  * @tparam N The type.
  */
@@ -420,6 +436,34 @@ SmoothUnion(const OperandList<Cs...>&                                     a_oper
                                 SmoothCombineOp<T, true>{a_smooth, a_blend == BlendKind::Exponential},
                                 a_operands,
                                 std::index_sequence_for<Cs...>{});
+  }
+}
+
+template <class A, class B>
+inline Node<WeldedUnionOp<ShapePrecision<A>>, A, B>
+WeldedUnion(const A& a_first, const B& a_second, const ShapePrecision<A> a_weld)
+{
+  using T = ShapePrecision<A>;
+
+  Detail::requireWeldLength(a_weld);
+
+  return Detail::make("Fused::WeldedUnion", WeldedUnionOp<T>{a_weld}, a_first, a_second);
+}
+
+template <class... Cs>
+inline auto
+WeldedUnion(const OperandList<Cs...>& a_operands, const ShapePrecision<typename Detail::TypeAt<0, Cs...>::type> a_weld)
+{
+  using T = ShapePrecision<typename Detail::TypeAt<0, Cs...>::type>;
+
+  Detail::requireWeldLength(a_weld);
+
+  if constexpr (sizeof...(Cs) == 1) {
+    return Detail::get<0>(a_operands.m_items);
+  }
+  else {
+    return Detail::makeFromList(
+      "Fused::WeldedUnion", WeldedUnionOp<T>{a_weld}, a_operands, std::index_sequence_for<Cs...>{});
   }
 }
 

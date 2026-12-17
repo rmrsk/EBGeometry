@@ -141,6 +141,8 @@ TEMPLATE_TEST_CASE("Language: every shape and operation gives the expression the
   const std::vector<std::pair<std::string, Expr<T>>> operations{
     {"union(a, b)", Union(std::vector<Expr<T>>{a, b})},
     {"bvh_union(a, b)", Union(std::vector<Expr<T>>{a, b}, Accelerate::BVH)},
+    {"union(a, b, weld = 0.05)", WeldedUnion(std::vector<Expr<T>>{a, b}, T(0.05))},
+    {"a.bvh_union(b, weld = 0.05)", WeldedUnion(std::vector<Expr<T>>{a, b}, T(0.05), Accelerate::BVH)},
     {"smooth_union(a, b, smooth = 0.1)", SmoothUnion(std::vector<Expr<T>>{a, b}, T(0.1))},
     {"a.smooth_union(b, smooth = 0.1, blend = \"exponential\", bvh = true)",
      SmoothUnion(std::vector<Expr<T>>{a, b}, T(0.1), BlendKind::Exponential, Accelerate::BVH)},
@@ -492,6 +494,16 @@ object intersection(overlay {
   const Language::Syntax::Node& radius = spans.sources()[0].m_statements[1].m_expr.m_children[1];
 
   CHECK(radius.m_span.m_end - radius.m_span.m_begin == 1U);
+
+  // A weld length is positive, and only a union has one.
+  CHECK_THAT(firstError<T>("ebg 1\nobject union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1), weld = 0)\n").m_message,
+             Catch::Matchers::ContainsSubstring("union: weld is a length greater than 0"));
+  CHECK_THAT(
+    firstError<T>("ebg 1\nobject bvh_union(sphere((0, 0, 0), 1), sphere((2, 0, 0), 1), weld = -1)\n").m_message,
+    Catch::Matchers::ContainsSubstring("bvh_union: weld is a length greater than 0"));
+  CHECK_THAT(
+    firstError<T>("ebg 1\nobject intersection(sphere((0, 0, 0), 1), sphere((1, 0, 0), 1), weld = 1)\n").m_message,
+    Catch::Matchers::ContainsSubstring("intersection has no argument 'weld'"));
 
   // Numbers too large to be what they count.
   CHECK_THAT(firstError<T>("ebg 4294967296\n").m_message, Catch::Matchers::ContainsSubstring("is unknown"));

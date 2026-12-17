@@ -880,6 +880,8 @@ TEMPLATE_TEST_CASE("Tape: device evaluation matches the host for every operation
                                                 Offset(Intersection(sphere, box), T(0.1))},
                            Accelerate::BVH));
   exprs.emplace_back("smooth union through a BVH", SmoothUnion(primitives, T(0.3), Accelerate::BVH));
+  exprs.emplace_back("welded union", WeldedUnion(box, Translate(box, Vec3(T(1.5), T(0), T(0))), T(0.1)));
+  exprs.emplace_back("welded union through a BVH", WeldedUnion(primitives, T(0.1), Accelerate::BVH));
   exprs.emplace_back("intersection", Intersection(sphere, box));
   exprs.emplace_back("smooth intersection", SmoothIntersection(sphere, torus, T(0.2)));
   exprs.emplace_back("exponential smooth intersection",
@@ -1144,4 +1146,204 @@ TEMPLATE_TEST_CASE("Tape: a tape built directly in managed memory evaluates on t
 
   requireSameResults(evaluateOnDevice<T>(TapeQuery<T, Tape<T, Octahedron<T>>>{view}, points),
                      evaluateOnHost<T>(TapeQuery<T, Tape<T, Octahedron<T>>>{tape}, points));
+}
+
+namespace {
+
+// Two unit blocks side by side along x, the second a gap g to the right of the first: [-1, 0] and [g, 1 + g] in x,
+// [0, 1] in y and z.
+template <class T>
+std::vector<Expr<T>>
+blockPair(const T a_gap, const Vec3T<T>& a_shift = Vec3T<T>::zeros())
+{
+  return {BoxSDF<T>(Vec3T<T>(T(-1), T(0), T(0)) + a_shift, Vec3T<T>(T(0), T(1), T(1)) + a_shift),
+          BoxSDF<T>(Vec3T<T>(a_gap, T(0), T(0)) + a_shift, Vec3T<T>(T(1) + a_gap, T(1), T(1)) + a_shift)};
+}
+
+} // namespace
+
+TEMPLATE_TEST_CASE("Tape: a welded union leaves no zero at a flush contact and closes a gap narrower than the weld",
+                   "[Tape][WeldedUnion]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  Pool pool(hostMemoryResource());
+
+  const T weld = T(0.01);
+
+  // Exact flush contact: the plain union is zero on the shared face; the welded one is minus the weld length there
+  // (the closed form of a contact between faces that face each other), with or without a BVH.
+  for (const Accelerate accelerate : {Accelerate::None, Accelerate::BVH}) {
+    const Tape<T> plain(pool, Union(blockPair<T>(T(0)), accelerate));
+    const Tape<T> welded(pool, WeldedUnion(blockPair<T>(T(0)), weld, accelerate));
+
+    const Vec3 contact(T(0), T(0.5), T(0.5));
+
+    REQUIRE(plain.signedDistance(contact) == T(0));
+    REQUIRE_THAT(welded.signedDistance(contact), withinAbsT(-weld, tightMargin<T>()));
+
+    // Every point across the contact is inside.
+    for (int i = -10; i <= 10; i++) {
+      const Vec3 p(T(i) * T(0.1) * weld, T(0.5), T(0.5));
+
+      REQUIRE(welded.signedDistance(p) < T(0));
+    }
+
+    // Faces side by side in one plane are not welded: just above the blocks' top, over the contact, the value is the
+    // plain union's (no bead along the seam).
+    const Vec3 above(T(0), T(1) + T(0.25) * weld, T(0.5));
+
+    REQUIRE(welded.signedDistance(above) == plain.signedDistance(above));
+    REQUIRE(welded.signedDistance(above) > T(0));
+  }
+
+  // A gap narrower than the weld: closed across its whole width, to g - eps at its middle.
+  {
+    const T       gap = T(0.5) * weld;
+    const Tape<T> welded(pool, WeldedUnion(blockPair<T>(gap), weld, Accelerate::BVH));
+    const Tape<T> plain(pool, Union(blockPair<T>(gap)));
+
+    REQUIRE(plain.signedDistance(Vec3(T(0.5) * gap, T(0.5), T(0.5))) > T(0));
+    REQUIRE_THAT(welded.signedDistance(Vec3(T(0.5) * gap, T(0.5), T(0.5))), withinAbsT(gap - weld, tightMargin<T>()));
+
+    for (int i = 0; i <= 10; i++) {
+      REQUIRE(welded.signedDistance(Vec3(T(i) * T(0.1) * gap, T(0.5), T(0.5))) < T(0));
+    }
+  }
+
+  // A gap wider than the weld stays open: its walls are still the surface, and the gap is outside. Wider than twice
+  // the weld, the value is the plain union's.
+  {
+    const T       gap = T(1.5) * weld;
+    const Tape<T> welded(pool, WeldedUnion(blockPair<T>(gap), weld));
+
+    REQUIRE(welded.signedDistance(Vec3(T(0.5) * gap, T(0.5), T(0.5))) > T(0));
+    REQUIRE_THAT(welded.signedDistance(Vec3(T(0), T(0.5), T(0.5))), withinAbsT(T(0), tightMargin<T>()));
+  }
+  {
+    const T       gap = T(3) * weld;
+    const Tape<T> welded(pool, WeldedUnion(blockPair<T>(gap), weld));
+    const Tape<T> plain(pool, Union(blockPair<T>(gap)));
+
+    for (int i = -20; i <= 20; i++) {
+      const Vec3 p(T(i) * T(0.1) * gap, T(0.5), T(0.5));
+
+      REQUIRE(welded.signedDistance(p) == plain.signedDistance(p));
+    }
+  }
+
+  // Away from the weld band, every value is the plain union's.
+  {
+    const Tape<T> welded(pool, WeldedUnion(blockPair<T>(T(0)), weld, Accelerate::BVH));
+    const Tape<T> plain(pool, Union(blockPair<T>(T(0))));
+
+    for (int i = -6; i <= 6; i++) {
+      for (int j = -3; j <= 4; j++) {
+        const Vec3 p(T(0.37) * T(i), T(0.29) * T(j), T(0.55));
+
+        if (std::abs(plain.signedDistance(p)) >= T(2) * weld) {
+          REQUIRE(welded.signedDistance(p) == plain.signedDistance(p));
+        }
+      }
+    }
+  }
+}
+
+TEMPLATE_TEST_CASE("Tape: a welded union welds every pair near a point, through nested plain unions, far from the "
+                   "origin too",
+                   "[Tape][WeldedUnion]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  Pool pool(hostMemoryResource());
+
+  const T weld = T(0.01);
+  const T gap  = T(0.5) * weld;
+
+  // A third block under the gap between two others, flush with both: the gap is closed down to it, although near the
+  // bottom of the gap the third block is nearer than one of the two.
+  std::vector<Expr<T>> blocks = blockPair<T>(gap);
+
+  blocks.emplace_back(BoxSDF<T>(Vec3(T(-1), T(-1), T(0)), Vec3(T(1) + gap, T(0), T(1))));
+
+  for (const Accelerate accelerate : {Accelerate::None, Accelerate::BVH}) {
+    const Tape<T> welded(pool, WeldedUnion(blocks, weld, accelerate));
+
+    for (int i = 0; i <= 10; i++) {
+      REQUIRE(welded.signedDistance(Vec3(T(0.5) * gap, T(0.1) * T(i) * weld, T(0.5))) < T(0));
+    }
+  }
+
+  // A plain union operand counts as its operands: the gap between its two blocks is closed too.
+  {
+    const Tape<T> nested(pool, WeldedUnion(Union(blocks[0], blocks[1]), blocks[2], weld));
+    const Tape<T> flat(pool, WeldedUnion(blocks, weld));
+
+    for (int i = 0; i <= 10; i++) {
+      const Vec3 p(T(0.5) * gap, T(0.1) * T(i), T(0.5));
+
+      REQUIRE(nested.signedDistance(p) < T(0));
+      REQUIRE(nested.signedDistance(p) == flat.signedDistance(p));
+    }
+  }
+
+  // closestLeaf() in a closed gap names one of the blocks.
+  {
+    const Tape<T> welded(pool, WeldedUnion(blockPair<T>(gap), weld));
+
+    const LeafRef<T> leaf = welded.closestLeaf(Vec3(T(0.25) * gap, T(0.5), T(0.5)));
+
+    REQUIRE(leaf.m_leaf == 0U);
+  }
+
+  // Far from the origin, where the differencing step is set by the rounding of the coordinates.
+  {
+    const Vec3    shift(T(500), T(500), T(500));
+    const Tape<T> welded(pool, WeldedUnion(blockPair<T>(T(0), shift), weld));
+
+    for (int i = -5; i <= 5; i++) {
+      REQUIRE(welded.signedDistance(shift + Vec3(T(i) * T(0.1) * weld, T(0.5), T(0.5))) < T(0));
+    }
+  }
+}
+
+TEMPLATE_TEST_CASE("WeldedUnion: the box, the distance quality, one operand, and a weld length that is not positive",
+                   "[Tape][WeldedUnion]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const T weld = T(0.01);
+
+  const Expr<T> welded = WeldedUnion(blockPair<T>(T(0)), weld);
+
+  // The union's box, grown by twice the weld length.
+  REQUIRE(welded.computeBoundingVolume().getLowCorner()[0] == T(-1) - T(2) * weld);
+  REQUIRE(welded.computeBoundingVolume().getHighCorner()[1] == T(1) + T(2) * weld);
+  REQUIRE(welded.getDistanceQuality() == DistanceQuality::Bound);
+
+  // One operand is that operand.
+  const SphereSDF<T> ball(Vec3::zeros(), T(1));
+
+  REQUIRE(WeldedUnion(std::vector<Expr<T>>{ball}, weld).getDistanceQuality() == DistanceQuality::Exact);
+
+  REQUIRE(abortsWith(
+    [] {
+      const auto e = WeldedUnion(blockPair<T>(T(0)), T(0));
+
+      (void)e;
+    },
+    "WeldedUnion: the weld length must be positive and finite"));
+  REQUIRE(abortsWith(
+    [] {
+      const auto e = Fused::WeldedUnion(SphereSDF<T>(Vec3::zeros(), T(1)), SphereSDF<T>(Vec3::ones(), T(1)), T(-1));
+
+      (void)e;
+    },
+    "Fused::WeldedUnion: the weld length must be positive and finite"));
 }

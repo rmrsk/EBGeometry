@@ -263,6 +263,9 @@ The operations, described mathematically in :ref:`Chap:ConstructiveSolidGeometry
      - A smooth minimum or maximum of the two extreme values, with smoothing length :math:`s` and a
        ``BlendKind`` (``Polynomial`` or ``Exponential``); a smooth difference is the smooth
        intersection of :math:`a` with the complement of each :math:`b_i`
+   * - ``WeldedUnion(a, b, eps)``, ``WeldedUnion(list, eps)``
+     - :math:`\min_i a_i(\mathbf{x})`, lowered where two operands face each other across a gap or a contact
+       narrower than :math:`\epsilon`, so that the points between them are inside (see below)
    * - ``SurfaceLabel(a, name)``
      - :math:`a(\mathbf{x})`, unchanged: names the object, and every leaf below it gets the label unless a
        part of it has its own; labeling an object again, through moves too, replaces its label (see
@@ -281,6 +284,23 @@ function objects, callable on a GPU, with ready-made instances ``SmoothMin<T>``,
 ``ExpMin<T>`` and ``ExpMax<T>``. ``ExpMin`` and ``ExpMax`` are evaluated in a form that cannot
 overflow however far the inputs are from zero.
 
+`WeldedUnion() <doxygen/html/namespaceEBGeometry.html>`__ (and ``Fused::WeldedUnion()``) welds the parts of one
+solid across gaps and contacts narrower than the weld length :math:`\epsilon` (see :ref:`Chap:ConstructiveSolidGeometry`). The value
+differs from the plain union's only within :math:`2\epsilon` of two operands' surfaces, by at most
+:math:`2\epsilon`; inside a closed gap it is a small negative value, about :math:`-\epsilon`, not the depth. An
+operand that is a plain union built without ``Accelerate::BVH`` counts as its operands, so that the parts of a union
+written in pieces are all welded to each other; a ``Fused::WeldedUnion`` welds only its own operands. With
+``Accelerate::BVH`` a tape finds the operands near a point through a BVH, as for a plain union; without it, it
+evaluates every operand. A tape evaluates each operand as a sub-program, so a welded union takes one level of the
+call depth (``Tape::MaxCallDepth``), and a ray marches it, as it does a smooth union.
+
+.. code-block:: c++
+
+   const BoxSDF<T> left(Vec3T<T>(-1, 0, 0), Vec3T<T>(0, 1, 1));
+   const BoxSDF<T> right(Vec3T<T>(0, 0, 0), Vec3T<T>(1, 1, 1));   // flush with left
+
+   const Tape<T> tape(pool, WeldedUnion(left, right, T(1e-4)));    // no surface left at x = 0
+
 Each ``Expr`` knows a box that encloses its object (``computeBoundingVolume()``) and its distance
 quality (``getDistanceQuality()``), worked out from its operands' when it is made:
 
@@ -288,7 +308,8 @@ quality (``getDistanceQuality()``), worked out from its operands' when it is mad
   scalings, reflections and quarter turns; through the eight corners for other rotations). Offset,
   Annular, Elongate, Blur (by :math:`\sqrt{3}d`) and Mollify (by :math:`\sqrt{3}r`) grow it; a
   repetition sweeps it over the tiles; a union merges the boxes (a smooth union grows the result by
-  :math:`s/4`, or :math:`s\ln 2` for the exponential blend), an intersection intersects them, and a
+  :math:`s/4`, or :math:`s\ln 2` for the exponential blend, a welded union by :math:`2\epsilon`), an intersection
+  intersects them, and a
   difference keeps the first operand's. A complement covers all of space.
 * **Distance quality.** Point maps and Complement keep the operand's quality, as do Annular and a
   growing Offset; a shrinking Offset, Elongate, Blur, Mollify and every union, intersection and

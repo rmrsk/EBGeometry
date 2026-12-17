@@ -650,6 +650,108 @@ private:
 };
 
 /**
+ * @brief Welded union: the minimum of the operands' values, welded where two operands face each other across a gap or
+ * a contact narrower than the weld length (see EBGeometry::WeldedUnion(), CSGOps::weldedMinimum()). Only the node's
+ * own operands are welded to each other; an operand that is itself a Fused::Union counts as one.
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct WeldedUnionOp
+{
+  /**
+   * @brief The weld length: the widest gap closed.
+   */
+  T m_weld;
+
+  /**
+   * @brief Distance quality: a bound at best.
+   * @tparam Cs Operand types.
+   * @return The quality.
+   */
+  template <class... Cs>
+  [[nodiscard]] static constexpr DistanceQuality
+  quality() noexcept
+  {
+    return Detail::worstAndBound<Cs...>();
+  }
+
+  /**
+   * @brief The value.
+   * @tparam O Operands type.
+   * @param[in] a_operands Operands.
+   * @param[in] a_point    Point.
+   * @return The value.
+   */
+  template <class O>
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline T
+  evaluate(const O& a_operands, const Vec3T<T>& a_point) const noexcept
+  {
+    return this->weld(a_operands, a_point, std::make_index_sequence<O::count>{});
+  }
+
+  /**
+   * @brief The box: the union's, grown by twice the weld length (a weld lowers the minimum by at most that).
+   * @tparam O Operands type.
+   * @param[in] a_operands Operands.
+   * @return The box.
+   */
+  template <class O>
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline BoundingVolumes::AABBT<T>
+  box(const O& a_operands) const
+  {
+    return ExprDetail::grown(CombineOp<true>{}.box(a_operands), T(2) * m_weld);
+  }
+
+private:
+  /**
+   * @brief The operands' minimum, welded near their surfaces.
+   * @tparam O  Operands type.
+   * @tparam Is Operand indices.
+   * @param[in] a_operands Operands.
+   * @param[in] a_point    Point.
+   * @return The value.
+   */
+  template <class O, size_t... Is>
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline T
+  weld(const O& a_operands, const Vec3T<T>& a_point, std::index_sequence<Is...>) const noexcept
+  {
+    Array<T, sizeof...(Is)> values;
+
+    ((values[Is] = a_operands.template value<Is>(a_point)), ...);
+
+    T minimum = values[0];
+
+    for (size_t i = 1; i < sizeof...(Is); i++) {
+      minimum = Math::min(minimum, values[i]);
+    }
+
+    if (!(std::abs(minimum) < T(2) * m_weld)) {
+      return minimum;
+    }
+
+    CSGOps::WeldBand<T> band = CSGOps::weldBand<T>();
+
+    for (size_t i = 0; i < sizeof...(Is); i++) {
+      CSGOps::weldBandInsert(band, values[i], static_cast<uint32_t>(i), m_weld);
+    }
+
+    // Operand id's value at a point.
+    const auto operand = [&a_operands](const uint32_t a_id, const Vec3T<T>& a_x) noexcept -> T {
+      T value = T(0);
+
+      ((a_id == Is ? static_cast<void>(value = a_operands.template value<Is>(a_x)) : static_cast<void>(0)), ...);
+
+      return value;
+    };
+
+    return CSGOps::weldedMinimum(minimum, band, a_point, m_weld, operand);
+  }
+};
+
+/**
  * @brief Complement: -v, inside and outside swapped.
  */
 struct ComplementOp
@@ -1180,6 +1282,37 @@ inline auto
 SmoothUnion(const OperandList<Cs...>&                                     a_operands,
             const ShapePrecision<typename Detail::TypeAt<0, Cs...>::type> a_smooth,
             const BlendKind                                               a_blend = BlendKind::Polynomial);
+
+/**
+ * @brief Union of two shapes welded across gaps narrower than a weld length: where the two face each other across a
+ * gap or a contact narrower than a_weld (an exact flush contact included), the points between them are inside (see
+ * EBGeometry::WeldedUnion()). A ray marches it.
+ * @tparam A First operand type.
+ * @tparam B Second operand type.
+ * @param[in] a_first  First operand.
+ * @param[in] a_second Second operand.
+ * @param[in] a_weld   The weld length: the widest gap closed (> 0, finite).
+ * @return The welded union.
+ */
+template <class A, class B>
+[[nodiscard]] EBGEOMETRY_HOST
+inline Node<WeldedUnionOp<ShapePrecision<A>>, A, B>
+WeldedUnion(const A& a_first, const B& a_second, const ShapePrecision<A> a_weld);
+
+/**
+ * @brief Union of any number of shapes welded across gaps narrower than a weld length: every pair of operands that
+ * face each other across a gap or a contact narrower than a_weld is welded (see EBGeometry::WeldedUnion()). Only these
+ * operands are welded to each other: an operand that is a Fused::Union counts as one; list its parts here instead to
+ * weld them too.
+ * @tparam Cs Operand types.
+ * @param[in] a_operands Operands (Fused::operands(a, b, ...)). One is returned as is.
+ * @param[in] a_weld     The weld length: the widest gap closed (> 0, finite).
+ * @return The welded union.
+ */
+template <class... Cs>
+[[nodiscard]] EBGEOMETRY_HOST
+inline auto
+WeldedUnion(const OperandList<Cs...>& a_operands, const ShapePrecision<typename Detail::TypeAt<0, Cs...>::type> a_weld);
 
 /**
  * @brief Smooth intersection of two shapes: a smooth maximum of their values.

@@ -66,6 +66,9 @@ lying on a plane) are then joined by a thin neck where they come within the tole
 tolerance are left as they are, as geometry, but they can be found and reported, so that a model with parts
 meant to touch can be fixed, or given a tolerance that closes them.
 
+Parts of one region, or of a solid with no regions, are welded differently: a welded union (see
+:ref:`Chap:ConstructiveSolidGeometry`) makes them one solid, with no surface between them at all.
+
 Materials
 ---------
 

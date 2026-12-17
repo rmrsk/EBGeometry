@@ -1291,3 +1291,48 @@ TEMPLATE_TEST_CASE("Ray: device ray queries of compositions match the host", "[R
                      evaluateOnHost<T>(FirstCrossing<T, SF>{smoothFused}, rays),
                      T(1e-3));
 }
+
+TEMPLATE_TEST_CASE("Ray: a welded union is marched across a closed gap and a flush contact, in a tape and fused",
+                   "[Ray][WeldedUnion]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const T weld = T(0.01);
+
+  Pool pool(hostMemoryResource());
+
+  for (const T gap : {T(0), T(0.5) * weld}) {
+    INFO("gap " << gap);
+
+    // Two unit blocks along x, the gap between them.
+    const BoxSDF<T> left(Vec3(T(-1), T(0), T(0)), Vec3(T(0), T(1), T(1)));
+    const BoxSDF<T> right(Vec3(gap, T(0), T(0)), Vec3(T(1) + gap, T(1), T(1)));
+
+    const Tape<T> plain(pool, Union(left, right));
+    const Tape<T> welded(pool, WeldedUnion(left, right, weld));
+    const auto    fused = Fused::WeldedUnion(left, right, weld);
+
+    // From inside the left block: the plain union stops at the gap's wall (or, flush, at the contact's zero); the
+    // welded one crosses to the right block's far face.
+    const RayT<T> inside{Vec3(T(-0.5), T(0.5), T(0.5)), Vec3(T(1), T(0), T(0))};
+
+    if (gap > T(0)) {
+      REQUIRE_THAT(plain.firstHit(inside, T(0), T(10)).m_t, withinAbsT(T(0.5), 1e-3));
+    }
+
+    const HitT<T> viaTape  = welded.firstHit(inside, T(0), T(10));
+    const HitT<T> viaFused = firstHit(fused, inside, T(0), T(10));
+
+    REQUIRE(viaTape.hit());
+    REQUIRE(viaFused.hit());
+    REQUIRE_THAT(viaTape.m_t, withinAbsT(T(1.5) + gap, 1e-3));
+    REQUIRE_THAT(viaFused.m_t, withinAbsT(T(1.5) + gap, 1e-3));
+
+    // From outside, the near face, as for the plain union.
+    const RayT<T> outside{Vec3(T(-2), T(0.5), T(0.5)), Vec3(T(1), T(0), T(0))};
+
+    REQUIRE_THAT(welded.firstHit(outside, T(0), T(10)).m_t, withinAbsT(T(1), 1e-3));
+  }
+}
