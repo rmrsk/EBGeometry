@@ -56,8 +56,8 @@ CPUs and GPUs, from the same code, with no dependencies.
 
 * **Getting started**: :ref:`Chap:TryTheStudio`, :ref:`Chap:Quickstart`, :ref:`Chap:Building`,
   :ref:`Chap:ConfigurationOptions`, and the :ref:`Chap:Overview` of which queries each kind of geometry answers.
-* **Geometry**: the ideas, from :ref:`Chap:GeometryRepresentations` to meshes, clouds, composition, acceleration,
-  queries and rays.
+* **Geometry**: the ideas, from :ref:`Chap:GeometryRepresentations` to meshes, clouds, composition, the part that
+  decides, regions, acceleration, queries, rays and rendering.
 * **The library**: how EBGeometry implements them, from :ref:`Chap:LibraryDesign` to the classes and calls of each
   component, and running them on a GPU.
 * **Models in .ebg files**: :ref:`Chap:Language`, and :ref:`Chap:ImplemLanguage`.
@@ -123,6 +123,7 @@ Geometry
    Meshes.rst
    PointCloud.rst
    CSG.rst
+   DecidingLeaf.rst
    Regions.rst
    BVH.rst
    CloudSearch.rst

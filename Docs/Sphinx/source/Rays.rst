@@ -17,22 +17,20 @@ ray, with :math:`\mathbf{d}` of unit length so that :math:`t` is a distance, whe
 :math:`\mathbf{a}` to :math:`\mathbf{b}` is the ray from :math:`\mathbf{a}` toward :math:`\mathbf{b}`
 over :math:`[0, |\mathbf{b} - \mathbf{a}|]`, so that :math:`t` is the distance from :math:`\mathbf{a}`.
 
-EBGeometry asks it in three ways, all on any shape and all callable on a device (see
-:ref:`Chap:ImplemRays`):
+It can be asked in three ways, of any shape, on the host and on a device:
 
-* ``firstHit()`` finds the *first* crossing in the interval, whichever way the ray goes through it: a
-  ray that starts inside the object reports where it leaves.
-* ``firstCrossing()`` finds the same crossing, but reports only where it is and which way the ray goes
-  through it, not the surface's normal or which part was crossed. It is the one to use when the point is
-  all that matters (cutting a cell's edges, a particle's collision distance), since finding the normal
-  can cost as much again as finding the crossing.
-* ``intersects()`` asks only *whether* the ray crosses, and where the shape allows it stops at the first
-  crossing it comes across instead of searching for the nearest.
+* the *first* crossing in the interval, whichever way the ray goes through it, with everything known about it
+  (below): a ray that starts inside the object reports where it leaves;
+* the same crossing, but only where it is and which way the ray goes through it, not the surface's normal or
+  which part was crossed. This is the question when the point is all that matters (cutting a cell's edges, a
+  particle's collision distance), since finding the normal can cost as much again as finding the crossing;
+* only *whether* the ray crosses, which, where the shape allows it, stops at the first crossing it comes across
+  instead of searching for the nearest.
 
-Two more name what was crossed, as their point counterparts do (see :ref:`Chap:LeavesAndSurfaces`):
-``firstSurface()`` finds the crossing with the surface crossed, down to the member of a collection, its part
-and its label, and ``firstRegionChange()`` the first point where the region changes, with the regions on
-either side (see :ref:`Chap:Regions`).
+Two more name what was crossed, as their point counterparts do (see :ref:`Chap:DecidingLeaf`): the surface
+crossed, down to the member of a collection, its part and its label; and, for an object of regions, the first
+point where the region changes, with the regions on either side (see :ref:`Chap:Regions`). :ref:`Chap:ImplemRays`
+gives the calls.
 
 What a crossing reports
 -----------------------

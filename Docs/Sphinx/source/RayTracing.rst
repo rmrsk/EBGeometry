@@ -47,7 +47,7 @@ The table lists what is traced exactly; everything else is marched (see :ref:`Ch
        their parts (below), in a tape and in a fused composition.
    * - Offsets and shells
      - of a plane, sphere, box, infinite cylinder, capsule or mesh (below): always in a fused composition, in
-       a tape listing ``TapeFeature::ExactOffsets``.
+       a tape built with exact offsets (see :ref:`Sec:TapeFeatures`).
    * - Smooth unions and intersections
      - the plain operation exactly and the blend zone marched, in a fused composition with the polynomial
        blend (below).
@@ -65,8 +65,8 @@ BVH is keyed by the distance along the ray at which the ray enters it; the walk 
 first, and skips every box the ray enters beyond the nearest crossing found so far. The entry distance is
 widened by its own rounding error, so that rounding never lets a ray miss a box it crosses
 :cite:`Ize2013`. A ray that crosses
-nothing touches only the boxes along its path. ``intersects()`` stops at the first crossing it finds,
-nearest or not.
+nothing touches only the boxes along its path. A query that asks only whether the ray crosses stops at the first
+crossing it finds, nearest or not.
 
 At an edge or a vertex shared by several faces, rounding could let a ray slip between them. The face test
 is therefore widened by its own rounding error: a ray through a shared edge or vertex crosses at least one
@@ -106,8 +106,8 @@ around a mesh in :ref:`Chap:ExampleShell` is traced this way, entering and leavi
    (b) A shell of a mesh is the union of its faces, each grown into a slab with a rounded rim; the
    ray's stretches inside the shell are exact.
 
-A fused composition always traces such an offset or shell exactly. A tape does when its type asks for it,
-by listing ``TapeFeature::ExactOffsets`` (see :ref:`Sec:TapeFeatures`), and otherwise marches it. An offset
+A fused composition always traces such an offset or shell exactly. A tape does when it is built to (with the
+exact-offsets feature; see :ref:`Sec:TapeFeatures`), and otherwise marches it. An offset
 or shell of anything else is marched: of a composition, of a finite cylinder (whose grown rim is a
 torus), of a torus, or of another offset or shell.
 
@@ -179,8 +179,8 @@ lies within it: a ray through a fused one traces the plain operation exactly and
 within its spans.
 
 A crossing found in a marched part is found to the march's tolerance, and is not exact. A tape marches each smooth union or intersection whole, as do
-``BVHSmoothUnion`` and a fused smooth union with the exponential blend; where a smooth union of a few expensive
-operands is ray traced or rendered often, writing it with the ``Fused`` functions (see :ref:`Sec:Fused`) is
+a smooth BVH union and a fused smooth union with the exponential blend; where a smooth union of a few expensive
+operands is ray traced or rendered often, writing it as a fused composition (see :ref:`Sec:Fused`) is
 the faster choice.
 
 .. _Sec:RayMarchedParts:

@@ -463,8 +463,8 @@ The deciding leaf
 -----------------
 
 A tape's ``closestLeaf(p)`` names the leaf of the composition whose surface its value at ``p``
-comes from, which is not always the geometrically nearest primitive; :ref:`Chap:LeavesAndSurfaces`
-explains which leaf each operation passes on and what it is for. It returns a
+comes from, which is not always the geometrically nearest primitive; :ref:`Chap:DecidingLeaf`
+explains which leaf each operation passes on and what it is for, and :ref:`Chap:LeavesAndSurfaces` gives the calls. It returns a
 `LeafRef <doxygen/html/structEBGeometry_1_1LeafRef.html>`__: the leaf's number in expression
 order (``m_leaf``, ``LeafRef::None`` for none), the primitive's type and index in the tape
 (``m_type``, ``m_index``), and the point in the leaf's own frame (``m_localPoint``). The tape returns

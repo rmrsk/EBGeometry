@@ -47,7 +47,9 @@ floating-point precision ``T``:
 
 *  ``FaceT<T>`` represents a polygon face. Besides the index of its half-edge, it also
    stores the face normal vector, a 2D embedding of the polygon (which the signed distance
-   computation needs), its centroid and its area. For the full API, see the Doxygen reference for
+   computation needs), its centroid and its area. Whether a point projects inside the polygon is decided by the
+   crossing number by default; ``setInsideOutsideAlgorithm()`` chooses the winding number or the subtended angle
+   instead (``DCEL::InsideOutsideAlgorithm``). For the full API, see the Doxygen reference for
    `FaceT <doxygen/html/classEBGeometry_1_1DCEL_1_1FaceT.html>`__.
 
 *  ``EdgeIteratorT<T>`` walks the half-edge loop around a face by following each edge's next-edge

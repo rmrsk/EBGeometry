@@ -113,40 +113,17 @@ so it reaches the end of a bounded box before its budget runs out. A shape whose
 infinite :math:`t_\mathrm{max}`, never reaches the end of the interval: a ray that misses it runs out of steps
 and is unresolved, so give such a query a finite :math:`t_\mathrm{max}`.
 
-.. _Sec:RayOptions:
+.. _Sec:MarchSettings:
 
-What you can set
-----------------
+What can be set
+---------------
 
-`RayOptions <doxygen/html/structEBGeometry_1_1RayOptions.html>`__, the last argument of every ray query,
-sets how a march runs:
+A march has four settings: the tolerance it stops at, relative to the shape's length scale (by default the
+diagonal of its bounding box), so that it means the same at any size; the number of steps it may take before it is
+unresolved; the fixed step it takes where the value is not a distance; and whether to march a shape that could be
+traced exactly. :ref:`Sec:RayOptions` gives their names and defaults.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 20 15 65
-
-   * - Member
-     - Default
-     - Meaning
-   * - ``m_tolerance``
-     - ``1e-4``
-     - A march stops where the value's magnitude is below this, times the scale.
-   * - ``m_scale``
-     - ``0``
-     - The shape's length scale, in the units of the ray given; 0 takes the diagonal of its bounding box, or 1
-       where the box is unbounded. Inside a move or a scale it goes with the ray into the operand's frame, so the
-       tolerance stays the same length for the caller.
-   * - ``m_maxSteps``
-     - ``512``
-     - Steps a march may take before it is unresolved.
-   * - ``m_step``
-     - ``0.005``
-     - The fixed step, times the scale, where the value is not a distance.
-   * - ``m_march``
-     - ``false``
-     - March the shape even where it can be traced exactly.
-
-Shapes traced exactly ignore every option but ``m_march``; a composition passes the options on to the parts
+Shapes traced exactly ignore every setting but the last; a composition passes the options on to the parts
 it marches, and uses the tolerance to look up the normal of the part its crossing lies on.
 
 When a shape is marched
@@ -158,7 +135,7 @@ A query marches:
   smooth union of many shapes in a BVH, an elongation, a repetition, a blur, and a shape of your own
   without one;
 * those parts of an exact composition, each by itself, in its own box (see :ref:`Sec:RayMarchedParts`);
-* any shape, when ``m_march`` is set: a reference for an exact answer, or a way round an exact method you
+* any shape, when the query is asked to march: a reference for an exact answer, or a way round an exact method you
   suspect.
 
 What it costs
@@ -170,4 +147,4 @@ grazing ray the most. An exact trace instead visits each part, or each box of a 
 once, and its cost does not depend on how close the ray passes to the surface. Tracing exactly is therefore
 much faster wherever it applies, and a composition is fastest when its marched parts are few, small and
 direct operands of its intersections. To see the difference for your own shape, time a query with and
-without ``m_march``, or run the ray probes in ``Performance/`` (see :ref:`Chap:PerformanceTesting`).
+without marching, or run the ray probes in ``Performance/`` (see :ref:`Chap:PerformanceTesting`).

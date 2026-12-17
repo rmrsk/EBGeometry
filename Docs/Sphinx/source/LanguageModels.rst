@@ -227,7 +227,7 @@ group's material as their default; ``f18`` below names the group and ``f18_part_
 
 Where two parts overlap, the later file lies on top. A list where one shape is required (the object, a shape's
 argument) is an error. A union of the parts still tells which part a surface point belongs to: each part is a
-leaf of its own (see :ref:`Chap:LeavesAndSurfaces`).
+leaf of its own (see :ref:`Chap:DecidingLeaf`).
 
 Labels and the parts of shapes
 ------------------------------

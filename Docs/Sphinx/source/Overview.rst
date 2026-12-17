@@ -104,6 +104,8 @@ Finding a call by task
 
    * - To
      - Read
+   * - see how the library is built, and why its calls look the way they do
+     - :ref:`Chap:LibraryDesign`
    * - keep geometry in memory that can be copied to a GPU
      - :ref:`Chap:MemoryModel`, :ref:`Chap:RunningOnGPU`
    * - work with points and vectors
@@ -115,7 +117,9 @@ Finding a call by task
    * - find nearest neighbors in a cloud of points or spheres
      - :ref:`Chap:ImplemPointCloud`
    * - use analytic shapes, compose them, and compile a composition
-     - :ref:`Chap:ImplemCSG`
+     - :ref:`Chap:ImplemCSG`, :ref:`Chap:Tape`
+   * - find which part of a composition decides its value, and label surfaces
+     - :ref:`Chap:LeavesAndSurfaces`
    * - build objects of several materials, and the domains a solver computes in
      - :ref:`Chap:ImplemRegions`
    * - read models written in the ``.ebg`` language
@@ -128,6 +132,8 @@ Finding a call by task
      - :ref:`Chap:ImplemOctree`
    * - see what runs with SIMD instructions
      - :ref:`Chap:SIMDClasses`
+   * - query from several threads
+     - :ref:`Chap:ThreadSafety`
 
 The namespaces follow the components: ``DCEL``, ``BVH``, ``Fused``, ``PointCloud``, ``SphereCloud``,
 ``TapeFeature``, ``GPU``, ``Render``, ``SFC``, ``Parser`` and ``Language``. The Doxygen reference
