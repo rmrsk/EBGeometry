@@ -1,12 +1,21 @@
 ## EBGeometry {#mainpage}
 
-EBGeometry is a header-only C++17 library for
+EBGeometry turns meshes, analytic shapes, point clouds and compositions of them into geometry you can ask
+questions (how far away is it, which surface is closest, where does a ray hit it, what lies nearest), and
+answers them fast on CPUs and GPUs, from the same code, with no dependencies.
 
-1. Turning watertight and orientable surface meshes into signed distance functions (SDFs).
-2. Fast evaluation of such meshes using bounding volume hierarchies (BVHs).
-3. Composing analytic shapes, meshes and your own shapes with transforms and constructive solid
-   geometry (CSG), including fast BVH-accelerated unions of many objects.
-4. Ray queries and rendering on any of these shapes, and running the queries on a GPU.
+* **Any geometry.** Triangle meshes read from STL, PLY, OBJ or VTK, analytic shapes and your own, point
+  clouds and clouds of spheres, and any composition of them: unions, intersections, differences, smooth
+  blends, offsets, repetitions and transforms, and BVH-accelerated unions of thousands of objects.
+* **Any query.** Signed distance (negative inside, positive outside), normals and bounding boxes, the
+  surface and the primitive that decide the value at a point, ray and segment hits, and the nearest
+  neighbors in a cloud.
+* **Any hardware.** The same query runs on the host, with SIMD from SSE to AVX-512 and NEON, and on NVIDIA
+  and AMD GPUs (CUDA and HIP), in `float` or `double`.
+* **Materials and models.** Objects of several regions, each of a material, the domains a solver computes
+  in with their boundary conditions, all of it written as text in the `.ebg` language and read at run time.
+* **No dependencies.** One header and a C++17 compiler; nothing to build or link. A renderer, with an
+  optional window, shows any shape.
 
 This page is the entry point for the **Doxygen API reference**, generated directly from the
 `Source/` headers. For a narrative, example-driven introduction (installation, build-system
@@ -28,8 +37,9 @@ integration, the underlying geometric concepts), see the
   signed-distance-function classes that wrap a mesh in a BVH (or not, for `FlatMeshSDF`).
 * EBGeometry::Parser — free functions for reading STL/PLY/OBJ/VTK files directly into a DCEL
   mesh, a BVH-backed SDF, or a triangle-only SIMD BVH.
-* EBGeometry::Pool — the memory every BVH, mesh SDF and tape lives in; it must outlive the objects
-  built in it, and is what is mirrored to a GPU.
+* EBGeometry::Pool — the memory every pool handle lives in (meshes and mesh SDFs, BVHs, BVH unions, tapes,
+  point and sphere clouds, domains, the tables of a model); it must outlive the objects built in it, and is
+  what is mirrored to a GPU.
 
 ### Namespace map
 
@@ -45,14 +55,16 @@ integration, the underlying geometric concepts), see the
 | `EBGeometry::Render` | The renderer (`Render::Renderer`) and the interactive viewer window (`Render::view`) |
 | `EBGeometry::PointCloud` | Point-cloud query results (`PointCloud::Hit`, `KBest`) and brute-force references, shared by `PointCloudBVH` and `PointCloudHashGrid` |
 | `EBGeometry::Math` | Host- and device-callable `min`, `max`, `clamp` and numeric limits (`Limits`) |
-| `EBGeometry::SIMD` | Thin wrappers over SSE4.1/AVX/AVX-512 registers (`Pack`) used by the SIMD kernels |
+| `EBGeometry::SIMD` | Thin wrappers over SSE4.1/AVX/AVX-512 and NEON registers (`Pack`) used by the SIMD kernels |
 | `EBGeometry::Random` | Random sampling utilities for the examples; not included by `EBGeometry.hpp` (include `Source/EBGeometry_Random.hpp`) |
 | `EBGeometry::SFC` | Space-filling curves (`Morton`, `Nested`, `Hilbert`), point-to-grid binning (`computeBins`), and curve ordering of points (`order`), used for bottom-up BVH construction and spatial sorting |
 | `EBGeometry::Soup` | Polygon-soup compression and soup-to-DCEL conversion |
 | `EBGeometry::TriangleRay` | The triangle ray-crossing kernel, for one triangle or a SIMD pack of them |
 | `EBGeometry::TriangleSoA` | Structure-of-arrays triangle groups used as SIMD-friendly `PackedBVH` leaves |
 | `EBGeometry::PointSoA` | True structure-of-arrays point-position groups (`PointSoAT`), for nearest-neighbor-style `PackedBVH` leaves over point clouds |
-| `EBGeometry::Parser` | File readers (STL, PLY, OBJ, VTK) that build polygon soups (`PolygonSoup`, with the files' vertex and face data), DCEL meshes, mesh SDFs, or triangle BVHs |
+| `EBGeometry::Parser` | File readers: meshes (STL, PLY, OBJ, VTK) into polygon soups (`PolygonSoup`, with the files' vertex and face data), DCEL meshes, mesh SDFs, or triangle BVHs; files of spheres into lists or a `SphereCloudBVH` |
+| `EBGeometry::SphereCloud` | Spheres (`Sphere`), sphere-cloud query results (`Hit`), and the sources a `SphereCloudBVH` is built from |
+| `EBGeometry::Language` | Reading models written in the `.ebg` language (`read`, `Model`), their domains, couplings and properties, and the property tables a device reads (`Table`); include `Source/EBGeometry_Language.hpp` |
 
 ### Elsewhere
 

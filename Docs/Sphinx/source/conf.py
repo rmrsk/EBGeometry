@@ -72,7 +72,18 @@ latex_elements = {
 # The theme to use for HTML and HTML Help pages.  See the documentation for
 # a list of builtin themes.
 #
-html_theme = 'sphinx_rtd_theme'
+html_theme = 'shibuya'
+
+html_theme_options = {
+    'accent_color': 'blue',
+    'color_mode': 'dark',
+    'github_url': 'https://github.com/rmrsk/EBGeometry',
+    'nav_links': [
+        {'title': 'Download', 'url': 'TryTheStudio'},
+        {'title': 'Examples', 'url': 'Examples'},
+        {'title': 'API reference', 'url': 'doxygen/html/index'},
+    ],
+}
 
 
 # Add any paths that contain custom static files (such as style sheets) here,
@@ -99,7 +110,7 @@ def build_figures(app):
         print('build_figures: ' + str(script) + ' failed; see its output above')
 
 
-# Add CSS that fixes the sphinx_rtd_theme with equation number appearing above the equation. 
+# Our CSS on top of the theme's (my_theme.css): colors, widths and the landing page's parts.
 def setup(app):
     app.add_css_file('my_theme.css')
     app.connect('builder-inited', build_figures)

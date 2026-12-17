@@ -413,10 +413,10 @@ code. The features are:
 Fused composition
 -----------------
 
-A tape interprets its clauses one after another, which on a GPU costs several times what the same
-solid written out by hand does for a few analytic shapes in ``float``, and little in ``double``, whose
-arithmetic dominates there, or for a mesh, whose traversal dominates. The Fused probe measures the
-ratio (see :ref:`Chap:PerformanceTesting`). When the structure of a composition is known when the program is
+A tape interprets its clauses one after another, where code written out by hand does not. What the
+interpretation costs depends on the composition (little where the work of its primitives dominates, as a mesh's
+traversal does), on the precision and on the hardware; the Fused probe measures it beside the same solid fused
+(see :ref:`Chap:PerformanceTesting`). When the structure of a composition is known when the program is
 compiled, the functions in namespace ``Fused`` build it as types instead
 (`EBGeometry_Fused.hpp <doxygen/html/EBGeometry__Fused_8hpp.html>`__):
 
@@ -463,8 +463,8 @@ The deciding leaf
 -----------------
 
 A tape's ``closestLeaf(p)`` names the leaf of the composition whose surface its value at ``p``
-comes from, which is not always the geometrically nearest primitive; :ref:`Chap:LeavesAndSurfaces`
-explains which leaf each operation passes on and what it is for. It returns a
+comes from, which is not always the geometrically nearest primitive; :ref:`Chap:DecidingLeaf`
+explains which leaf each operation passes on and what it is for, and :ref:`Chap:LeavesAndSurfaces` gives the calls. It returns a
 `LeafRef <doxygen/html/structEBGeometry_1_1LeafRef.html>`__: the leaf's number in expression
 order (``m_leaf``, ``LeafRef::None`` for none), the primitive's type and index in the tape
 (``m_type``, ``m_index``), and the point in the leaf's own frame (``m_localPoint``). The tape returns

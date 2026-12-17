@@ -3,9 +3,9 @@
 Running queries on a GPU
 ========================
 
-Every EBGeometry object that can be evaluated on a device (the analytic shapes, fused compositions,
-the mesh signed distance functions, the BVH unions, tapes, the point clouds) is a trivially copyable
-value. A kernel
+Every EBGeometry object that can be evaluated on a device (every analytic shape and fused composition, and
+every pool handle: the mesh signed distance functions, the BVH unions, tapes, the point and sphere clouds,
+domains and the tables of a model) is a trivially copyable value. A kernel
 receives it by value and calls it like any other function. There are two ways to get it into a
 kernel:
 
@@ -208,7 +208,8 @@ thread merging them; ``GPU::boundingBoxOf(source, n, scratch)`` reads the points
 power-of-two count of keys (pad the rest with keys that sort last); and ``GPU::exclusiveScan(values, n, scratch)``,
 which replaces ``n`` counts by their exclusive prefix sums in place and returns their total on the host. None uses
 atomics, so the results do not depend on thread scheduling. The arrays must be memory the launch can reach, device
-memory in a CUDA or HIP build. ``PointCloudHashGrid::build()`` and ``PointCloudBVH::build()`` build on them when
+memory in a CUDA or HIP build. ``PointCloudHashGrid::build()``, ``PointCloudBVH::build()`` and
+``SphereCloudBVH::build()`` build on them when
 their pool is in device memory (:ref:`Chap:ImplemPointCloud`).
 
 .. _Sec:QueryOrder:

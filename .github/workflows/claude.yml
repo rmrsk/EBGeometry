@@ -33,7 +33,7 @@ jobs:
     outputs:
       allowed: ${{ steps.check.outputs.allowed }}
     steps:
-      - name: Check that the triggering actor has write access
+      - name: Check that the triggering actor has write access, and that a pull request is not from a fork
         id: check
         uses: actions/github-script@v7
         with:
@@ -43,11 +43,26 @@ jobs:
               repo: context.repo.repo,
               username: context.actor,
             });
-            const allowed = ['admin', 'write'].includes(data.permission);
-            core.setOutput('allowed', allowed);
+            let allowed = ['admin', 'write'].includes(data.permission);
             if (!allowed) {
               core.notice(`@claude ignored: ${context.actor} has '${data.permission}' permission on this repo (needs write or admin).`);
             }
+            // A pull request from a fork is reviewed on the fork, by its author, with their own Claude account: this
+            // repository's account is not spent on it, and its code is not run with this repository's secrets.
+            const prNumber = context.payload.pull_request?.number ??
+              (context.payload.issue?.pull_request ? context.payload.issue.number : undefined);
+            if (allowed && prNumber !== undefined) {
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+              });
+              if (pr.head.repo === null || pr.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+                allowed = false;
+                core.notice(`@claude ignored on #${prNumber}: it comes from a fork, whose author runs Claude on the fork with their own account (see Contributing in the docs).`);
+              }
+            }
+            core.setOutput('allowed', allowed);
 
   claude:
     needs: check-mention

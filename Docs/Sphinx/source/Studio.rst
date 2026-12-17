@@ -3,10 +3,12 @@
 ebgstudio
 =========
 
-``ebgstudio`` is a program for working with models written in :ref:`Chap:Language`, with no code to write: it opens a
-model in a window that reloads it whenever its files change, checks it, prints it, lists its params and renders it. In
-the window, the surface groups of a model's domains are made by clicking on its surfaces, and written back into its
-files.
+``ebgstudio`` is EBGeometry's modeler, a program for working with models written in :ref:`Chap:Language`, with no
+code to write: it opens a model in a window that reloads it whenever its files change, checks it, prints it, lists its
+params and renders it. In the window, the surface groups of a model's domains are made by clicking on its surfaces, and
+written back into its files. A program of your own reads the same files through the library (see
+:ref:`Chap:ImplemLanguage`); the studio is where they are written and checked. :ref:`Chap:TryTheStudio` is the short
+way in.
 
 .. code-block:: text
 
@@ -25,6 +27,8 @@ Getting it
 ``ebgstudio`` comes two ways: downloaded, ready to run on the CPU, or built from source, for the CPU or for the GPU in
 the machine it runs on. A GPU build renders, and draws its window, on the GPU; a GPU binary is tied to one device
 architecture and driver, so it is always built from source.
+
+.. _Sec:StudioDownloading:
 
 Downloading
 ~~~~~~~~~~~
@@ -77,7 +81,7 @@ It builds on its own in ``Studio/``, as an example does, or with the library. Ea
      - ``-DEBGEOMETRY_BUILD_STUDIO=ON`` (on whenever the tests are built)
      - ``<build>/Studio/ebgstudio``
    * - Installed
-     - the above, then ``cmake --install <build>``
+     - the above, then ``cmake --install <build>`` (with the library's headers)
      - ``<prefix>/bin/ebgstudio``
 
 Built on its own, it takes the examples' switches: ``VIEWER=OFF`` builds it without the window, and
@@ -109,15 +113,24 @@ Built on its own, it takes the examples' switches: ``VIEWER=OFF`` builds it with
   build: ``make`` runs ``JOBS`` compilations at once (``JOBS=3`` for a machine with less memory, ``JOBS=1`` for one at
   a time), and CMake as many as ``cmake --build`` is given with ``-j``.
 
-It builds models in single precision (``float``): a GPU computes in ``double`` many times slower, which would make a
-GPU build slower than the host. ``PRECISION=double`` (CMake: ``-DEBGEOMETRY_STUDIO_PRECISION=double``) builds it in
-double precision, for a model whose features are too small for ``float`` at its coordinates (about seven significant
-digits).
+It builds models in single precision (``float``), the precision of the pre-built packages. ``PRECISION=double``
+(CMake: ``-DEBGEOMETRY_STUDIO_PRECISION=double``) builds it in double precision, for a model whose features are too
+small for ``float`` at its coordinates (about seven significant digits). Which of the two renders faster depends on the
+machine; see :ref:`Sec:ChoosingPrecision`.
 
 **On Windows**, the binary is ``ebgstudio.exe``, built for the CPU: with MSVC through CMake (add ``-G Ninja``), and
 with MinGW-w64 through CMake or, in MSYS2's shell, ``make``. :ref:`Sec:BuildingWindows` sets up either compiler and
-SDL2, says what differs from Linux, and lists the DLLs to copy beside the program to start it from Explorer. CI builds
-it with both; a GPU build on Windows is not tested.
+SDL2, and says what differs from Linux. From the repository's root, optimized, with its window:
+
+.. code-block:: powershell
+
+   cmake -S . -B build\studio -G Ninja -DCMAKE_BUILD_TYPE=Release -DEBGEOMETRY_BUILD_STUDIO=ON -DEBGEOMETRY_VIEWER=SDL2
+   cmake --build build\studio --target ebgstudio --parallel
+   .\build\studio\Studio\ebgstudio.exe
+
+To start it from Explorer, copy the DLLs it needs beside it: ``SDL2.dll``, and with MinGW-w64 ``libstdc++-6.dll``,
+``libgcc_s_seh-1.dll`` and ``libwinpthread-1.dll`` from ``C:\msys64\ucrt64\bin``. CI builds it with both compilers; a
+GPU build on Windows is not tested.
 
 **To check a build**, from ``Studio/``:
 
@@ -126,10 +139,3 @@ it with both; a GPU build on Windows is not tested.
    ebgstudio check Models/cooling_block/setup.ebg --all-domains     the model builds, and its domains are complete
    ebgstudio render Models/cooling_block/setup.ebg -o frame.ppm     an image of it, on the GPU in a GPU build
    ebgstudio Models/cooling_block/setup.ebg                         the window
-
-Models in a program
--------------------
-
-``ebgstudio`` reads models the way any program can: through ``Language::read()`` (see :ref:`Chap:ImplemLanguage`).
-:ref:`Chap:ExampleLanguageDomains` reads a model's setup file, builds its domain and fills a table of its materials, on the host and
-on a GPU; ``ebgstudio`` is how such a model is written and checked before a program reads it.

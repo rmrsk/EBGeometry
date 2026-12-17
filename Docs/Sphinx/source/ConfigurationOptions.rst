@@ -41,6 +41,22 @@ a preprocessor define so it can be overridden from the build system without edit
 
 See :ref:`Chap:Building` for how to set ``EBGEOMETRY_PRECISION`` from each build method.
 
+.. _Sec:ChoosingPrecision:
+
+Choosing a precision
+~~~~~~~~~~~~~~~~~~~~
+
+``float`` carries about seven significant digits and ``double`` about sixteen. ``float`` halves the memory a
+structure takes in its pool, and the data a query reads, and a SIMD register holds twice as many ``float`` lanes as
+``double`` lanes. ``double`` is for geometry whose smallest features are too small for ``float`` at their coordinates:
+a feature of size :math:`h` at a distance :math:`L` from the origin needs :math:`h/L` well above ``float``'s relative
+precision (about :math:`10^{-7}`).
+
+How fast each precision runs depends on the hardware: processors, and GPUs in particular, differ in how their
+``double`` arithmetic compares with their ``float`` arithmetic. Measure the queries you run on the hardware you run
+them on: :ref:`Chap:ExampleHostTuning` and :ref:`Chap:ExampleDeviceTuning` time a query in the precision they are
+built in, and the performance probes (:ref:`Chap:PerformanceTesting`) time every structure in both.
+
 .. _Chap:SIMDAcceleration:
 
 .. _Sec:SIMD:
@@ -51,7 +67,7 @@ SIMD acceleration
 EBGeometry vectorizes its innermost loops with compiler intrinsics rather than relying on the compiler to
 auto-vectorize scalar code: the test of a point or a ray against the child boxes of a ``BVH::PackedBVH``
 node, and the leaf computations of the triangle groups (``TriMeshSDF``) and point groups
-(``PointCloudBVH``). Everything else in the library is scalar code. :ref:`Chap:SIMDClasses` describes each
+(``PointCloudBVH``, and the sphere centers of ``SphereCloudBVH``). Everything else in the library is scalar code. :ref:`Chap:SIMDClasses` describes each
 vectorized class.
 
 The instruction set is chosen at **compile time**, from the macros the compiler's flags define; there is
@@ -202,7 +218,7 @@ On failure the program prints what went wrong, the failed condition, the file an
 The message argument is a ``printf`` format string literal, starting with the class or function
 that checks, followed by its arguments, so the compiler checks the format against the arguments.
 
-A mesh file that cannot be read is not a programming error, so the file readers throw
+A file that cannot be read (a mesh, a file of spheres) is not a programming error, so the file readers throw
 ``EBGeometry::Parser::ParseError`` instead of aborting; see :ref:`Chap:Parsers`. A mesh whose
 faces are oriented inconsistently or fold back onto each other can be loaded with a warning
 instead, with ``Parser::OnDefect::Warn``; see :ref:`Sec:OnDefect`.

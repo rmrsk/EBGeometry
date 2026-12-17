@@ -5,18 +5,18 @@ Geometry as a function
 
 Everything EBGeometry holds, whether a sphere, a triangle mesh, a cloud of particles, or a composition of
 thousands of them, is a function of a point: :math:`S(\mathbf{x})` says how far the point :math:`\mathbf{x}`
-is from the object, and on which side. The pages of this section describe the kinds of geometry and how
-they are composed:
+is from the object, and on which side. The pages of this part describe the ideas, independent of any code:
 
 * :ref:`Chap:Meshes`: triangle and polygon meshes as signed distance functions;
 * :ref:`Chap:PointCloud`: points and spheres;
-* :ref:`Chap:ConstructiveSolidGeometry` and :ref:`Chap:Tape`: composing objects, and compiling the
-  composition into a program that runs on a CPU or a GPU;
-* :ref:`Chap:LeavesAndSurfaces` and :ref:`Chap:Regions`: which part of an object a point or a surface
-  belongs to, and objects made of several materials.
+* :ref:`Chap:ConstructiveSolidGeometry`: composing objects, and what each operation does to the distance;
+* :ref:`Chap:DecidingLeaf` and :ref:`Chap:Regions`: which part of an object a point or a surface belongs to, and
+  objects made of several materials;
+* :ref:`Chap:BVH` and :ref:`Chap:CloudSearch`: what makes the answers fast;
+* :ref:`Chap:Queries`, :ref:`Chap:Rays`, :ref:`Chap:RayTracing`, :ref:`Chap:SphereTracing` and
+  :ref:`Chap:Rendering`: the questions geometry answers, along a line too, and pictures made of them.
 
-The questions they answer are in :ref:`Chap:Queries`, and what makes the answers fast in :ref:`Chap:BVH` and
-:ref:`Chap:CloudSearch`.
+How EBGeometry implements them is the subject of the library's part, from :ref:`Chap:LibraryDesign` on.
 
 The :ref:`Chap:Glossary` defines the words these pages give a meaning of their own.
 

@@ -3,62 +3,9 @@
 Leaves, surfaces and labels
 ===========================
 
-A composed object answers one question at a point, its signed distance, but an application often needs
-a second: which part of the object is that? A boundary condition depends on whether a wall is the inlet,
-the outlet or the casing; a material on whether a surface is the machined bore or the cast body; a
-picture or a label on which object a pixel shows. A tape answers this with ``closestLeaf(p)``. It
-names the :term:`leaf` of the composition whose surface the value at ``p`` comes from: the :term:`deciding leaf`.
-When that leaf holds many things itself (a BVH union of objects, another tape), ``closestSurface(p)`` goes on
-into it and names the one that decides there (see :ref:`Sec:Surfaces`), and it names the part of the shape it
-reaches (a mesh's face, a sphere of a cloud; see :ref:`Sec:Parts`).
-
-The deciding leaf, not the nearest one
---------------------------------------
-
-A composition takes its value from its operands' values: a union takes the smallest, an intersection the
-largest, a difference the largest of the first operand's value and the negated values of the others.
-Whichever operand the value is taken from is the one that decides it, and following that choice down
-the composition ends at a leaf. That leaf is the one ``closestLeaf(p)`` names.
-
-This is not the same as the primitive whose surface is geometrically nearest to ``p``. A composition
-removes parts of its primitives' surfaces, and the nearest primitive surface may be one of those removed
-parts, which is no longer part of the object. :numref:`Fig:ClosestPrimitive` shows a cross-section of
-``Difference(box, sphere)``, a box with a ball carved out of one side. The plane is colored by the leaf
-that decides the value: the sphere near the cavity, on both sides of its wall, and the box everywhere
-else.
-
-.. _Fig:ClosestPrimitive:
-.. figure:: /_static/ClosestPrimitive.png
-   :width: 70%
-   :align: center
-
-   ``Difference(box, sphere)`` in a plane through the box's and the ball's centers, colored by the
-   deciding leaf (the box is leaf 0, the sphere leaf 1). The dashed lines are the parts of the two
-   primitives' surfaces that the difference removed. At :math:`p_1`, outside the object beside the
-   ball's removed cap, the nearest primitive surface is the sphere's, but the value comes from the box,
-   and the box decides. At :math:`p_2`, just outside the box's removed face, it is the other way around.
-
-The point :math:`p_1` is the typical case: the cap of the ball that sticks out of the box is not part of
-the object, so the object's surface near :math:`p_1` is the box's, and an application tagging that
-surface wants the box. The deciding leaf gives it; the nearest primitive would not.
-
-Each operation passes on a leaf as follows:
-
-* A **union** takes the leaf of the operand it takes the value from (the smallest), an **intersection**
-  the leaf of the largest. A **difference** is an intersection with the complements of the subtracted
-  objects.
-* A **smooth union, intersection or difference** blends the two most extreme operands' values and takes
-  the leaf of the more extreme one.
-* A **blur** takes the leaf of its center sample, a **mollification** that of its sample with the
-  largest weight.
-* A **complement, offset, shell, translation, rotation, scaling, reflection, elongation or repetition**
-  passes on its operand's leaf. Every copy of a repeated object is the same leaf; the copy whose value
-  is taken decides which local point is reported (see below).
-* A **nested composite is one leaf**: a fused composition (see :ref:`Sec:Fused`), which is one shape
-  with one surface however it is built, a tape listed as a primitive of another tape, a BVH union of
-  many objects and a sphere cloud. A scene is therefore a tape whose leaves are its parts: it names the
-  part that decides the value, and each part can be as large a composition as it likes. The collections
-  among them (all but the fused composition) are drilled into by ``closestSurface()``.
+This page gives the calls that say which part of a composition decides its value at a point: the deciding leaf,
+the surface inside a collection, the part of a shape, and their labels. :ref:`Chap:DecidingLeaf` explains the ideas
+(why the deciding leaf is not the nearest primitive, and how each operation passes it on); read it first.
 
 Asking for it
 -------------
@@ -155,11 +102,8 @@ above, and any other shape with surface 0 and its part.
 Parts: a face of a shape
 ------------------------
 
-A shape can have parts: the pieces of its own surface its formula tells apart, a box's six faces, a cylinder's
-side and caps, a mesh's faces. ``SurfaceRef::m_part`` is the part of the deepest shape reached, read from the
-shape's own formula at the local point: the term that decides the value there. A part belongs to the shape,
-never to the composition: there is no boundary representation, so a box face that a difference cuts in two is
-one part, and two boxes whose faces line up into one flat face of the result are two surfaces.
+``SurfaceRef::m_part`` is the part of the deepest shape reached (see :ref:`Chap:DecidingLeaf` for what a part is).
+Each shape numbers its parts:
 
 =====================================================  ===========================================================
 Shape                                                  Parts
@@ -195,8 +139,7 @@ by group as it does a mesh's faces.
 Surface labels
 --------------
 
-A leaf number is fine for a program that builds its expression itself, but it depends on the expression's
-order: an edit earlier in the expression renumbers everything after it. A name does not.
+A leaf number depends on the expression's order, and a name does not (see :ref:`Chap:DecidingLeaf`).
 ``SurfaceLabel(object, "name")`` names the surfaces of an object, and every leaf below it gets the label, unless
 a part of it has a label of its own: on a composition (a union, say) the label is a default for its operands.
 Labeling an object again, directly or through moves (a move does not make another object), replaces its label. Labels change nothing in how the object is evaluated, and nothing has to be
@@ -335,6 +278,31 @@ sphere cloud, the sphere; and for any other shape (an analytic shape, a fused co
 colors by this number with
 ``Render::ColorBy::Primitive``, from a table of colors of your own or a built-in palette, and a click in
 the viewer picks the part under the cursor by it (see :ref:`Chap:Rendering`).
+
+One result, three names
+-----------------------
+
+Each family of queries returns its own plain result type, and several of them name the same idea:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 38 38
+
+   * - Idea
+     - Point queries
+     - Ray queries
+   * - Where, and how far
+     - ``PointCloud::Hit``: a squared distance; the point itself is ``position(index)``
+     - ``HitT``: the distance ``m_t`` along the ray and the point ``m_point``
+   * - Which part
+     - ``PointCloud::Hit::index``, the point's cloud index; ``ClosestFace::faceId``, a mesh face; ``LeafRef``,
+       a composition's leaf
+     - ``HitT::m_primitive``: the face, the sphere, the leaf or the member crossed
+   * - Which surface, with its label
+     - ``SurfaceRef``, from ``closestSurface()``
+     - ``SurfaceHitT``: the ``HitT`` and the ``SurfaceRef`` of the surface crossed, from ``firstSurface()``
+
+Each is an index into something the caller holds (see :ref:`Chap:Queries`).
 
 On the host and on a device
 ---------------------------

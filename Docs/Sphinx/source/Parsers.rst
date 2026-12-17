@@ -3,16 +3,15 @@
 Reading data
 ============
 
-Routines for parsing surface grids from files into EBGeometry's DCEL grids (see :ref:`Chap:DCEL`
-for the concept, :ref:`Chap:ImplemDCEL` for the concrete API) -- or directly into BVH-accelerated
-signed distance functions, including the triangle-mesh representation described conceptually in
-:ref:`Chap:Triangles` -- are given in the namespace ``EBGeometry::Parser``.
+The file readers, in the namespace ``EBGeometry::Parser``, read meshes into a polygon soup, a half-edge mesh
+(:ref:`Chap:ImplemDCEL`), any of the three mesh distance functions (:ref:`Chap:ImplemMeshSDF`) or a list of
+triangles, and read files of spheres into a list or a sphere cloud (:ref:`Sec:ReadingSpheres`).
 The source code is implemented in :file:`Source/EBGeometry_Parser.hpp`.
 
 .. important::
 
-   EBGeometry reads STL, PLY, OBJ and legacy VTK polydata (``.vtk``) files, and builds DCEL meshes
-   from them.
+   EBGeometry reads meshes from STL, PLY, OBJ and legacy VTK polydata (``.vtk``) files, into a polygon soup
+   and from it into a half-edge mesh, a mesh distance function or triangles.
    Scalar data that PLY and VTK files attach to vertices and faces is read along with the geometry,
    and stays aligned with the vertex and face indices of the mesh (see :ref:`Sec:PolygonSoup`).
    It is also possible to build DCEL grids from polygon soups read using third-party codes (see

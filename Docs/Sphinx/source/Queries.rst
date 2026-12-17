@@ -10,7 +10,7 @@ on a device (see :ref:`Chap:RunningOnGPU`).
 Distance and inside
 -------------------
 
-The first question is the value at a point: ``signedDistance(p)``, negative inside, positive outside and zero
+The first question is the value at a point, the signed distance: negative inside, positive outside and zero
 on the surface (see :ref:`Chap:GeometryRepresentations`). Its sign says whether the point is inside; its size
 says how far the surface is, as exactly as the shape's distance quality allows. Every shape answers it, and
 it is the one query a shape of your own must answer.
@@ -29,7 +29,7 @@ Closest
 The second question is which part of the geometry is closest: the face of a mesh, the sphere of a sphere
 cloud, the k nearest points of a point cloud, or the leaf of a composition that decides its value at the
 point. For a composition, the deciding leaf is not always the one whose surface is nearest, since the nearest
-surface may be a part the composition removed. :ref:`Chap:LeavesAndSurfaces` explains which part decides,
+surface may be a part the composition removed. :ref:`Chap:DecidingLeaf` explains which part decides,
 and how a query drills into collections (a union of meshes, a nested tape) down to the member, its part (a
 mesh's face, a sphere of a cloud) and its label.
 
@@ -50,29 +50,9 @@ point's k nearest other points, and a sphere cloud finds the spheres touching a 
 surface than a gap (:ref:`Chap:PointCloud`). These are the neighbor lists and contact pairs of a particle
 code.
 
-One result, three names
------------------------
+What comes back
+---------------
 
-Each family of queries returns its own plain result type, and several of them name the same idea:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 24 38 38
-
-   * - Idea
-     - Point queries
-     - Ray queries
-   * - Where, and how far
-     - ``PointCloud::Hit``: a squared distance; the point itself is ``position(index)``
-     - ``HitT``: the distance ``m_t`` along the ray and the point ``m_point``
-   * - Which part
-     - ``PointCloud::Hit::index``, the point's cloud index; ``ClosestFace::faceId``, a mesh face; ``LeafRef``,
-       a composition's leaf
-     - ``HitT::m_primitive``: the face, the sphere, the leaf or the member crossed
-   * - Which surface, with its label
-     - ``SurfaceRef``, from ``closestSurface()``
-     - ``SurfaceHitT``: the ``HitT`` and the ``SurfaceRef`` of the surface crossed, from ``firstSurface()``
-
-Every one is an index into something the caller holds: the positions a cloud was built from, the faces of the
+Every answer that names a part is an index into something the caller holds: the positions a cloud was built from, the faces of the
 mesh file, the leaves in the order the expression lists them. The library stores no user data with the
 geometry; per-point, per-face or per-leaf data lives in the caller's own arrays, indexed by these numbers.

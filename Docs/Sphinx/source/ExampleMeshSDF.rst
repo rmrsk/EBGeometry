@@ -92,8 +92,8 @@ and returns. Drag to orbit and scroll to zoom; the window lists its other keys (
 :ref:`Sec:ViewerKeys`). A surface seen from inside the solid while the camera is outside is drawn red, which is
 how a mesh with faces wound the wrong way, or with a hole, shows them. ``TriMeshSDF`` is ray traced, so the window follows the
 mouse; see :ref:`Chap:ImplemRender`. The example passes the pool the mesh lives in, so in a GPU build the
-window renders on the GPU (G switches to the CPU and back); build in single precision
-(``PRECISION=float``) there, since many GPUs are much slower in double precision.
+window renders on the GPU (G switches to the CPU and back). Either precision works there
+(``PRECISION=float`` or ``double``); which renders faster depends on the GPU (see :ref:`Sec:ChoosingPrecision`).
 
 Building and running
 --------------------

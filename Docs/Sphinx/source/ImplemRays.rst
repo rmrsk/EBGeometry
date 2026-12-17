@@ -196,12 +196,41 @@ than the surface). ``addClipped()`` adds a span that may reach past the interval
 only the first crossing is needed, and the list may then stop there. The list holds at most
 ``RaySpansT::Capacity`` (8) spans, and its ``m_horizon`` says how far it is complete.
 
+.. _Sec:RayOptions:
+
 Marching options
 ----------------
 
-`RayOptions <doxygen/html/structEBGeometry_1_1RayOptions.html>`__, the last argument of every query, sets
-the march's tolerance, length scale, step budget and fixed step, and ``m_march`` marches a shape even where
-it has a ray form. Its members and defaults, and what each does to a march, are in :ref:`Sec:RayOptions`.
+`RayOptions <doxygen/html/structEBGeometry_1_1RayOptions.html>`__, the last argument of every query, sets how a
+march runs (see :ref:`Chap:SphereTracing` for what each setting does to a march):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 15 65
+
+   * - Member
+     - Default
+     - Meaning
+   * - ``m_tolerance``
+     - ``1e-4``
+     - A march stops where the value's magnitude is below this, times the scale.
+   * - ``m_scale``
+     - ``0``
+     - The shape's length scale, in the units of the ray given; 0 takes the diagonal of its bounding box, or 1
+       where the box is unbounded. Inside a move or a scale it goes with the ray into the operand's frame, so the
+       tolerance stays the same length for the caller.
+   * - ``m_maxSteps``
+     - ``512``
+     - Steps a march may take before it is unresolved.
+   * - ``m_step``
+     - ``0.005``
+     - The fixed step, times the scale, where the value is not a distance.
+   * - ``m_march``
+     - ``false``
+     - March the shape even where it can be traced exactly.
+
+Shapes traced exactly ignore every option but ``m_march``; a composition passes the options on to the parts it
+marches, and uses the tolerance to look up the normal of the part its crossing lies on.
 
 Walking the BVH yourself
 ------------------------

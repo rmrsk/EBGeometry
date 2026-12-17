@@ -21,8 +21,8 @@ folding back onto each other) is an error, or, when asked, read with a warning (
 Half-edge meshes
 ----------------
 
-EBGeometry stores a mesh as a doubly-connected edge list (DCEL), also known as a half-edge mesh, of three
-kinds of element:
+A mesh is read into a doubly-connected edge list (DCEL), also known as a half-edge mesh, of three kinds of
+element (one of the mesh distance functions keeps copies of its triangles instead; see :ref:`Chap:Triangles`):
 
 * faces, planar polygons;
 * half-edges, each running along one side of one face;
@@ -61,7 +61,7 @@ The signed distance to a mesh is the signed distance to its closest face. The po
    signed distance is :math:`\mathbf{n}_f\cdot\left(\mathbf{x} - \mathbf{x}_f\right)`, with
    :math:`\mathbf{n}_f` the face's normal and :math:`\mathbf{x}_f` a point on the face. Whether the
    projection is inside a polygon is decided in the polygon's plane, by the crossing number by default;
-   the winding number and the subtended angle can be chosen instead (``FaceT::setInsideOutsideAlgorithm()``).
+   the winding number and the subtended angle can be chosen instead (see :ref:`Chap:ImplemDCEL`).
 #. **On an edge.** Otherwise, the point may project onto an edge
    :math:`\mathbf{e}(t) = \mathbf{x}_0 + \left(\mathbf{x}_1 - \mathbf{x}_0\right)t` at some
    :math:`t \in [0, 1]`. The distance is the distance to that point, signed by
@@ -140,32 +140,21 @@ coordinate by coordinate, so that one SIMD instruction computes the distance to 
 gives the same distance since the face is planar and convex. Each triangle remembers the face it was cut
 from.
 
-.. _Sec:ChoosingMeshSDF:
+Three ways to keep a mesh
+-------------------------
 
-Choosing a mesh distance function
----------------------------------
+A mesh's distance can be found from three stores of it, each a trade-off:
 
-EBGeometry has three mesh distance functions, all shapes that compose, ray trace exactly and run on a GPU:
+* **Triangles in blocks, under a BVH.** Every face cut into triangles, each self-contained, in SIMD blocks at the
+  leaves of a hierarchy: the fastest, and the usual choice. The triangles are copies, so a mesh whose vertices move
+  afterwards is built again.
+* **The half-edge mesh, under a BVH.** The hierarchy holds the faces' numbers and every query reads the mesh itself:
+  polygon faces kept as they are, and a mesh that changes after it is built (flipped, its vertices moved) is seen
+  as it is now.
+* **The half-edge mesh alone.** Every query tests every face: for checking the others, and for meshes of a few
+  faces.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 20 25 55
-
-   * - Class
-     - Holds
-     - Use it for
-   * - ``TriMeshSDF``
-     - triangles in SIMD blocks, under a BVH
-     - a triangle mesh (or any mesh, cut into triangles): the fastest, and the default choice
-   * - ``MeshSDF``
-     - the half-edge mesh, under a BVH
-     - polygon faces kept as they are, or a mesh that changes after it is built (flipped, its vertices
-       moved), since every query reads the mesh itself
-   * - ``FlatMeshSDF``
-     - the half-edge mesh, no BVH
-     - checking the others, and meshes of a few faces: every query tests every face
-
-All three name the face closest to a point by its *face id*, the face's position in the file (after the
-reader removes faces of zero area), so that per-face data of your own (a material, a boundary condition) is an array indexed by it.
-:ref:`Chap:ImplemMeshSDF` describes the classes, and :ref:`Chap:ExampleMeshSDF` reads a mesh and queries
-it.
+All three name the face closest to a point by its *face id*, the face's position in the file (after the reader
+removes faces of zero area), so that per-face data of your own (a material, a boundary condition) is an array
+indexed by it. :ref:`Sec:ChoosingMeshSDF` names the class for each, and :ref:`Chap:ExampleMeshSDF` reads a mesh and
+queries it.

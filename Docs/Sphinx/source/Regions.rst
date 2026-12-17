@@ -112,7 +112,7 @@ one is excluded) crosses a surface, and the root of the right function along the
 
 **Surface groups.** A domain also sorts the surfaces it touches into *surface groups*, one per condition it
 applies: "inlet", "wall", "held at 0 V". A surface group is a list of *selectors*, each saying what a
-surface is, never where: a piece, every surface with a surface label (see :ref:`Chap:LeavesAndSurfaces`), the
+surface is, never where: a piece, every surface with a surface label (see :ref:`Chap:DecidingLeaf`), the
 interface between two regions, every surface of a region, the surfaces between two materials, or *the
 rest*, every surface no other selector holds. The selectors of a domain are tried in the order they were
 added, across all its groups, and the first that holds a surface puts it in its group; the rest is tried

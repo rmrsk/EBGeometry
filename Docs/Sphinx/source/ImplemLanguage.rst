@@ -1,12 +1,16 @@
 .. _Chap:ImplemLanguage:
 
-Reading models in C++
-=====================
+Reading a model in a program
+============================
 
 A program reads a ``.ebg`` model (see :ref:`Chap:Language`) with ``Source/EBGeometry_Language.hpp``, which
 ``EBGeometry.hpp`` does not include: a program that reads no models compiles none of it. Everything here runs
-on the host, except the tables, which a device reads. :ref:`Chap:ExampleLanguageDomains` shows the whole path, a
-device query included.
+on the host, except the tables, which a device reads. ``ebgstudio`` reads models the same way; it is where a model is
+written and checked before a program reads it (see :ref:`Chap:Studio`).
+
+:ref:`Chap:ExampleLanguageCSG` reads a model and compiles its object into a tape. :ref:`Chap:ExampleLanguageDomains`
+shows the whole path: it reads a model's setup file, builds its domain and fills a table of its materials, on the host
+and on a GPU.
 
 .. contents:: On this page
    :local:

@@ -98,4 +98,4 @@ Examples that couple EBGeometry to a third-party application code live under
 larger mesh files used by the examples listed at the top come from the [common-3d-test-models](https://github.com/alecjacobson/common-3d-test-models)
 git submodule (`common-3d-test-models/`) at the repository root. Clone the repository with `--recurse-submodules` (or run
 `git submodule update --init --recursive`); see the user guide's
-[Quickstart](https://rmrsk.github.io/EBGeometry/Quickstart.html).
+[Use it in code](https://rmrsk.github.io/EBGeometry/Quickstart.html).

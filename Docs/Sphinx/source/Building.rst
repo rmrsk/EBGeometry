@@ -7,8 +7,10 @@ How you point your own build system at EBGeometry depends on your toolchain. Pic
 section below that matches your workflow: :ref:`Sec:BuildingCMake`, :ref:`Sec:BuildingGNUMake`,
 or :ref:`Sec:BuildingDirectCompile`. All three methods expose the same configuration knobs —
 described in :ref:`Chap:ConfigurationOptions`. They work on Linux, macOS and Windows; on Windows, start with
-:ref:`Sec:BuildingWindows`, which sets up Visual Studio's compiler or MinGW-w64 and builds ``ebgstudio``, the tests
-and the examples. To build the ``ebgstudio`` program, for the CPU or a GPU, see :ref:`Sec:StudioBuilding`.
+:ref:`Sec:BuildingWindows`, which sets up Visual Studio's compiler or MinGW-w64 and builds the tests and the examples.
+
+This page is about the library. ``ebgstudio``, the modeler, is downloaded ready to run (see :ref:`Chap:TryTheStudio`), or
+built from source as :ref:`Sec:StudioBuilding` describes, for the CPU or a GPU, on Linux or Windows.
 
 .. contents:: On this page
    :local:
@@ -69,9 +71,6 @@ Installing copies the headers to ``<prefix>/include/EBGeometry`` and a CMake pac
 
    cmake -S /path/to/EBGeometry -B build-ebgeometry -DCMAKE_INSTALL_PREFIX=/opt/ebgeometry
    cmake --install build-ebgeometry
-
-With ``-DEBGEOMETRY_BUILD_STUDIO=ON`` it also installs ``ebgstudio`` to ``<prefix>/bin``, which then builds first
-(``cmake --build build-ebgeometry`` before installing; see :ref:`Chap:Studio`).
 
 A project then finds it with ``find_package``, passing ``-DCMAKE_PREFIX_PATH=/opt/ebgeometry`` when
 it configures:
@@ -259,7 +258,7 @@ compiler, in its developer shell (see :ref:`Sec:BuildingWindows` for the flags a
 .. note::
 
    ``-O3`` is strongly recommended.
-   The innermost loops (BVH traversal, SIMD triangle evaluation, and SDF queries)
+   The innermost loops (BVH traversal, the SIMD triangle and point groups, and distance queries)
    contain tight ``if constexpr`` branches and inlined intrinsics that only collapse
    into efficient machine code with full optimization enabled.
 
@@ -341,7 +340,7 @@ Windows
 -------
 
 EBGeometry builds on Windows with Visual Studio's compiler (MSVC) and with MinGW-w64's GCC, through CMake or by
-hand; CI builds and runs the unit tests and builds ``ebgstudio`` with both. Everything else on this page holds on
+hand; CI builds and runs the unit tests with both. Everything else on this page holds on
 Windows too; this section says how to set up either compiler, how to build EBGeometry's own programs with it, and
 what differs from Linux.
 
@@ -353,7 +352,7 @@ compiler, CMake and Ninja. Build from the *Developer PowerShell for VS* (or the 
 from the Start menu, where ``cl``, ``cmake`` and ``ninja`` are on the path. Give CMake ``-G Ninja``: Visual Studio's
 own generator, the default otherwise, puts each build type's programs in a folder of its own.
 
-The window of ``ebgstudio`` and the examples needs SDL2. Download SDL2's development package for Visual C++
+The examples' window (and ``ebgstudio``'s) needs SDL2. Download SDL2's development package for Visual C++
 (``SDL2-devel-2.x.y-VC.zip`` from `SDL's releases <https://github.com/libsdl-org/SDL/releases>`__), unpack it, and
 tell CMake where it is; the programs find ``SDL2.dll`` on the path, or beside them:
 
@@ -389,17 +388,9 @@ does not pick another compiler on the path):
    cmake --build --preset debug --parallel
    ctest --preset debug
 
-``ebgstudio`` alone, optimized, with its window:
-
-.. code-block:: powershell
-
-   cmake -S . -B build\studio -G Ninja -DCMAKE_BUILD_TYPE=Release -DEBGEOMETRY_BUILD_STUDIO=ON -DEBGEOMETRY_VIEWER=SDL2
-   cmake --build build\studio --target ebgstudio --parallel
-   .\build\studio\Studio\ebgstudio.exe
-
 An example builds on its own in its folder, with CMake (``cmake -S . -B build -G Ninja``, then ``cmake --build
 build``) or, in MSYS2, with ``make``; either puts ``<Example>.exe`` in the folder (Windows runs programs only by that
-name, where Linux has ``<Example>.ex``). To start ``ebgstudio`` or an example from Explorer, copy the DLLs it needs
+name, where Linux has ``<Example>.ex``). To start an example (or ``ebgstudio``) from Explorer, copy the DLLs it needs
 beside it: ``SDL2.dll``, and with MinGW-w64 ``libstdc++-6.dll``, ``libgcc_s_seh-1.dll`` and
 ``libwinpthread-1.dll`` from ``C:\msys64\ucrt64\bin``.
 
@@ -436,7 +427,8 @@ GPU builds (CUDA and HIP)
 A translation unit compiled by nvcc (CUDA) or by hipcc or clang in HIP mode sees EBGeometry's
 ``EBGEOMETRY_HOST_DEVICE`` functions as ``__host__ __device__``, so every query can be called from a
 kernel: the analytic shapes, fused compositions and tapes, the mesh signed distance functions, the BVH
-unions, the queries of ``PointCloudBVH`` and ``PointCloudHashGrid``, ray queries, and
+unions, the queries of ``PointCloudBVH``, ``PointCloudHashGrid`` and ``SphereCloudBVH``, a domain's region and
+subdomain functions, ray queries, and
 ``approximateBoundingVolumeOctree`` and ``normal`` (given a device-callable function). The backend is detected from the compiler
 (``__CUDACC__`` or ``__HIPCC__``); there is nothing to define. Any other compiler, a SYCL or OpenACC
 one included, sees host code only. The only requirement is C++17. No other flag is needed -- in particular not nvcc's

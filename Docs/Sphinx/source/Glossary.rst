@@ -56,26 +56,26 @@ The words this guide uses with a meaning of its own, each with the page that exp
    branching factor
       ``K``, the number of children of a BVH's interior nodes. See :ref:`Sec:DefaultKW`.
 
-   triangle group
-      ``W`` triangles stored together, coordinate by coordinate, so that one SIMD instruction handles all of
-      them; ``W`` is the group's width. See :ref:`Chap:Triangles`.
+   leaf group
+      ``W`` triangles, points or spheres stored together, coordinate by coordinate, so that one SIMD
+      instruction handles all of them; ``W`` is the group's width. See :ref:`Chap:SIMDClasses`.
 
    leaf
       One occurrence of a primitive in an expression, numbered in the order the expression is written.
-      See :ref:`Chap:LeavesAndSurfaces`.
+      See :ref:`Chap:DecidingLeaf`.
 
    deciding leaf
       The leaf a composition's value at a point is taken from: the part of the object whose surface the
-      value comes from, which need not be the nearest primitive. See :ref:`Chap:LeavesAndSurfaces`.
+      value comes from, which need not be the nearest primitive. See :ref:`Chap:DecidingLeaf`.
 
    surface
       In a scene, one numbered surface: a leaf, or one member of a collection (an object of a BVH union, a
-      leaf of a nested tape). See :ref:`Chap:LeavesAndSurfaces`.
+      leaf of a nested tape). See :ref:`Chap:DecidingLeaf`.
 
    part
       A piece of one shape's own surface that the shape tells apart: a box's six faces, a cylinder's side and
       caps, a mesh's faces, a sphere cloud's spheres. Parts belong to the shape, not to the composition. See
-      :ref:`Sec:Parts`.
+      :ref:`Chap:DecidingLeaf`, and :ref:`Sec:Parts` for each shape's parts.
 
    face id
       A mesh face's position in the file it was read from, which the mesh distance functions report for the
@@ -83,7 +83,7 @@ The words this guide uses with a meaning of its own, each with the page that exp
 
    surface label
       A name given to a surface, or to each of a shape's parts, so that conditions can be attached to it by
-      name (``SurfaceLabel()``, ``SurfaceLabelId``). See :ref:`Chap:LeavesAndSurfaces`.
+      name (``SurfaceLabel()``, ``SurfaceLabelId``). See :ref:`Chap:DecidingLeaf` and :ref:`Chap:LeavesAndSurfaces`.
 
    overlay
       A composition of regions: each operand is a :term:`region`, later ones on top where they overlap.

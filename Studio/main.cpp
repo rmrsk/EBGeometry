@@ -49,8 +49,9 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel5)
 namespace {
 
 // The precision models are built in: float unless the build says otherwise (EBGEOMETRY_STUDIO_PRECISION=double), in
-// every build, so that a frame takes as long on the host as a user's own program in float, and a GPU (which computes
-// in double many times slower than in float) is not slower than the host.
+// every build, CPU or GPU, so that a model is seen in one precision whatever the build, and the pre-built packages and
+// a source build agree. double is for a model whose features are too small for float at their coordinates; which
+// precision renders faster depends on the machine.
 #ifndef EBGEOMETRY_STUDIO_PRECISION
 #define EBGEOMETRY_STUDIO_PRECISION float
 #endif

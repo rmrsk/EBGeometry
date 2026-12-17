@@ -18,9 +18,9 @@ each changed `Source/*.hpp` file:
    when the linked class is renamed, so this needs an explicit check.
 3. **A new public class or function**:
    - add it to `Tests/InstantiateAll.cpp` (clang-tidy and compile coverage under both precisions);
-   - check whether it deserves a mention on its `Docs/Sphinx/source/Implem*.rst` page (concrete API,
-     Doxygen-linked) and on its concept page in the same section of the guide (Geometry, Queries, Acceleration or
-     Where it runs; the conceptual picture, no implementation classes named);
+   - check whether it deserves a mention in the guide's two parts: The library (the API page, usually
+     `Docs/Sphinx/source/Implem*.rst`: concrete API, Doxygen-linked) and Geometry (the idea's page: the conceptual
+     picture, no implementation classes named);
    - a cell in the geometry-by-queries table of `Overview.rst` if it adds one, and a row in a coverage table such
      as `TestingLocally.rst`'s, matching how sibling classes are documented.
 4. **A changed signature** (a parameter added, removed or renamed, a changed return type): update its
@@ -29,7 +29,7 @@ each changed `Source/*.hpp` file:
 5. **Rebuild the Sphinx HTML** and check for warnings: `pre-commit run sphinx-build-html --hook-stage manual`, or
    `make html` in `Docs/Sphinx` with `-W`. A broken `:ref:`/`:numref:`/`:eq:` does not stop a plain build but
    surfaces as a warning, and CI's build fails on any warning. Build with the pinned `sphinx==9.1.1` (a virtualenv
-   with `pip install sphinx==9.1.1 sphinx_rtd_theme sphinxcontrib-bibtex`); another version can warn where CI does
+   with `pip install sphinx==9.1.1 shibuya==2026.7.12 sphinxcontrib-bibtex`); another version can warn where CI does
    not, or the other way round, and `rm -rf Docs/Sphinx/build` clears caches from another version. If the build
    throws an internal error in `sphinx.environment.collectors.toctree`, or the `rm` fails with "Directory not
    empty", check `pgrep -fa sphinx` for a stray `sphinx-autobuild` first.

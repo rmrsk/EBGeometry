@@ -4,8 +4,8 @@ Searching clouds
 ================
 
 A cloud of points or spheres (:ref:`Chap:PointCloud`) is searched through a spatial acceleration structure
-that lets a query rule out the vast majority of points without ever measuring the distance to them, as with
-mesh distance queries. EBGeometry offers two such structures, built on two different ideas.
+that lets a query rule out the vast majority of points without ever measuring the distance to them, as the
+mesh distance functions and the BVH unions do for their faces and objects (see :ref:`Chap:BVH`). EBGeometry offers two such structures, built on two different ideas.
 
 Hierarchical partitioning
 --------------------------

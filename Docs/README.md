@@ -33,7 +33,7 @@ bibliography extension, in a virtual environment:
 
 ```
 python3 -m venv ~/.venvs/ebgeometry-docs
-~/.venvs/ebgeometry-docs/bin/pip install sphinx==9.1.1 sphinx_rtd_theme sphinxcontrib-bibtex sphinx-autobuild
+~/.venvs/ebgeometry-docs/bin/pip install sphinx==9.1.1 shibuya==2026.7.12 sphinxcontrib-bibtex sphinx-autobuild
 source ~/.venvs/ebgeometry-docs/bin/activate
 ```
 

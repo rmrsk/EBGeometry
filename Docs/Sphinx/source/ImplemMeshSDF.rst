@@ -3,10 +3,34 @@
 Mesh distance functions
 =======================
 
-A surface mesh becomes a signed distance function through one of three classes (see
-:ref:`Chap:Meshes` for the concepts and for choosing between them). They share the sign convention
-(negative inside, positive outside), are shapes that compose, ray trace exactly and run on a device, and
-differ in what they store:
+A surface mesh becomes a signed distance function through one of three classes (see :ref:`Chap:Meshes` for the
+concepts, and the three ways of keeping a mesh they implement). They share the sign convention (negative inside,
+positive outside), are shapes that compose, ray trace exactly and run on a device, and differ in what they store.
+
+.. _Sec:ChoosingMeshSDF:
+
+Choosing a mesh distance function
+---------------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 25 55
+
+   * - Class
+     - Holds
+     - Use it for
+   * - ``TriMeshSDF``
+     - triangles in SIMD blocks, under a BVH
+     - a triangle mesh (or any mesh, cut into triangles): the fastest, and the default choice
+   * - ``MeshSDF``
+     - the half-edge mesh, under a BVH
+     - polygon faces kept as they are, or a mesh that changes after it is built (flipped, its vertices
+       moved), since every query reads the mesh itself
+   * - ``FlatMeshSDF``
+     - the half-edge mesh, no BVH
+     - checking the others, and meshes of a few faces: every query tests every face
+
+What each stores:
 
 .. list-table::
    :header-rows: 1

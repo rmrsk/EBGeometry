@@ -178,8 +178,9 @@ part of a tree) and, for external queries, once in random order. Besides the dev
 The speedup is machine-specific, so it means something on one machine, from one commit to the next: a
 change that speeds up one side and slows down the other shows as a shift in it. In a CUDA build it is
 measured against scalar host code; the host build's ``host`` cases show what vectorization is worth on
-one core, so against a vectorized host the device's lead would be correspondingly smaller. In ``double`` a consumer GPU (whose
-double precision runs at a small fraction of its single precision's rate) is little faster than the CPU's cores. OpenMP is on by default
+one core, so against a vectorized host the device's lead would be correspondingly smaller. It also differs between
+the precisions, by as much as the device's ``double`` arithmetic differs from its ``float`` arithmetic, which varies
+from one GPU to another. OpenMP is on by default
 for CUDA builds (``EBGEOMETRY_PERF_OPENMP``); a HIP build's clang host side would need the LLVM OpenMP
 runtime, which is not tested, so it is off there unless turned on, and the host side then runs on one
 thread. A HIP build compiles its host side with AVX2 and FMA (``EBGEOMETRY_PERF_GPU_HOST_FLAGS``).
