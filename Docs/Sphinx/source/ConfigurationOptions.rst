@@ -67,7 +67,7 @@ SIMD acceleration
 EBGeometry vectorizes its innermost loops with compiler intrinsics rather than relying on the compiler to
 auto-vectorize scalar code: the test of a point or a ray against the child boxes of a ``BVH::PackedBVH``
 node, and the leaf computations of the triangle groups (``TriMeshSDF``) and point groups
-(``PointCloudBVH``). Everything else in the library is scalar code. :ref:`Chap:SIMDClasses` describes each
+(``PointCloudBVH``, and the sphere centers of ``SphereCloudBVH``). Everything else in the library is scalar code. :ref:`Chap:SIMDClasses` describes each
 vectorized class.
 
 The instruction set is chosen at **compile time**, from the macros the compiler's flags define; there is
@@ -218,7 +218,7 @@ On failure the program prints what went wrong, the failed condition, the file an
 The message argument is a ``printf`` format string literal, starting with the class or function
 that checks, followed by its arguments, so the compiler checks the format against the arguments.
 
-A mesh file that cannot be read is not a programming error, so the file readers throw
+A file that cannot be read (a mesh, a file of spheres) is not a programming error, so the file readers throw
 ``EBGeometry::Parser::ParseError`` instead of aborting; see :ref:`Chap:Parsers`. A mesh whose
 faces are oriented inconsistently or fold back onto each other can be loaded with a warning
 instead, with ``Parser::OnDefect::Warn``; see :ref:`Sec:OnDefect`.

@@ -3,18 +3,19 @@
 Memory model
 ============
 
-Underneath the DCEL mesh representation (:ref:`Chap:ImplemDCEL`), and every other structure that
-can be mirrored to a device, sits a small, self-contained memory foundation: a placement policy
+Every structure that keeps data of variable size (the half-edge meshes and mesh distance functions, the BVHs,
+the point and sphere clouds, the BVH unions, the tapes, the domains and the tables of a model) sits on one small,
+self-contained memory foundation: a placement policy
 (`MemoryResource <doxygen/html/classEBGeometry_1_1MemoryResource.html>`__), a bump-allocating
 arena over it (`Pool <doxygen/html/classEBGeometry_1_1Pool.html>`__), and a placement-independent
 array descriptor stored inside it
 (`PODVector <doxygen/html/structEBGeometry_1_1PODVector.html>`__/
 `PODSpan <doxygen/html/structEBGeometry_1_1PODSpan.html>`__). None of this is a general-purpose
 allocator: it exists to solve one specific problem, described below, and its API is shaped
-entirely around that problem. Most users reading a mesh from a file (:ref:`Chap:Parsers`) only
-ever touch a ``Pool`` at the call site (construct one, pass it in, keep it alive) without needing
-the rest of this page -- it is aimed at readers who want to understand *why* the API looks the way
-it does, who are storing their own data alongside a mesh, or who are debugging a use-after-move/
+entirely around that problem. Most programs only ever touch a ``Pool`` at the call site (construct one,
+pass it to whatever they build in it, keep it alive) without needing the rest of this page -- it is aimed at
+readers who want to understand *why* the API looks the way it does, who are storing their own data in a
+pool, or who are debugging a use-after-move/
 use-after-grow style failure.
 
 .. contents:: On this page
@@ -25,8 +26,8 @@ Why a custom memory model?
 ---------------------------
 
 EBGeometry is header-only with no external dependencies, and one of its design goals (see
-:ref:`Chap:RunningOnGPU`) is that the exact same data -- a DCEL mesh's vertices,
-half-edges, and faces -- can be built once on the host and then queried either on the host or on a
+:ref:`Chap:RunningOnGPU`) is that the exact same data -- a mesh's vertices, half-edges and faces, a BVH's nodes, a
+tape's arrays, a cloud's points -- can be built once on the host and then queried either on the host or on a
 CUDA/HIP device, without maintaining two separate representations. A ``std::vector``, or any
 container that stores an absolute pointer to its own data, cannot do this: a pointer that is valid
 in host address space is meaningless (or outright invalid) once the same bytes are copied into
@@ -338,10 +339,16 @@ memory model asks of a caller:
    on every class described here, is cheap insurance that a later change does not silently break
    the contract.
 
-These classes adopt this model: ``DCEL::MeshT``, ``BVH::PackedBVH``, the mesh distance fields
-``FlatMeshSDF``, ``MeshSDF`` and ``TriMeshSDF``, ``PointCloudBVH``, ``PointCloudHashGrid``, the BVH
-unions ``BVHUnion`` and ``BVHSmoothUnion``, ``Tape``, and a fused composition (``Fused::``) with an
-operand that lives in a pool. Each is split into two parts:
+These classes adopt this model:
+
+* meshes: ``DCEL::MeshT`` and the mesh distance functions ``FlatMeshSDF``, ``MeshSDF`` and ``TriMeshSDF``;
+* acceleration: ``BVH::PackedBVH``, ``PointCloudBVH``, ``SphereCloudBVH`` and ``PointCloudHashGrid``;
+* composition: the BVH unions ``BVHUnion`` and ``BVHSmoothUnion``, ``Tape``, and a fused composition
+  (``Fused::``) with an operand that lives in a pool;
+* regions and domains: ``Domain``, ``Subdomains``, ``SurfaceGroups`` and ``FaceMask``;
+* models: ``Language::Table``, the properties of a model read from a ``.ebg`` file.
+
+Each is split into two parts:
 
 * a **layout**: its ``PODVector`` descriptors and plain values, that is offsets and sizes only, as
   the nested type ``Layout``;
@@ -376,5 +383,7 @@ type trivially copyable, and therefore what lets a rebased view be byte-copied i
 space -- but it means a copy constructor is not a deep copy. Use ``deepCopy(Pool&)`` when
 independent storage is what you want.
 
-See :ref:`Chap:ImplemDCEL` for how ``DCEL::MeshT`` is built on top of ``Pool``/``PODVector``,
-including the pitfalls specific to it, and :ref:`Chap:ImplemBVH` for ``BVH::PackedBVH``.
+Each class's own page says what its layout holds and any pitfall specific to it: for example
+:ref:`Chap:ImplemDCEL` for ``DCEL::MeshT``, :ref:`Chap:ImplemBVH` for ``BVH::PackedBVH``,
+:ref:`Chap:ImplemPointCloud` for the clouds, :ref:`Sec:Tape` for the tape and :ref:`Chap:ImplemRegions` for the
+domains.

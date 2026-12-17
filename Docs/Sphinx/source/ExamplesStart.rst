@@ -3,9 +3,8 @@
 Start here
 ==========
 
-Four examples that show the library's three kinds of geometry and the calls every program makes: analytic
-shapes, a composition compiled into a tape (composed in C++, or read from a model file at run time), and a mesh
-read from a file. Each runs on the host and, built for
+Four examples that show the calls every program makes, on analytic shapes, a composition compiled into a tape
+(composed in C++, or read from a model file at run time), and a mesh read from a file. Each runs on the host and, built for
 a GPU, on the device.
 
 * :ref:`Chap:ExampleShapes`: the analytic shapes, their signed distance, bounding box and distance quality.

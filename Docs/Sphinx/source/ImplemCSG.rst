@@ -413,10 +413,10 @@ code. The features are:
 Fused composition
 -----------------
 
-A tape interprets its clauses one after another, which on a GPU costs several times what the same
-solid written out by hand does for a few analytic shapes in ``float``, and little in ``double``, whose
-arithmetic dominates there, or for a mesh, whose traversal dominates. The Fused probe measures the
-ratio (see :ref:`Chap:PerformanceTesting`). When the structure of a composition is known when the program is
+A tape interprets its clauses one after another, where code written out by hand does not. What the
+interpretation costs depends on the composition (little where the work of its primitives dominates, as a mesh's
+traversal does), on the precision and on the hardware; the Fused probe measures it beside the same solid fused
+(see :ref:`Chap:PerformanceTesting`). When the structure of a composition is known when the program is
 compiled, the functions in namespace ``Fused`` build it as types instead
 (`EBGeometry_Fused.hpp <doxygen/html/EBGeometry__Fused_8hpp.html>`__):
 

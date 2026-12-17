@@ -6,7 +6,8 @@ SIMD-accelerated classes
 SIMD acceleration in EBGeometry is written with compiler intrinsics (SSE4.1, AVX and AVX-512F on x86-64,
 NEON on aarch64), not
 left to compiler auto-vectorization. It is confined to the three places listed below: the triangle
-groups at the leaves of a ``TriMeshSDF``, the point groups at the leaves of a ``PointCloudBVH``, and the
+groups at the leaves of a ``TriMeshSDF``, the point groups at the leaves of a ``PointCloudBVH`` and of a
+``SphereCloudBVH`` (whose groups hold the spheres' centers as a point group, with the radii beside them), and the
 bounding-box test that decides which children of a ``PackedBVH`` node a point query visits. Everything
 else in the library is scalar code. Each of the three stores its data as a *structure of arrays*
 (one aligned array per coordinate) so that one instruction works on several triangles, points or
@@ -62,7 +63,9 @@ Point groups: ``PointSoAT<T, W>`` / ``PointAoSoA<T, W>``
 **What it holds:** the positions of :math:`W` points.
 `PointSoAT <doxygen/html/structEBGeometry_1_1PointSoAT.html>`__ holds positions only;
 `PointAoSoA <doxygen/html/structEBGeometry_1_1PointAoSoA.html>`__ adds each point's id (in a point
-cloud, its index in the cloud), stored apart from the positions, as ``TriangleAoSoA`` does for face ids.
+cloud, its index in the cloud), stored apart from the positions, as ``TriangleAoSoA`` does for face ids. A
+``SphereCloudBVH``'s leaves hold ``SphereAoSoA`` groups: a ``PointAoSoA`` of the centers and an array of the radii
+beside it, so the distance to each center is the point group's SIMD computation.
 A group of fewer than :math:`W` points repeats its last point in the remaining lanes; ``numValid()``
 gives the real count.
 

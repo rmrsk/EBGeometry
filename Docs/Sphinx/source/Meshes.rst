@@ -21,8 +21,8 @@ folding back onto each other) is an error, or, when asked, read with a warning (
 Half-edge meshes
 ----------------
 
-EBGeometry stores a mesh as a doubly-connected edge list (DCEL), also known as a half-edge mesh, of three
-kinds of element:
+A mesh is read into a doubly-connected edge list (DCEL), also known as a half-edge mesh, of three kinds of
+element (one of the mesh distance functions keeps copies of its triangles instead; see :ref:`Chap:Triangles`):
 
 * faces, planar polygons;
 * half-edges, each running along one side of one face;

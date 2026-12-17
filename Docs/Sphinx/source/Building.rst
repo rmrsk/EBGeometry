@@ -258,7 +258,7 @@ compiler, in its developer shell (see :ref:`Sec:BuildingWindows` for the flags a
 .. note::
 
    ``-O3`` is strongly recommended.
-   The innermost loops (BVH traversal, SIMD triangle evaluation, and SDF queries)
+   The innermost loops (BVH traversal, the SIMD triangle and point groups, and distance queries)
    contain tight ``if constexpr`` branches and inlined intrinsics that only collapse
    into efficient machine code with full optimization enabled.
 
@@ -427,7 +427,8 @@ GPU builds (CUDA and HIP)
 A translation unit compiled by nvcc (CUDA) or by hipcc or clang in HIP mode sees EBGeometry's
 ``EBGEOMETRY_HOST_DEVICE`` functions as ``__host__ __device__``, so every query can be called from a
 kernel: the analytic shapes, fused compositions and tapes, the mesh signed distance functions, the BVH
-unions, the queries of ``PointCloudBVH`` and ``PointCloudHashGrid``, ray queries, and
+unions, the queries of ``PointCloudBVH``, ``PointCloudHashGrid`` and ``SphereCloudBVH``, a domain's region and
+subdomain functions, ray queries, and
 ``approximateBoundingVolumeOctree`` and ``normal`` (given a device-callable function). The backend is detected from the compiler
 (``__CUDACC__`` or ``__HIPCC__``); there is nothing to define. Any other compiler, a SYCL or OpenACC
 one included, sees host code only. The only requirement is C++17. No other flag is needed -- in particular not nvcc's

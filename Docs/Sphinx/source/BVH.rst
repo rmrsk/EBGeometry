@@ -19,7 +19,8 @@ There are two types of nodes in a BVH:
 * **Interior nodes.** These do not contain any of the primitives/objects, but store references to subtrees (their child nodes).
 * **Leaf nodes.** These lie at the bottom of the BVH tree and each of them contains a subset of the geometric primitives.
 
-:numref:`Fig:TrianglesBVH` shows a concept of BVH partitioning of a set of triangles.
+The primitives can be anything with a bounding volume: the faces of a mesh, the objects of a union, the points or
+spheres of a cloud. :numref:`Fig:TrianglesBVH` shows a BVH over a set of triangles, as one example.
 Here, :math:`P` is an interior node whose bounding volume encloses all geometric primitives in its subtree.
 Its bounding volume, an axis-aligned bounding box or AABB for short, is illustrated by a dashed rectangle.
 The interior node :math:`P` stores references to the leaf nodes :math:`L` and :math:`R`.
@@ -34,8 +35,8 @@ Note that the bounding volume for :math:`P` encloses the bounding volumes of :ma
 
    Example of BVH partitioning for enclosing triangles. The interior node :math:`P` contains two leaf nodes :math:`L` and :math:`R` which contain the primitives (triangles).
 
-There is no fundamental limitation to what type of primitives/objects can be enclosed in BVHs, which makes BVHs useful beyond triangulated data sets.
-For example, analytic signed distance functions can also be embedded in BVHs, provided that we can construct bounding volumes that enclose them.
+Nothing in this depends on the primitives being triangles: analytic shapes, whole meshes, points and spheres are
+enclosed the same way, provided each has a bounding volume.
 
 .. important::
 
@@ -47,7 +48,7 @@ Construction
 -------------
 
 BVH construction is fairly flexible.
-For example, the child nodes :math:`L` and :math:`R` in :numref:`Fig:TrianglesBVH` could be partitioned in any number of ways, with the only requirement being that each child node gets at least one triangle/primitive.
+For example, the child nodes :math:`L` and :math:`R` in :numref:`Fig:TrianglesBVH` could be partitioned in any number of ways, with the only requirement being that each child node gets at least one primitive.
 
 Although the rules for BVH construction are highly flexible, fast BVHs depend on trees with the following properties:
 
@@ -142,10 +143,10 @@ For the traversal algorithm we consider the following steps:
 * When descending from node :math:`P` we determine that we first investigate the left subtree (node :math:`A`) since its bounding volume is closer than the bounding volumes for the other subtree.
   The other subtree is investigated after we have recursed to the bottom of the :math:`A` subtree.
 * Since :math:`A` is a leaf node, we compute the signed distance from :math:`\mathbf{x}` to the primitives in :math:`A`.
-  This requires us to iterate over all the triangles in :math:`A`; storing them coordinate by coordinate (a structure of arrays) lets one SIMD instruction handle several at once (see :ref:`Chap:Triangles`).
+  This requires us to iterate over all the primitives in :math:`A` (the triangles, in the figure).
 * When investigating the other child node of :math:`P`, we find that the distance to the primitives in :math:`A` is shorter than the distance from :math:`\mathbf{x}` to
   the bounding volume that encloses nodes :math:`B` and :math:`C`. This immediately permits us to prune the entire subtree containing :math:`B` and :math:`C`, and there is
-  never any need to compute the distance between :math:`\mathbf{x}` and the triangles in this subtree.
+  never any need to compute the distance between :math:`\mathbf{x}` and the primitives in this subtree.
 
 .. _Fig:TreePruning:
 .. figure:: /_static/TreePruning.png
@@ -182,7 +183,7 @@ been found. The walk stops when nothing within the bound is left, or as soon as 
 every possible key (an any-hit search does this at its first hit).
 
 The pruning in the example above is exactly this: the subtree holding :math:`B` and :math:`C` is never
-entered because, by the time the walk comes back for it, the bound from :math:`A`'s triangles is smaller
+entered because, by the time the walk comes back for it, the bound from :math:`A`'s primitives is smaller
 than its key.
 
 Two optional pieces widen what a search can do. A search can choose the **order** in which a node's
@@ -197,4 +198,4 @@ The walk allocates nothing and runs unchanged on a GPU, one search per thread.
 
    BVH traversal has :math:`\log N` complexity on average.
    However, in the worst case the traversal algorithm may have linear complexity if the primitives are all at approximately the same distance from the query point.
-   For example, it is necessary to traverse almost the entire tree when one tries to compute the signed distance at the origin of a tessellated sphere since all triangles and their bounding volumes are approximately at the same distance from the center.
+   For example, it is necessary to traverse almost the entire tree when one tries to compute the signed distance at the origin of a tessellated sphere since all its triangles (the primitives) and their bounding volumes are approximately at the same distance from the center.

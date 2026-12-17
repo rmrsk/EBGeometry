@@ -5,8 +5,9 @@ BVH
 
 See :ref:`Chap:BVH` for the conceptual picture of bounding volume hierarchies (node types,
 partitioning, tree pruning during traversal). This page describes building and storing a BVH;
-:ref:`Chap:ImplemBVHTraversal` describes searching one, and :ref:`Chap:ImplemMeshSDF` the mesh distance
-functions built on it.
+:ref:`Chap:ImplemBVHTraversal` describes searching one. The structures built on it are the mesh distance
+functions (:ref:`Chap:ImplemMeshSDF`), the BVH unions (:ref:`Sec:BVHUnions`, also inside a tape) and the point and
+sphere clouds (:ref:`Chap:ImplemPointCloud`).
 
 .. contents:: On this page
    :local:
@@ -209,8 +210,9 @@ other strategies.
 Preset construction methods
 ---------------------------
 
-The library's own BVH users -- ``MeshSDF``, ``TriMeshSDF``, ``BVHUnion``, ``BVHSmoothUnion``
-and the parser functions that build them (see :ref:`Chap:Parsers`) -- don't ask for a partitioner
+The library's own BVH users -- ``MeshSDF``, ``TriMeshSDF``, ``BVHUnion``, ``BVHSmoothUnion``, a ``Tape``'s BVH
+unions (``TapeOptions::m_construction``) and the parser functions that build them (see :ref:`Chap:Parsers`) -- don't
+ask for a partitioner
 and a leaf predicate. They take one ``BVH::Construction`` value, which names the algorithm that groups the
 primitives:
 
@@ -501,8 +503,8 @@ which pass along the pool they already take. The pool must outlive the BVH.
 
 What this buys is that a ``PackedBVH`` is trivially copyable, a few array descriptors and the
 location of its pool, so a whole hierarchy crosses to a device as a byte copy with no
-pointer patching. ``rebasedView(Pool&)`` is the single sanctioned crossing, exactly as for
-``DCEL::MeshT``: mirror the pool, rebase on the host, then pass the returned value to a kernel.
+pointer patching. ``rebasedView(Pool&)`` is the single sanctioned crossing, as for every pool
+handle (see :ref:`Chap:MemoryModel`): mirror the pool, rebase on the host, then pass the returned value to a kernel.
 
 ``getPrimitives()`` returns a ``PODSpan`` rather than a container reference. A span is a *resolved*
 address into pool memory, so it must not outlive the next ``Pool::reserve`` on that pool -- re-obtain

@@ -56,9 +56,9 @@ The words this guide uses with a meaning of its own, each with the page that exp
    branching factor
       ``K``, the number of children of a BVH's interior nodes. See :ref:`Sec:DefaultKW`.
 
-   triangle group
-      ``W`` triangles stored together, coordinate by coordinate, so that one SIMD instruction handles all of
-      them; ``W`` is the group's width. See :ref:`Chap:Triangles`.
+   leaf group
+      ``W`` triangles, points or spheres stored together, coordinate by coordinate, so that one SIMD
+      instruction handles all of them; ``W`` is the group's width. See :ref:`Chap:SIMDClasses`.
 
    leaf
       One occurrence of a primitive in an expression, numbered in the order the expression is written.
