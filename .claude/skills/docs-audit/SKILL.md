@@ -29,7 +29,7 @@ each changed `Source/*.hpp` file:
 5. **Rebuild the Sphinx HTML** and check for warnings: `pre-commit run sphinx-build-html --hook-stage manual`, or
    `make html` in `Docs/Sphinx` with `-W`. A broken `:ref:`/`:numref:`/`:eq:` does not stop a plain build but
    surfaces as a warning, and CI's build fails on any warning. Build with the pinned `sphinx==9.1.1` (a virtualenv
-   with `pip install sphinx==9.1.1 sphinx_rtd_theme sphinxcontrib-bibtex`); another version can warn where CI does
+   with `pip install sphinx==9.1.1 shibuya==2026.7.12 sphinxcontrib-bibtex`); another version can warn where CI does
    not, or the other way round, and `rm -rf Docs/Sphinx/build` clears caches from another version. If the build
    throws an internal error in `sphinx.environment.collectors.toctree`, or the `rm` fails with "Directory not
    empty", check `pgrep -fa sphinx` for a stray `sphinx-autobuild` first.

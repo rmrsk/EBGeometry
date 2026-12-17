@@ -1,10 +1,4 @@
-.wy-nav-content {
-    max-width: 1100px !important;
-}
-
-
-
-/* BEGIN Fix the sphinx_rtd misplaced equation label */
+/* BEGIN An equation's number to the right of it, and its link shown on hover */
 .eqno {
     margin-left: 5px;
     float: right;
@@ -18,25 +12,7 @@
     visibility: visible;
     margin-right: -0.7em;
 }
-/* END Fix the sphinx_rtd misplaced equation label */
-
-/* BEGIN Space between list items in the page body (not the navigation or the toctree lists) */
-.rst-content section > ul > li,
-.rst-content section > ol > li,
-.rst-content section li > ul > li,
-.rst-content section li > ol > li,
-.rst-content .admonition ul > li,
-.rst-content .admonition ol > li {
-    margin-bottom: 0.6em;
-}
-/* END Space between list items */
-
-/* BEGIN Let table cells wrap: the theme keeps every cell on one line, so a table of prose scrolls sideways */
-.wy-table-responsive table td,
-.wy-table-responsive table th {
-    white-space: normal;
-}
-/* END Let table cells wrap */
+/* END An equation's number */
 
 /* BEGIN The landing page's two doors: Try it in the studio, and Use it in code */
 .ebg-doors {
@@ -49,11 +25,11 @@
     flex: 1 1 18em;
     display: block;
     padding: 1em 1.2em;
-    border: 1px solid #2980b9;
+    border: 1px solid var(--accent-9, #2980b9);
     border-radius: 6px;
 }
 .ebg-door:hover {
-    background: #f0f6fb;
+    background: var(--accent-a3, #f0f6fb);
 }
 .ebg-door strong {
     display: block;
@@ -61,6 +37,72 @@
     margin-bottom: 0.3em;
 }
 .ebg-door span {
-    color: #404040;
+    color: var(--sy-c-light, #404040);
 }
 /* END The landing page's two doors */
+
+/* BEGIN Shibuya's dark mode, lighter: a dark gray rather than near black */
+html.dark {
+    --sy-c-background: #1d2026;
+    --sy-c-surface: #252931;
+    --sy-c-background-dropback: #1d2026cc;
+    --sy-c-foot-background: #181a1f;
+    /* Contrast of at least 4.5 against both grays: the current page in the sidebar and the links' underlines in a
+       lighter blue, and the numbers of ordered lists in the lighter gray of secondary text. */
+    --sy-c-link: #3b9eff;
+    --yue-c-ol-marker: var(--gray-11);
+}
+/* END Shibuya's dark mode */
+
+/* BEGIN A wider page: the content (the page and its table of contents) up to 72rem instead of Shibuya's 64rem, and the
+   page itself up to 60rem where the table of contents is folded away; tables, code and figures need the width */
+.sy-content {
+    max-width: 72rem;
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+    .sy-main {
+        max-width: 60rem;
+    }
+}
+/* END A wider page */
+
+/* BEGIN The landing page's animation: a looping, muted video, as wide as a figure */
+.ebg-hero {
+    margin: 1.5em auto;
+    text-align: center;
+}
+.ebg-hero video {
+    width: 90%;
+    height: auto;
+}
+.ebg-hero figcaption {
+    color: var(--sy-c-light, #404040);
+    font-size: 0.9em;
+}
+/* END The landing page's animation */
+
+/* BEGIN The sidebar's hierarchy: the group titles (Getting started, Geometry, ...) larger, bold and tinted (blue in light mode, orange in dark), the
+   pages under them in the text's color and medium weight, and the sections inside a page in the secondary color */
+.globaltoc .caption {
+    color: var(--sy-c-heading);
+    color: color-mix(in srgb, var(--accent-11) 90%, var(--sy-c-heading));
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+html.dark .globaltoc .caption {
+    color: color-mix(in srgb, var(--orange-11) 50%, var(--sy-c-heading));
+}
+.globaltoc li.toctree-l1 > a {
+    color: var(--sy-c-text);
+    font-weight: 500;
+}
+.globaltoc li.toctree-l2 a,
+.globaltoc li.toctree-l3 a {
+    color: var(--sy-c-light);
+}
+.globaltoc > ul a.current,
+.globaltoc li.toctree-l2 a.current,
+.globaltoc li.toctree-l3 a.current {
+    color: var(--sy-c-link);
+}
+/* END The sidebar's hierarchy */

@@ -7,14 +7,14 @@ CPUs and GPUs, from the same code, with no dependencies.
 
 .. only:: html
 
-   .. figure:: _static/f18_assembly.gif
-      :width: 90%
-      :align: center
-      :alt: A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as
-            the ray tracer's cost per pixel
+   .. raw:: html
 
-      A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the Boeing EA-18G Growler
-      by Leo Zeng, from `GrabCAD <https://grabcad.com/library/boeing-ea-18g-growler-1>`__.
+      <figure class="ebg-hero">
+        <video src="_static/f18_assembly.mp4" autoplay loop muted playsinline preload="auto"
+               aria-label="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"></video>
+        <figcaption>A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the Boeing
+        EA-18G Growler by Leo Zeng, from <a href="https://grabcad.com/library/boeing-ea-18g-growler-1">GrabCAD</a>.</figcaption>
+      </figure>
 
 .. only:: html
 

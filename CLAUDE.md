@@ -164,9 +164,9 @@ make latexpdf   # requires a LaTeX toolchain
 ```
 
 Sphinx is pinned to `sphinx==9.1.1` (see `.pre-commit-config.yaml` and
-`.github/workflows/{CI,docs}.yml`), with the current `sphinx_rtd_theme` and `sphinxcontrib-bibtex`; the
+`.github/workflows/{CI,docs}.yml`), with the `shibuya` theme (pinned) and `sphinxcontrib-bibtex`; the
 HTML and the PDF build with it without warnings. Build locally with the same version (a virtualenv with
-`pip install sphinx==9.1.1 sphinx_rtd_theme sphinxcontrib-bibtex`): another version can warn where CI does
+`pip install sphinx==9.1.1 shibuya==2026.7.12 sphinxcontrib-bibtex`): another version can warn where CI does
 not, or the other way round, and a build directory left by another version can hold incompatible doctree
 caches (`rm -rf Docs/Sphinx/build` clears them). Avoid `sphinx==5.0.0`, which crashes on a `:ref:` with no
 link text. **If a Sphinx build throws an internal error in

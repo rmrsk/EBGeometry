@@ -165,7 +165,7 @@ Build-documentation
 ~~~~~~~~~~~~~~~~~~~
 
 Installs Doxygen, Graphviz, a LaTeX toolchain, Poppler (for the documentation figure pipeline), and
-Sphinx (with ``sphinx_rtd_theme`` and ``sphinxcontrib-bibtex``); builds the Doxygen API reference;
+Sphinx (with the ``shibuya`` theme and ``sphinxcontrib-bibtex``); builds the Doxygen API reference;
 renders the documentation figures from their LaTeX/TikZ sources (``Scripts/build-doc-figures.sh``);
 builds the Sphinx HTML documentation with warnings treated as errors (``-W --keep-going``, so a
 broken cross-reference or a missing figure fails the job) and the PDF documentation; uploads the

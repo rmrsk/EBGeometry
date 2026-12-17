@@ -82,7 +82,7 @@ repos:
         language: python
         additional_dependencies:
           - "sphinx==9.1.1"
-          - sphinx-rtd-theme
+          - "shibuya==2026.7.12"
           - sphinxcontrib-bibtex
         pass_filenames: false
         stages: [manual]
@@ -93,7 +93,7 @@ repos:
         language: python
         additional_dependencies:
           - "sphinx==9.1.1"
-          - sphinx-rtd-theme
+          - "shibuya==2026.7.12"
           - sphinxcontrib-bibtex
         pass_filenames: false
         stages: [manual]
