@@ -28,11 +28,11 @@ jobs:
   # pull request that was up to date with main has the same tree as the pull request's head, which the full tier
   # tested. Every condition below must hold to skip; anything else (no pull request found, an API error, a
   # different tree, no passing full run) runs everything. When it skips, the four jobs below skip, every other job
-  # skips with them, and CI-passed succeeds with a notice naming the run it relies on. Skipped on a pull request,
-  # where it changes nothing.
+  # skips with them, and CI-passed succeeds with a notice naming the run it relies on. On a pull request it runs too,
+  # and decides at once to run everything: a skipped job here would skip every job after it, since a job's implicit
+  # success() needs every job it depends on, directly or not, to have succeeded.
   Tested-merge:
     name: Tested merge
-    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -49,12 +49,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           run_all() {
             echo "skip=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=Tested merge::Running everything: $1"
             exit 0
           }
+
+          # Only a push to main can have been tested already; a pull request runs everything.
+          if [[ "$EVENT" != "push" ]]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # The merged pull request whose merge commit is this push.
           prs=$(gh api "repos/$REPO/commits/$SHA/pulls") || run_all "the pull requests of $SHA could not be listed."
@@ -70,8 +77,8 @@ jobs:
           [[ -n "$tree" && "$tree" == "$head_tree" ]] || run_all "main differs from #$number's head $head (it was not up to date with main)."
 
           # A full-tier run of this workflow on that head whose CI-passed succeeded. A draft run skips the jobs of
-          # the full tier, so a run is full when none of its jobs was skipped (this job aside, which skips on
-          # every pull request). Jobs are those of the run's latest attempt.
+          # the full tier, so a run is full when none of its jobs was skipped (this job aside, which an older run
+          # skipped on pull requests). Jobs are those of the run's latest attempt.
           runs=$(gh api "repos/$REPO/actions/workflows/CI.yml/runs?head_sha=$head&event=pull_request&status=completed&per_page=100" \
                  --jq '.workflow_runs[].id') || run_all "the runs on #$number's head could not be listed."
           for id in $runs; do

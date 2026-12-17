@@ -272,7 +272,7 @@ Dependency graph
 
 .. code-block:: text
 
-   Tested-merge                  (push to main only; skips everything below when already tested)
+   Tested-merge                  (on a push to main, skips everything below when already tested)
     +-- Formatting, Codespell, Reuse, Doxygen-check
     +-- Static-analysis          (three shards; advisory, not required by CI-passed)
     +-- Linux-GNU
@@ -296,7 +296,7 @@ Dependency graph
          (all of the above except Static-analysis and GPU-CUDA) --> CI-passed
 
 ``Formatting``, ``Codespell``, ``Reuse``, and ``Doxygen-check`` run first, in parallel, after ``Tested-merge``
-on a push (on a pull request, it is skipped and they start at once); every other job depends on all four of them.
+(which, on a pull request, decides at once to run everything); every other job depends on all four of them.
 
 .. _Sec:ReleaseBuilds:
 
