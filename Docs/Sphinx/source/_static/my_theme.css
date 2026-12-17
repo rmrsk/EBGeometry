@@ -37,3 +37,30 @@
     white-space: normal;
 }
 /* END Let table cells wrap */
+
+/* BEGIN The landing page's two doors: Try it in the studio, and Use it in code */
+.ebg-doors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1em;
+    margin: 1.5em 0;
+}
+.ebg-door {
+    flex: 1 1 18em;
+    display: block;
+    padding: 1em 1.2em;
+    border: 1px solid #2980b9;
+    border-radius: 6px;
+}
+.ebg-door:hover {
+    background: #f0f6fb;
+}
+.ebg-door strong {
+    display: block;
+    font-size: 1.15em;
+    margin-bottom: 0.3em;
+}
+.ebg-door span {
+    color: #404040;
+}
+/* END The landing page's two doors */
