@@ -1,0 +1,10 @@
+# A small pile of spheres for spheres("spheres.csv"), one per line: the center's x, y and z, then the radius.
+x, y, z, r
+0, -0.55, 0, 0.35
+0.6, -0.6, 0.2, 0.3
+-0.55, -0.6, -0.25, 0.3
+0.15, -0.55, -0.6, 0.3
+-0.2, -0.6, 0.6, 0.28
+0.25, 0.05, 0.1, 0.32
+-0.3, 0.05, -0.15, 0.3
+0, 0.6, 0, 0.28

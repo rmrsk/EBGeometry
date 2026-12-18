@@ -229,14 +229,14 @@ cloud's pool as a ``PODVector``, it is mirrored to a device with the cloud, and 
 :ref:`Chap:ExampleTornado` carries a wind speed per sphere that way, and colors the spheres by it in the viewer.
 
 The cloud takes part in CSG as a mesh SDF does (see :ref:`Chap:ImplemCSG`), traced exactly there too: as an
-operand of the fused operations, or as a tape primitive, its type listed among the tape's primitives and the tape
-built in the cloud's pool:
+operand of the fused operations, or as a tape primitive, a built-in type of every tape (with the default branching
+factor and width; another one is listed among the tape's types), the tape built in the cloud's pool:
 
 .. code-block:: c++
 
    const auto porous = Fused::Difference(cylinder, cloud);
 
-   const Tape<T, SphereCloudBVH<T>> porousTape(pool, Difference(Expr<T>(cylinder), Expr<T>(cloud)));
+   const Tape<T> porousTape(pool, Difference(Expr<T>(cylinder), Expr<T>(cloud)));
 
 In a tape the cloud is one surface, and its spheres are its parts: ``closestSurface(p)`` and ``firstSurface(ray)``
 report the deciding sphere's cloud index in ``SurfaceRef::m_part`` (see :ref:`Sec:Parts`), ``getNumParts()``

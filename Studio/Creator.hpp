@@ -54,7 +54,7 @@ struct Family
 
 // The palette's families, in the order shown. A shape, combination, transform or modifier of the language that no family
 // names is shown in "Other" (see the creator), so that none is left out; the profile pieces are made inside a revolve's
-// or an extrude's form, and "mesh" and "meshes" open files.
+// or an extrude's form, and "mesh", "meshes" and "spheres" open files.
 inline const std::vector<Family>&
 families()
 {
@@ -84,7 +84,7 @@ families()
     {"Quadrics", {"hyperboloid", "hyperboloid_two_sheets", "paraboloid", "vesica", "solid_angle"}, false},
     {"Unbounded", {"plane", "infinite_cylinder", "infinite_cone"}, false},
     {"Sweeps", {"revolve", "extrude", "polygon_prism", "helix"}, false},
-    {"Meshes and fields", {"mesh", "meshes", "lattice", "perlin"}, false},
+    {"Meshes and fields", {"mesh", "meshes", "spheres", "lattice", "perlin"}, false},
     {"Combine",
      {"union",
       "intersection",
@@ -676,6 +676,16 @@ drawIcon(ImDrawList*            a_list,
       a_list->AddConvexPolyFilled(v, 4, k == 0 ? a_fill : a_back);
       a_list->AddPolyline(v, 4, a_line, ImDrawFlags_Closed, k == 0 ? w : thin);
       a_list->AddLine(v[0], v[2], a_line, thin);
+    }
+  }
+  else if (a_name == "spheres") {
+    // A small pile of balls: the back ones first, so that the front ones overlap them.
+    const ImVec2 c[5] = {P(-0.45F, -0.35F), P(0.4F, -0.4F), P(0, 0.05F), P(-0.5F, 0.5F), P(0.45F, 0.45F)};
+    const float  s[5] = {0.38F, 0.36F, 0.42F, 0.34F, 0.36F};
+
+    for (int i = 0; i < 5; i++) {
+      a_list->AddCircleFilled(c[i], s[i] * r, i == 2 ? a_fill : a_back);
+      a_list->AddCircle(c[i], s[i] * r, a_line, 0, i == 2 ? w : thin);
     }
   }
   else if (a_name == "smooth_union" || a_name == "smooth_difference") {

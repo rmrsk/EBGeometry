@@ -3245,8 +3245,7 @@ private:
 
     ImGui::BeginChild("palette", ImVec2(0.0F, std::max(ImGui::GetContentRegionAvail().y - formHeight, 4.0F * font)));
 
-    // Every family, and "Other": the built-ins no family names, but spheres, which the studio's tape does not list (a
-    // model holding a cloud of spheres would not compile).
+    // Every family, and "Other": the built-ins no family names.
     std::vector<Family> all = families();
     Family              other{"Other", {}, false};
 
@@ -3263,7 +3262,7 @@ private:
         }
       }
 
-      if (kind && !named && std::string(spec.m_name) != "spheres") {
+      if (kind && !named) {
         other.m_names.push_back(spec.m_name);
       }
     }

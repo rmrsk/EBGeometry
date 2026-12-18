@@ -27,8 +27,8 @@ using T     = EBGEOMETRY_PRECISION;
 using Vec3  = EBGeometry::Vec3T<T>;
 using Cloud = EBGeometry::SphereCloudBVH<T>;
 
-// A tape that can hold a cloud: its type is listed among the tape's primitives, as a mesh SDF's would be.
-using Porous = EBGeometry::Tape<T, Cloud>;
+// A tape holds a cloud as it holds a mesh SDF: both are built-in primitive types of every tape.
+using Porous = EBGeometry::Tape<T>;
 
 // What a query reports for the particle it finds: its index in the arrays the cloud was built from, and the signed
 // distance to its surface (negative inside it).

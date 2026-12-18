@@ -34,7 +34,8 @@ The pipeline runs in two tiers, so that a pull request under development gets it
   that branch run the *full tier*: every job and every matrix cell described below.
 
 The tier is chosen from ``github.event.pull_request.draft``, which is false on a push. Every build and
-test run uses all the runner's cores (four on a public repository's standard runner).
+test run uses all the runner's cores (four on a public repository's standard runner), except the CUDA
+compile, which builds two files at a time: the heaviest device tests need several GB of memory each.
 
 A push that only repeats a passed test is skipped. When a pull request that was up to date with ``main`` is
 merged, the merge commit has the same tree as the pull request's head, which its full tier already tested. On
