@@ -295,11 +295,12 @@ reproduce byte-for-byte locally. CI runs on pull requests and on pushes to `main
 tiers: a draft PR runs a fast tier (one or two cells of each matrix; no Linux-Intel, GNUmake, float
 examples, clang-tidy, CUDA or Windows; HIP's Release+AVX build only; about 8 minutes), while a PR that is ready
 for review (marking it ready re-runs CI) and every push to `main` run the full matrix. Every build
-uses all the runner's cores, except the CUDA compile, which builds two files at a time for memory. Its
+uses all the runner's cores. Its
 `CI-passed` job, the one to require for merging, fails whenever any job it depends on fails, is
 canceled or is skipped (a draft's skipped full-tier jobs excepted); `GPU-HIP` (a device compile) is one of those required jobs, while
 `GPU-CUDA` and `Static-analysis` (clang-tidy, split into three shards on runners of their own) are advisory
-(`continue-on-error`).
+(`continue-on-error`). The CUDA compile is the one build that does not use every core: it builds two files at
+a time, since more side by side run the runner out of memory.
 
 ## Whitespace conventions clang-format does not enforce
 
