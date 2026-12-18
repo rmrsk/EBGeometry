@@ -750,7 +750,7 @@ jobs:
     # minutes); the timeout leaves room for a slow runner. The performance probes are not built here: they
     # took as long again, and four of them compiled side by side need more memory than the runner has; the
     # device receipt builds every probe for the device on the pull request's final code.
-    timeout-minutes: 80
+    timeout-minutes: 120
     if: ${{ !github.event.pull_request.draft }}
     # Advisory: the toolkit install is a third-party action that downloads several GB and is the
     # flakiest step in this workflow. GPU-HIP below is the required device-compile lane.
@@ -777,8 +777,10 @@ jobs:
         # Compiles the per-class test files that carry a device block (guarded by EBGEOMETRY_CUDA)
         # with nvcc, so the device-callable surface must compile for the device. The device-test list
         # lives in Tests/CMakeLists.txt; EBGeometry_GPUDeviceTests aggregates them, and
-        # EBGeometry_GPUDeviceExamples the examples compiled for the device. No GPU is needed.
-        run: cmake --build build/cuda --target EBGeometry_GPUDeviceTests EBGeometry_GPUDeviceExamples --parallel $(nproc)
+        # EBGeometry_GPUDeviceExamples the examples compiled for the device. No GPU is needed. Two files at a
+        # time, not one per core: the heaviest device tests each take several GB in nvcc and ptxas, and four of
+        # them side by side ran the runner out of memory, which killed the compile partway through.
+        run: cmake --build build/cuda --target EBGeometry_GPUDeviceTests EBGeometry_GPUDeviceExamples --parallel 2
       - name: Run device-tagged tests
         # This runner has no GPU. Every [gpu] test case SKIP()s at its first statement when
         # deviceAvailable() is false (see TestGPU.hpp), so no kernel is launched and no device code
