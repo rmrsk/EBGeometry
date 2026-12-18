@@ -34,8 +34,7 @@ The pipeline runs in two tiers, so that a pull request under development gets it
   that branch run the *full tier*: every job and every matrix cell described below.
 
 The tier is chosen from ``github.event.pull_request.draft``, which is false on a push. Every build and
-test run uses all the runner's cores (four on a public repository's standard runner), except the CUDA
-compile, which builds two files at a time: the heaviest device tests need several GB of memory each.
+test run uses all the runner's cores (four on a public repository's standard runner).
 
 Jobs overview
 ---------------
