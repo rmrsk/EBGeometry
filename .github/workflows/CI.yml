@@ -828,11 +828,13 @@ jobs:
     name: GPU CUDA compile (sm_${{ matrix.arch }})
     runs-on: ubuntu-24.04
     # Every tape kernel compiles each built-in shape at every level of the evaluator, so the device tests
-    # and examples take 40 to 55 minutes to build here (a ray or render kernel alone keeps ptxas busy for
-    # minutes); the timeout leaves room for a slow runner. The performance probes are not built here: they
-    # took as long again, and four of them compiled side by side need more memory than the runner has; the
-    # device receipt builds every probe for the device on the pull request's final code.
-    timeout-minutes: 120
+    # and examples are the longest build in this workflow (a ray or render kernel alone keeps ptxas busy for
+    # minutes), and it grows with every built-in shape and tape feature. Its timeout is set well above the
+    # slowest recent build, sm_70's, so that a slow runner or the next feature does not end it partway; GitHub
+    # allows a job six hours. The performance probes are not built here: they take as long again, and four of
+    # them compiled side by side need more memory than the runner has; the device receipt builds every probe
+    # for the device on the pull request's final code.
+    timeout-minutes: 180
     if: ${{ !github.event.pull_request.draft }}
     # Advisory: the toolkit install is a third-party action that downloads several GB and is the
     # flakiest step in this workflow. GPU-HIP below is the required device-compile lane.
