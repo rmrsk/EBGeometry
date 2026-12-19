@@ -3007,8 +3007,19 @@ private:
       return false;
     }();
 
+    // A welded union calls its operands as sub-programs.
+    const bool welded = (name == "union" || name == "bvh_union") && [&] {
+      for (const Arg& arg : a_args) {
+        if (arg.m_key == "weld") {
+          return true;
+        }
+      }
+
+      return false;
+    }();
+
     const bool calls = name == "blur" || name == "mollify" || name == "repeat" || name == "bvh_union" ||
-                       name == "bvh_difference" || smoothBVH;
+                       name == "bvh_difference" || smoothBVH || welded;
 
     return deepened(std::move(value), operands, calls, a_call.m_span);
   }
@@ -3545,7 +3556,24 @@ private:
         return flagged(composed(Intersection(operands), span, partition, names), false, partition);
       }
 
-      return composed(Union(operands, name == "bvh_union" ? Accelerate::BVH : Accelerate::None), span, false, names);
+      const Accelerate accelerate = (name == "bvh_union") ? Accelerate::BVH : Accelerate::None;
+
+      // Welded across gaps narrower than weld, if it is given.
+      if (b.m_values[1] != nullptr) {
+        const T weld = number(b.m_values[1]);
+
+        if (!(weld > T(0)) || !std::isfinite(weld)) {
+          throw Error(b.m_values[1]->m_span,
+                      name +
+                        ": weld is a length greater than 0 (the widest gap the shapes are welded across); a "
+                        "plain " +
+                        name + " welds nothing");
+        }
+
+        return composed(WeldedUnion(operands, weld, accelerate), span, false, names);
+      }
+
+      return composed(Union(operands, accelerate), span, false, names);
     }
     if (name == "smooth_union" || name == "smooth_intersection") {
       const bool unite = name == "smooth_union";

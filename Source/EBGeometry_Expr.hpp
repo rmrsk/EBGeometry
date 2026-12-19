@@ -200,6 +200,7 @@ enum class Kind : uint8_t
   Intersection,       ///< Maximum over the children.
   SmoothUnion,        ///< Smooth minimum of the two smallest children.
   SmoothIntersection, ///< Smooth maximum of the two largest children.
+  WeldedUnion,        ///< Minimum over the children, welded across gaps narrower than m_scalar0.
 };
 
 /**
@@ -292,7 +293,7 @@ struct Node
 
   /**
    * @brief Offset distance (Offset), shell half-thickness (Annular), blur distance (Blur),
-   * mollification distance (Mollify) or smoothing length (smooth operations).
+   * mollification distance (Mollify), smoothing length (smooth operations) or weld length (WeldedUnion).
    */
   T m_scalar0 = T(0);
 
@@ -611,6 +612,52 @@ template <class A>
 [[nodiscard]] EBGEOMETRY_HOST
 inline Expr<ExprPrecision<A>>
 SmoothUnion(const std::vector<A>& a_operands, const ExprPrecision<A> a_smooth, const Accelerate a_accelerate);
+
+/**
+ * @brief Union of two objects welded across gaps narrower than a weld length: where the two face each other across a
+ * gap or a contact narrower than a_weld (an exact flush contact included), the points between them are inside, and no
+ * surface is left there; elsewhere, the plain union's value.
+ * @details Two parts of one solid that touch, or nearly touch, leave a surface between them in a plain union: across
+ * a gap, the gap's walls; at an exact contact, a zero of the minimum (min(x, -x) is 0 on the shared face), which ray
+ * queries and embedded-boundary codes see as a surface. A welded union closes them. Only surfaces that face each other
+ * are welded: faces side by side in one plane, or meeting at a right angle, are not, so the union's outer surface
+ * keeps its shape. Where gaps meet (the line where four blocks meet across two gaps, say) the gap's diagonal must be
+ * narrower than a_weld for it to close too. Only the union's own operands are welded to each other; an operand that is
+ * a plain union (built without Accelerate::BVH) counts as its operands. The value differs from the plain union's only
+ * within twice a_weld of two operands' surfaces, and by at most twice a_weld; it is a distance bound away from there,
+ * and inside a closed gap a small negative value (about minus a_weld), not the depth. At one point at most
+ * CSGOps::WeldMembers operands are welded, those nearest to their surfaces. Tape::closestLeaf() names the operand the
+ * plain minimum comes from, inside a closed gap too, where that operand's face is no longer a surface. A Tape evaluates every operand
+ * as a sub-program of its own (one level of call depth, see Tape::MaxCallDepth); a ray marches it.
+ * @tparam A Shape or Expr type.
+ * @tparam B Shape or Expr type of the same precision.
+ * @param[in] a_first  First object.
+ * @param[in] a_second Second object.
+ * @param[in] a_weld   The weld length: the widest gap closed (> 0, finite).
+ * @return The welded union.
+ */
+template <class A, class B>
+[[nodiscard]] EBGEOMETRY_HOST
+inline Expr<ExprPrecision<A>>
+WeldedUnion(const A& a_first, const B& a_second, ExprPrecision<A> a_weld);
+
+/**
+ * @brief Union of any number of objects welded across gaps narrower than a weld length (see the two-object
+ * WeldedUnion()): every pair of operands that face each other across a gap or a contact narrower than a_weld is
+ * welded.
+ * @details With Accelerate::BVH, a Tape finds the minimum and the operands near a point through a BVH over the
+ * objects' boxes; with Accelerate::None, it evaluates every object at every point. A list of one object is that
+ * object.
+ * @tparam A Shape or Expr type.
+ * @param[in] a_operands   Objects (must not be empty).
+ * @param[in] a_weld       The weld length: the widest gap closed (> 0, finite).
+ * @param[in] a_accelerate Whether the tape evaluates the union through a BVH.
+ * @return The welded union.
+ */
+template <class A>
+[[nodiscard]] EBGEOMETRY_HOST
+inline Expr<ExprPrecision<A>>
+WeldedUnion(const std::vector<A>& a_operands, ExprPrecision<A> a_weld, Accelerate a_accelerate = Accelerate::None);
 
 /**
  * @brief Intersection of two objects: the maximum of their values.

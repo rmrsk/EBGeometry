@@ -91,6 +91,18 @@ intersection, and difference. Smooth equivalents of each are also available, whi
 transition between the combined objects (controlled by a blending length) instead of leaving a
 sharp crease where the objects meet: a polynomial or an exponential smooth minimum :cite:`QuilezSmin`. See :ref:`Chap:ExampleBasicCSG` and :ref:`Chap:ExampleSmoothCSG`.
 
+Parts of one solid that touch, or nearly touch, leave a surface between them in a plain union. Two blocks a hair's
+breadth apart keep the walls of the gap between them, and two blocks exactly flush keep a zero of the minimum on
+the shared face (:math:`\min(x, -x) = -|x|` is zero there), which ray queries and embedded-boundary codes see as a
+surface inside the solid. A *welded union* closes them: where two of its operands face each other across a gap or
+a contact narrower than a *weld length*, the points between them are inside, and elsewhere its value is the plain
+union's. Only faces that face each other are welded. Faces side by side in one plane, or meeting at a right angle,
+are not, so the outer surface keeps its shape. The weld length should be above how flush the parts are and below
+what the user's grid or ray tolerance resolves. Where several gaps meet (the line where four blocks meet across two
+gaps, say), the opening there is the gaps' diagonal, and it closes only if that is narrower than the weld length.
+Welding the parts of one solid differs from welding regions (see :ref:`Chap:Regions`): there the parts stay apart
+as regions and share one interface; here they become one solid with no surface between them.
+
 Fast CSG operations are also supported by EBGeometry, e.g. the BVH-accelerated CSG union where one uses the BVH when searching for the relevant geometric primitive(s).
 This functionality is motivated by the fact that a CSG union is normally implemented as :math:`\min\left(I_1, I_2, I_3, \ldots,I_N\right)`, which has :math:`\mathcal{O}\left(N\right)` complexity when there are :math:`N` objects.
 BVH trees can reduce this to :math:`\mathcal{O}\left(\log N\right)` complexity, using the same

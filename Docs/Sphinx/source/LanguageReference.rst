@@ -143,8 +143,9 @@ Limits
 
 * An expression nests at most 256 deep, counting parentheses, calls, operators in a chain (a sum of 300 terms is too
   deep) and methods in a chain.
-* ``blur``, ``mollify``, ``repeat`` and the BVH operations (``bvh_union``, ``bvh_difference``,
-  ``smooth_union(..., bvh = true)``, ``overlay(bvh = true)``) each start a sub-program of the tape; they nest at most
+* ``blur``, ``mollify``, ``repeat``, the BVH operations (``bvh_union``, ``bvh_difference``,
+  ``smooth_union(..., bvh = true)``, ``overlay(bvh = true)``) and a welded union (``union(..., weld = ...)``) each
+  start a sub-program of the tape; they nest at most
   ``Tape::MaxCallDepth`` (4) deep, through names too.
 * A shape is built at most 4096 operations deep.
 * A ``polygon_prism`` has 3 to 4096 sides, and ``mollify`` takes 1 to 64 samples per axis.

@@ -780,6 +780,71 @@ private:
   }
 
   /**
+   * @brief The members of a welded union: its operands, with each operand that is a plain union (not an Overlay, not
+   * built with Accelerate::BVH) replaced by its own members, depth first.
+   * @param[in]     a_node    A welded union or a plain union in one.
+   * @param[in,out] a_members The members.
+   */
+  static void
+  weldedMembers(const ExprDetail::Node<T>& a_node, std::vector<const ExprDetail::Node<T>*>& a_members)
+  {
+    for (const auto& child : a_node.m_children) {
+      const ExprDetail::Node<T>& c = child.node();
+
+      if (c.m_kind == ExprDetail::Kind::Union && !c.m_bvh && !c.m_overlay) {
+        weldedMembers(c, a_members);
+      }
+      else {
+        a_members.push_back(&c);
+      }
+    }
+  }
+
+  /**
+   * @brief Compile each member of a welded union into its own sub-program and place them in a BVH union: in its BVH
+   * with Accelerate::BVH, all in its unbounded leaf (every member at every point) without.
+   * @param[in,out] a_state The caller's state.
+   * @param[in]     a_node  The welded union.
+   * @return The BVH union's index.
+   */
+  uint32_t
+  buildWeldedUnion(State& a_state, const ExprDetail::Node<T>& a_node)
+  {
+    std::vector<const ExprDetail::Node<T>*> members;
+
+    weldedMembers(a_node, members);
+
+    std::vector<uint32_t>                  programs;
+    std::vector<BoundingVolumes::AABBT<T>> boxes;
+
+    programs.reserve(members.size());
+    boxes.reserve(members.size());
+
+    for (const ExprDetail::Node<T>* member : members) {
+      const uint32_t program = this->compileProgram(*member, nullptr);
+
+      this->calls(a_state, program);
+
+      const BoundingVolumes::AABBT<T>& box = member->m_boundingVolume;
+
+      programs.push_back(this->isLeafProgram(program) ? (program | LeafProgram) : program);
+      boxes.push_back((!a_node.m_bvh || ExprDetail::isEmpty(box)) ? ExprDetail::everywhere<T>() : box);
+    }
+
+    const auto parts = CSGDetail::buildUnionParts<T, uint32_t, K>(
+      m_pool, programs, boxes, m_options.m_construction, BVH::PackedBVH<T, uint32_t, K>::defaultConstructionOptions());
+
+    UnionBVH<T, K> bvh;
+
+    bvh.m_bvh       = parts.bvh.layout();
+    bvh.m_unbounded = parts.unbounded.layout();
+
+    m_staging.m_unions.push_back(bvh);
+
+    return static_cast<uint32_t>(m_staging.m_unions.size() - 1);
+  }
+
+  /**
    * @brief Whether the primitive type of index a_type, from I onwards, has a ray form.
    * @tparam I First index to test.
    * @param[in] a_type Type index.
@@ -1414,6 +1479,18 @@ private:
 
         this->push(a_state, clause(Op::PairBlend, this->params({a_node.m_scalar0}), 0U, 0U, flags), -1, 0);
       }
+
+      break;
+    }
+    case Kind::WeldedUnion: {
+      // Its members are sub-programs, so that the weld can evaluate them near the point (their normals); a ray
+      // marches it (it is not traced()), so this is reached without a ray program.
+      const uint32_t weld = this->params({a_node.m_scalar0});
+      const uint32_t bvh  = this->buildWeldedUnion(a_state, a_node);
+
+      // The minimum, as for a plain union through a BVH; then the weld, where the minimum is near zero.
+      this->push(a_state, clause(Op::UnionBVH, bvh), 1, 0);
+      this->push(a_state, clause(Op::WeldedUnion, bvh, weld), 0, 0);
 
       break;
     }
@@ -2356,6 +2433,24 @@ Tape<T, UserPrimitives...>::evaluateBody(const uint32_t      a_program,
 
       break;
     }
+    case Op::WeldedUnion: {
+      // The union's minimum is on the stack (an Op::UnionBVH clause before this one); within twice the weld length of
+      // zero it is welded, out of line.
+      if constexpr (D > 0) {
+        const T value = CSGOps::valueOf(values[nv - 1]);
+        const T weld  = params[c.m_b];
+
+        if (std::abs(value) < T(2) * weld) {
+          values[nv - 1] = CSGOps::withValue(
+            values[nv - 1], this->template weldNearSurfaces<D>(c, points[np - 1], value, weld, a_base, a_location));
+        }
+      }
+      else {
+        EBGEOMETRY_EXPECT(false);
+      }
+
+      break;
+    }
     default: {
       EBGEOMETRY_EXPECT(false && "Tape: unknown clause");
 
@@ -2651,6 +2746,88 @@ Tape<T, UserPrimitives...>::evaluateUnion(const TapeDetail::Clause& a_clause,
   const T b = CSGOps::valueOf(closest.b);
 
   return CSGOps::withValue(closest.a, (a_clause.m_flags == 0U) ? SmoothMinOp<T>{}(a, b, s) : ExpMinOp<T>{}(a, b, s));
+}
+
+template <class T, class... UserPrimitives>
+template <unsigned D>
+EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_HOST_NOINLINE
+EBGEOMETRY_DEVICE_NOINLINE
+T
+Tape<T, UserPrimitives...>::weldNearSurfaces(const TapeDetail::Clause& a_clause,
+                                             const Vec3T<T>&           a_point,
+                                             const T                   a_minimum,
+                                             const T                   a_weld,
+                                             const void*               a_base,
+                                             const PoolLocation&       a_location) const noexcept
+{
+  const TapeDetail::UnionBVH<T, BranchingRatio>& parts = m_layout.m_unions.at(a_base, a_clause.m_a);
+
+  const UnionRoot bvh(parts.m_bvh, a_location);
+  const UnionRoot unbounded(parts.m_unbounded, a_location);
+
+  const auto unboundedPrograms = unbounded.getPrimitives();
+  const auto programs          = bvh.getPrimitives();
+  const T    weld              = a_weld;
+
+  // An operand's value at a point, as a plain value: one shape directly, any other through its sub-program.
+  const auto value = [this, a_base, &a_location](const uint32_t a_program, const Vec3T<T>& a_x) noexcept -> T {
+    if ((a_program & TapeDetail::LeafProgram) != 0U) {
+      return this->template evaluateLeaf<T>(a_program & ~TapeDetail::LeafProgram, a_x, a_base, a_location);
+    }
+
+    return this->template evaluate<D - 1, T>(a_program, a_x, a_base, a_location);
+  };
+
+  CSGOps::WeldBand<T> band = CSGOps::emptyWeldBand<T>();
+
+  for (uint32_t i = 0; i < unboundedPrograms.size(); i++) {
+    CSGOps::weldBandInsert(band, value(unboundedPrograms[i], a_point), unboundedPrograms[i], weld);
+  }
+
+  const auto bandLeaf = [&programs, &value, &a_point, weld](
+                          CSGOps::WeldBand<T>& a_band, const size_t a_offset, const size_t a_count) noexcept {
+    for (size_t i = a_offset; i < a_offset + a_count; i++) {
+      const uint32_t program = programs[static_cast<uint32_t>(i)];
+
+      CSGOps::weldBandInsert(a_band, value(program, a_point), program, weld);
+    }
+  };
+
+  // The operands near their surfaces: those whose boxes lie within twice the weld length of the point. They are
+  // evaluated again here rather than kept from the minimum's traversal, which prunes by the minimum and keeps no list:
+  // this runs only within twice the weld length of the surface, and the plain union's code stays as it is.
+  const T reach = T(2) * weld;
+
+  const auto bandPrune = [reach](const CSGOps::WeldBand<T>& /*a_band*/) noexcept -> T { return reach * reach; };
+
+  bvh.traverse(BVH::PointQuery<T>{a_point}, band, bandLeaf, bandPrune);
+
+  return this->template weldPairs<D>(band, a_point, a_minimum, weld, a_base, a_location);
+}
+
+template <class T, class... UserPrimitives>
+template <unsigned D>
+EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_HOST_NOINLINE
+EBGEOMETRY_DEVICE_NOINLINE
+T
+Tape<T, UserPrimitives...>::weldPairs(const CSGOps::WeldBand<T>& a_band,
+                                      const Vec3T<T>&            a_point,
+                                      const T                    a_minimum,
+                                      const T                    a_weld,
+                                      const void*                a_base,
+                                      const PoolLocation&        a_location) const noexcept
+{
+  const auto value = [this, a_base, &a_location](const uint32_t a_program, const Vec3T<T>& a_x) noexcept -> T {
+    if ((a_program & TapeDetail::LeafProgram) != 0U) {
+      return this->template evaluateLeaf<T>(a_program & ~TapeDetail::LeafProgram, a_x, a_base, a_location);
+    }
+
+    return this->template evaluate<D - 1, T>(a_program, a_x, a_base, a_location);
+  };
+
+  return CSGOps::weldedMinimum(a_minimum, a_band, a_point, a_weld, value);
 }
 
 template <class T, class... UserPrimitives>

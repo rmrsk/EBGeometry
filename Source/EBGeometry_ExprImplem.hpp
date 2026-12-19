@@ -199,6 +199,9 @@ kindName(const Kind a_kind) noexcept
   case Kind::SmoothIntersection: {
     return "SmoothIntersection";
   }
+  case Kind::WeldedUnion: {
+    return "WeldedUnion";
+  }
   default: {
     return "Expr";
   }
@@ -297,7 +300,7 @@ combine(const Kind           a_kind,
     return a_operands.front();
   }
 
-  const bool isUnion = (a_kind == Kind::Union || a_kind == Kind::SmoothUnion);
+  const bool isUnion = (a_kind == Kind::Union || a_kind == Kind::SmoothUnion || a_kind == Kind::WeldedUnion);
   const bool smooth  = (a_kind == Kind::SmoothUnion || a_kind == Kind::SmoothIntersection);
 
   auto node = makeNode<T>(a_kind, std::move(a_operands));
@@ -318,6 +321,11 @@ combine(const Kind           a_kind,
   // the union's surface moves out by at most that much. A smooth maximum only shrinks the object.
   if (smooth && isUnion) {
     box = grown(box, a_blend == BlendKind::Polynomial ? T(0.25) * a_smooth : a_smooth * std::log(T(2)));
+  }
+
+  // A weld lowers the minimum by at most twice the weld length.
+  if (a_kind == Kind::WeldedUnion) {
+    box = grown(box, T(2) * a_smooth);
   }
 
   node->m_boundingVolume = box;
@@ -593,6 +601,35 @@ inline Expr<ExprPrecision<A>>
 SmoothUnion(const std::vector<A>& a_operands, const ExprPrecision<A> a_smooth, const Accelerate a_accelerate)
 {
   return SmoothUnion(a_operands, a_smooth, BlendKind::Polynomial, a_accelerate);
+}
+
+template <class A, class B>
+inline Expr<ExprPrecision<A>>
+WeldedUnion(const A& a_first, const B& a_second, const ExprPrecision<A> a_weld)
+{
+  using T = ExprPrecision<A>;
+
+  static_assert(std::is_same_v<T, ExprPrecision<B>>, "WeldedUnion: both operands must have the same precision");
+
+  return WeldedUnion(std::vector<Expr<T>>{toExpr(a_first), toExpr(a_second)}, a_weld, Accelerate::None);
+}
+
+template <class A>
+inline Expr<ExprPrecision<A>>
+WeldedUnion(const std::vector<A>& a_operands, const ExprPrecision<A> a_weld, const Accelerate a_accelerate)
+{
+  using T = ExprPrecision<A>;
+
+  EBGEOMETRY_REQUIRE(!a_operands.empty(), "WeldedUnion: the list of operands must not be empty");
+  EBGEOMETRY_REQUIRE(std::isfinite(a_weld) && a_weld > T(0),
+                     "WeldedUnion: the weld length must be positive and finite (%g); a plain Union welds nothing",
+                     double(a_weld));
+
+  return ExprDetail::combine<T>(ExprDetail::Kind::WeldedUnion,
+                                ExprDetail::toExprs(a_operands),
+                                a_weld,
+                                BlendKind::Polynomial,
+                                a_accelerate == Accelerate::BVH);
 }
 
 template <class A, class B>
@@ -1219,6 +1256,9 @@ operationName(const Node<T>& a_node)
   case Kind::SmoothIntersection: {
     return "SmoothIntersection";
   }
+  case Kind::WeldedUnion: {
+    return "WeldedUnion" + bvh;
+  }
   default: {
     return "";
   }
@@ -1356,7 +1396,8 @@ boundsOver(const Node<T>& a_node, const Vec3T<T>& a_center, const T a_radius, co
     break;
   }
   case Kind::Union:
-  case Kind::SmoothUnion: {
+  case Kind::SmoothUnion:
+  case Kind::WeldedUnion: {
     all(a_center, a_radius);
 
     bounds.m_lo = Math::Limits<T>::max();
@@ -1370,6 +1411,11 @@ boundsOver(const Node<T>& a_node, const Vec3T<T>& a_center, const T a_radius, co
     // A smooth minimum is at most the minimum, by an amount the bounds do not track.
     if (a_node.m_kind == Kind::SmoothUnion) {
       bounds.m_lo = -Math::Limits<T>::max();
+    }
+
+    // A weld lowers the minimum by at most twice the weld length.
+    if (a_node.m_kind == Kind::WeldedUnion) {
+      bounds.m_lo -= T(2) * a_node.m_scalar0;
     }
 
     break;
@@ -2097,7 +2143,8 @@ ExprIndex<T>::whyHidden(const uint32_t                                          
     case Kind::Blur:
     case Kind::Mollify:
     case Kind::SmoothUnion:
-    case Kind::SmoothIntersection: {
+    case Kind::SmoothIntersection:
+    case Kind::WeldedUnion: {
       return "";
     }
     default: {

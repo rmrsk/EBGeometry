@@ -460,6 +460,7 @@ instantiateFunctionTemplates()
     (void)firstHit(Fused::SmoothUnion(sphere, torus, T(0.1)), ray, T(0), T(10));
     (void)firstHit(Fused::SmoothIntersection(sphere, torus, T(0.1)), ray, T(0), T(10));
     (void)firstHit(Fused::SmoothDifference(sphere, torus, T(0.1)), ray, T(0), T(10));
+    (void)firstHit(Fused::WeldedUnion(sphere, torus, T(0.01)), ray, T(0), T(10));
 
     Pool                                         pool(hostMemoryResource());
     const std::vector<SphereSDF<T>>              spheres(2, sphere);
@@ -492,6 +493,8 @@ instantiateFunctionTemplates()
                                  Union(spheres),
                                  SmoothUnion(sphere, box, T(0.1)),
                                  SmoothUnion(exprs, T(0.1), BlendKind::Exponential),
+                                 WeldedUnion(sphere, box, T(0.01)),
+                                 WeldedUnion(exprs, T(0.01), Accelerate::BVH),
                                  Intersection(sphere, box),
                                  Intersection(exprs),
                                  SmoothIntersection(sphere, box, T(0.1)),

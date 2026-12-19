@@ -236,6 +236,14 @@ TEMPLATE_TEST_CASE("Fused: equals a Tape of the same expression, to rounding", "
   compare(Fused::SmoothUnion(Fused::operands(s.box, s.ball, s.small), T(0.3), BlendKind::Exponential),
           SmoothUnion(std::vector<Expr<T>>{s.box, s.ball, s.small}, T(0.3), BlendKind::Exponential));
   compare(Fused::SmoothIntersection(s.box, s.ball, T(0.2)), SmoothIntersection(s.box, s.ball, T(0.2)));
+  compare(Fused::WeldedUnion(Fused::operands(s.box, s.ball, s.small), T(0.2)),
+          WeldedUnion(std::vector<Expr<T>>{s.box, s.ball, s.small}, T(0.2)));
+
+  // Two blocks a gap apart that the weld closes: the probes at x = 0.05 lie in the gap.
+  const BoxSDF<T> left(Vec3(T(-1), T(-2), T(-2)), Vec3(T(0), T(2), T(2)));
+  const BoxSDF<T> right(Vec3(T(0.1), T(-2), T(-2)), Vec3(T(1), T(2), T(2)));
+
+  compare(Fused::WeldedUnion(left, right, T(0.2)), WeldedUnion(left, right, T(0.2)));
   compare(Fused::SmoothDifference(s.box, Fused::operands(s.small, s.drill), T(0.2)),
           SmoothDifference(s.box, std::vector<Expr<T>>{s.small, s.drill}, T(0.2)));
   compare(
@@ -288,6 +296,7 @@ TEMPLATE_TEST_CASE("Fused: the bounding volumes and distance qualities are the e
   compare(Fused::SmoothUnion(s.box, s.small, T(0.4), BlendKind::Exponential),
           SmoothUnion(s.box, s.small, T(0.4), BlendKind::Exponential));
   compare(Fused::SmoothIntersection(s.box, s.ball, T(0.4)), SmoothIntersection(s.box, s.ball, T(0.4)));
+  compare(Fused::WeldedUnion(s.box, s.small, T(0.1)), WeldedUnion(s.box, s.small, T(0.1)));
   compare(Fused::Translate(Fused::Rotate(s.box, T(30), size_t(2)), Vec3(T(1), T(2), T(3))),
           Translate(Rotate(s.box, T(30), size_t(2)), Vec3(T(1), T(2), T(3))));
   compare(Fused::Scale(s.box, T(-3)), Scale(s.box, T(-3)));
@@ -303,6 +312,7 @@ TEMPLATE_TEST_CASE("Fused: the bounding volumes and distance qualities are the e
   STATIC_REQUIRE(decltype(Fused::Complement(s.ball))::distanceQuality == DistanceQuality::Exact);
   STATIC_REQUIRE(decltype(Fused::Translate(s.ball, Vec3::ones()))::distanceQuality == DistanceQuality::Exact);
   STATIC_REQUIRE(decltype(Fused::Union(s.ball, s.small))::distanceQuality == DistanceQuality::Bound);
+  STATIC_REQUIRE(decltype(Fused::WeldedUnion(s.ball, s.small, T(0.1)))::distanceQuality == DistanceQuality::Bound);
   STATIC_REQUIRE(decltype(Fused::FiniteRepetition(s.ball, Vec3::ones(), Vec3::ones(), Vec3::ones()))::distanceQuality ==
                  DistanceQuality::Bound);
 }

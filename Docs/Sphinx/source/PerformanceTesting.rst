@@ -65,6 +65,7 @@ What is in Performance/
      SurfaceParts/main.cpp    parts and labels of a tape's surfaces, and firstSurface()
      Regions/main.cpp         a tape's regions, their functions, and a domain's labels
      Weld/main.cpp            a tape that welds its regions, away from welds and at them
+     WeldedUnion/main.cpp     welded unions in a tape and fused, away from welds and at them
      Domain/main.cpp          a domain with many subdomains and surface groups
      DomainObject/main.cpp    a domain compiled on its own, against the whole object
      ConnectedComponents/main.cpp  the connected components of a model's regions
@@ -1120,6 +1121,24 @@ Family                                Build  Measures
 ``blocks/regionChanges``              host   every region change along a ray through the stack, at
                                              each point's height
 ``<input>/<operation>``               GPU    each of the above at 262,144 points on both sides
+====================================  =====  =====================================================
+
+**WeldedUnion** (``Performance/WeldedUnion``): welded unions (see :ref:`Chap:ImplemCSG`) of a stack of unit blocks
+with gaps of 0.3 weld lengths between neighbors, a weld length of 1e-3, which the weld closes. In a tape through a BVH
+(6 x 6 x 6 blocks): values at points within two weld lengths of the gaps, where every query welds, and at random
+points of the stack, where almost none does; first crossings along rays from points of the stack across its closed
+gaps, which a ray marches. In a tape as written and fused (2 x 2 x 2 blocks): values near the gaps.
+
+====================================  =====  =====================================================
+Family                                Build  Measures
+====================================  =====  =====================================================
+``blocks-bvh-gaps/signedDistance``,   host   the value at each of 20,000 points near the gaps, or
+``blocks-bvh-random/signedDistance``         at random in the stack (``Accelerate::BVH``)
+``blocks-list-gaps/signedDistance``,  host   the value at each of 20,000 points near the gaps of
+``blocks-fused-gaps/signedDistance``         the small stack, in a tape as written and fused
+``blocks-bvh/firstHit``               host   the first crossing along x from each of 2,000 points
+``<input>/<operation>``               GPU    each of the above at 262,144 points (32,768 rays) on
+                                             both sides
 ====================================  =====  =====================================================
 
 **Domain** (``Performance/Domain``): a domain (see :ref:`Chap:Regions`) with many subdomains and surface

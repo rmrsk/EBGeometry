@@ -202,6 +202,9 @@ enum class Op : uint8_t
   UnionBVH,       ///< Push the minimum over the sub-programs in BVH union m_a.
   SmoothUnionBVH, ///< Push the smooth minimum of the two smallest sub-programs in BVH union m_a; smoothing
                   ///< length params[m_b], exponential blend if m_flags is 1.
+  WeldedUnion,    ///< Weld the value on top, the minimum over the sub-programs in BVH union m_a (a UnionBVH clause
+                  ///< before it), across gaps narrower than params[m_b] (see Tape::weldNearSurfaces()); without
+                  ///< a BVH, every operand is in the union's unbounded leaf.
 };
 
 /**
@@ -2613,6 +2616,59 @@ private:
                 const T*                  a_params,
                 const void*               a_base,
                 const PoolLocation&       a_location) const noexcept;
+
+  /**
+   * @brief A welded union's value near its operands' surfaces (Op::WeldedUnion): the operands within twice the weld
+   * length of their surfaces, gathered by a traversal pruned at that distance, welded pair by pair
+   * (CSGOps::weldedMinimum()).
+   * @details The minimum comes from the Op::UnionBVH clause before, the plain BVH union's code; only where it lies within
+   * twice the weld length of zero is this called. Out of line on the host and a device, so that the evaluator of a
+   * tape holds only the call: the weld's traversal, band and differencing stay out of its frame.
+   * @tparam D Call depth left for the operands.
+   * @param[in] a_clause   The clause.
+   * @param[in] a_point    Point.
+   * @param[in] a_minimum  The operands' minimum at the point.
+   * @param[in] a_weld     The weld length.
+   * @param[in] a_base     The pool base.
+   * @param[in] a_location The pool location.
+   * @return The welded value.
+   */
+  template <unsigned D>
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_HOST_NOINLINE
+  EBGEOMETRY_DEVICE_NOINLINE
+  T
+  weldNearSurfaces(const TapeDetail::Clause& a_clause,
+                   const Vec3T<T>&           a_point,
+                   T                         a_minimum,
+                   T                         a_weld,
+                   const void*               a_base,
+                   const PoolLocation&       a_location) const noexcept;
+
+  /**
+   * @brief The operands gathered near a point (weldNearSurfaces()) welded pair by pair, each pair's facing from their
+   * normals by differences (CSGOps::weldedMinimum()). Out of line, apart from the traversal that gathers them, so that
+   * neither function's frame holds the other's state.
+   * @tparam D Call depth left for the operands.
+   * @param[in] a_band     The operands near their surfaces, by their sub-programs.
+   * @param[in] a_point    Point.
+   * @param[in] a_minimum  The operands' minimum at the point.
+   * @param[in] a_weld     The weld length.
+   * @param[in] a_base     The pool base.
+   * @param[in] a_location The pool location.
+   * @return The welded value.
+   */
+  template <unsigned D>
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_HOST_NOINLINE
+  EBGEOMETRY_DEVICE_NOINLINE
+  T
+  weldPairs(const CSGOps::WeldBand<T>& a_band,
+            const Vec3T<T>&            a_point,
+            T                          a_minimum,
+            T                          a_weld,
+            const void*                a_base,
+            const PoolLocation&        a_location) const noexcept;
 
   /**
    * @brief Reserve the staged arrays in a pool and attach to it.

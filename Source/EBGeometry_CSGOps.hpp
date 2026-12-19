@@ -25,6 +25,7 @@
 
 // Our includes
 #include "EBGeometry_Affine.hpp"
+#include "EBGeometry_Array.hpp"
 #include "EBGeometry_Blend.hpp"
 #include "EBGeometry_BoundingVolumes.hpp"
 #include "EBGeometry_GPU.hpp"
@@ -1137,6 +1138,187 @@ repetition(const R& a_repetition, const Vec3T<T>& a_point, const F& a_object) no
   }
 
   return best;
+}
+
+/**
+ * @brief How many operands of a welded union (WeldedUnion()) are welded at one point at most: the ones nearest to
+ * their surfaces, of those within twice the weld length of their surfaces there.
+ * @details The operands near one point are few where parts touch (two across a gap or a contact, three or four
+ * where gaps meet, eight at a corner shared by eight blocks); the band is a fixed array, so that a device evaluates
+ * it with no allocation.
+ */
+inline constexpr uint32_t WeldMembers = 8;
+
+/**
+ * @brief The operands of a welded union within twice the weld length of their surfaces at a point: their values,
+ * and an identifier the caller evaluates them by (weldedMinimum()).
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct WeldBand
+{
+  /**
+   * @brief The operands' values at the point.
+   */
+  Array<T, WeldMembers> m_values;
+
+  /**
+   * @brief The operands' identifiers.
+   */
+  Array<uint32_t, WeldMembers> m_ids;
+
+  /**
+   * @brief How many operands the band holds.
+   */
+  uint32_t m_count;
+};
+
+/**
+ * @brief An empty band.
+ * @tparam T Floating-point precision.
+ * @return The band.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST_DEVICE
+inline WeldBand<T>
+emptyWeldBand() noexcept
+{
+  WeldBand<T> band;
+
+  band.m_count = 0U;
+
+  return band;
+}
+
+/**
+ * @brief Add an operand to a band if it lies within twice the weld length of its surface (|value| < 2 eps). A full
+ * band keeps the operands nearest to their surfaces (the smallest |value|).
+ * @tparam T Floating-point precision.
+ * @param[in,out] a_band  The band.
+ * @param[in]     a_value The operand's value.
+ * @param[in]     a_id    The operand's identifier.
+ * @param[in]     a_weld  The weld length eps.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline void
+weldBandInsert(WeldBand<T>& a_band, const T a_value, const uint32_t a_id, const T a_weld) noexcept
+{
+  if (!(std::abs(a_value) < T(2) * a_weld)) {
+    return;
+  }
+
+  if (a_band.m_count < WeldMembers) {
+    a_band.m_values[a_band.m_count] = a_value;
+    a_band.m_ids[a_band.m_count]    = a_id;
+
+    a_band.m_count++;
+
+    return;
+  }
+
+  // Full: replace the operand farthest from its surface, if this one is nearer.
+  uint32_t farthest = 0U;
+
+  for (uint32_t i = 1U; i < WeldMembers; i++) {
+    if (std::abs(a_band.m_values[i]) > std::abs(a_band.m_values[farthest])) {
+      farthest = i;
+    }
+  }
+
+  if (std::abs(a_value) < std::abs(a_band.m_values[farthest])) {
+    a_band.m_values[farthest] = a_value;
+    a_band.m_ids[farthest]    = a_id;
+  }
+}
+
+/**
+ * @brief Two operands welded: their minimum, lowered where the two face each other across a gap or a contact
+ * narrower than the weld length eps, so that the points between them are inside.
+ * @details The arithmetic of a region welded to a later one (Tape::weldedSolid()), made symmetric:
+ * min(a, b, max((a + b - e) / 2, min(a, b) - e)), with e = c max(0, 2 eps - |a| - |b|) and c the facing, how much
+ * the two surfaces face each other (minus the cosine between their normals, at least 0). Only within twice eps of
+ * both surfaces does the value change, by at most 2 eps. Outside both operands the term is negative where
+ * (1 + c)(a + b) < 2 eps c: for surfaces that face each other (c = 1), exactly where the gap between them is narrower
+ * than eps, across the gap's whole width; for faces side by side in one plane (c = 0), nowhere. At an exact contact
+ * (a = -b) the value on the contact is -eps c instead of 0, so that no zero is left between the two. The taper makes e
+ * vanish at the band's edge, so the value is continuous wherever the facing is.
+ * @tparam T Floating-point precision.
+ * @param[in] a_first  First operand's value a.
+ * @param[in] a_second Second operand's value b.
+ * @param[in] a_facing The facing c, in [0, 1].
+ * @param[in] a_weld   The weld length eps.
+ * @return The welded value.
+ */
+template <class T>
+[[nodiscard]] EBGEOMETRY_HOST_DEVICE
+inline T
+weldPair(const T a_first, const T a_second, const T a_facing, const T a_weld) noexcept
+{
+  const T smallest = Math::min(a_first, a_second);
+  const T e        = a_facing * Math::max(T(0), T(2) * a_weld - std::abs(a_first) - std::abs(a_second));
+
+  if (!(e > T(0))) {
+    return smallest;
+  }
+
+  return Math::min(smallest, Math::max(T(0.5) * (a_first + a_second - e), smallest - e));
+}
+
+/**
+ * @brief The value of a welded union near its operands' surfaces: its minimum, welded over every pair of operands
+ * in the band (weldPair()), each pair's facing from their normals by central differences.
+ * @details Each operand in the band is evaluated six more times, at the point moved by plus and minus a step h
+ * along each axis: a quarter of the weld length, and at least sixteen rounding units of the point's largest
+ * coordinate, so that the differences stay above the rounding of points far from the origin. In single precision,
+ * there, the facing of two surfaces that face each other is less sure, and so is a weld.
+ * @tparam T Floating-point precision.
+ * @tparam F Callable (identifier, point) -> T, an operand's value at a point.
+ * @param[in] a_minimum The union's minimum at the point.
+ * @param[in] a_band    The operands within twice the weld length of their surfaces at the point.
+ * @param[in] a_point   The point.
+ * @param[in] a_weld    The weld length eps.
+ * @param[in] a_operand The operands.
+ * @return The welded value.
+ */
+template <class T, class F>
+[[nodiscard]] EBGEOMETRY_HOST_DEVICE
+inline T
+weldedMinimum(
+  const T a_minimum, const WeldBand<T>& a_band, const Vec3T<T>& a_point, const T a_weld, const F& a_operand) noexcept
+{
+  if (a_band.m_count < 2U) {
+    return a_minimum;
+  }
+
+  const T largest = Math::max(std::abs(a_point[0]), Math::max(std::abs(a_point[1]), std::abs(a_point[2])));
+  const T h       = Math::max(T(0.25) * a_weld, T(16) * Math::Limits<T>::epsilon() * largest);
+
+  // Each operand's normal (unnormalized: the facing divides by the lengths).
+  Array<Vec3T<T>, WeldMembers> normals;
+
+  for (uint32_t i = 0U; i < a_band.m_count; i++) {
+    for (int dir = 0; dir < 3; dir++) {
+      Vec3T<T> step = Vec3T<T>::zeros();
+
+      step[dir] = h;
+
+      normals[i][dir] = a_operand(a_band.m_ids[i], a_point + step) - a_operand(a_band.m_ids[i], a_point - step);
+    }
+  }
+
+  T value = a_minimum;
+
+  for (uint32_t i = 0U; i < a_band.m_count; i++) {
+    for (uint32_t j = i + 1U; j < a_band.m_count; j++) {
+      const T lengths = normals[i].length() * normals[j].length();
+      const T facing  = (lengths > T(0)) ? Math::clamp(-normals[i].dot(normals[j]) / lengths, T(0), T(1)) : T(0);
+
+      value = Math::min(value, weldPair(a_band.m_values[i], a_band.m_values[j], facing, a_weld));
+    }
+  }
+
+  return value;
 }
 
 } // namespace CSGOps

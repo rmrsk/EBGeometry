@@ -1951,6 +1951,10 @@ defaultArgument(const Language::BuiltinSpec& a_spec,
         name == "tip_distance" || name == "tip_radius") {
       return numberText(0.5 * s);
     }
+    if (name == "weld") {
+      // The widest gap welded shut: far below the shapes' size.
+      return numberText(1e-3 * s);
+    }
     if (name == "thickness" || name == "smooth" || name == "curvature" || name == "offset" || name == "delta" ||
         name == "blur" || name == "dist") {
       return numberText(0.1 * s);
